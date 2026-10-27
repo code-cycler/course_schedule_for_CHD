@@ -14,6 +14,7 @@ import com.example.course_schedule_for_chd_v002.domain.repository.ICourseReposit
 import com.example.course_schedule_for_chd_v002.service.calendar.CalendarSyncService
 import com.example.course_schedule_for_chd_v002.service.mocklocation.LocationSelection
 import com.example.course_schedule_for_chd_v002.service.mocklocation.MockLocationController
+import com.example.course_schedule_for_chd_v002.util.AppForegroundTracker
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import com.example.course_schedule_for_chd_v002.util.TimeUtils
 import java.time.LocalTime
@@ -54,6 +55,13 @@ class CheckInTriggerCoordinator(
 
         /** [v126] 会话级去重命中：同一签到（同课程/同 ID）近期已响应过，本次跳过 */
         object DebouncedBySession : TriggerResult()
+
+        /**
+         * [v135] app 在后台，未启动虚拟定位（Android 14+ 限制 location 型前台服务
+         * 仅前台 eligible state 可启动，后台硬启动会被系统拒绝并崩进程）。
+         * 调用方应发引导通知让用户进 App 手动触发。
+         */
+        object AppInBackground : TriggerResult()
     }
 
     /** 主入口：权限门禁 → 选位置 → 启动 Mock。供 UI 与后台服务复用（= 手动触发事件，不走去重）。 */
@@ -75,17 +83,19 @@ class CheckInTriggerCoordinator(
             return TriggerResult.DebouncedBySession
         }
 
-        // ③ 权限门禁
-        if (!MockLocationController.isMockLocationAppEnabled(app)) {
-            return TriggerResult.PermissionMissing("请先在「开发者选项 → 模拟位置信息应用」中选择本应用")
-        }
-        if (ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            return TriggerResult.PermissionMissing("请授予定位权限")
+        // ③ [v135] 前后台预判：Android 14+ 要求 location 型 FGS 启动时 app 处于前台
+        //    eligible state；NLS/轮询把进程从后台拉起时无 Activity，权限门禁的静态
+        //    checkSelfPermission 反映不了 while-in-use 限制，硬启动必被系统拒绝。
+        //    Manual 源来自 UI（必然前台），豁免。
+        if (event.source != CheckInTriggerSource.Manual && !AppForegroundTracker.isAppInForeground) {
+            AppLogger.w(TAG, "[v135] app 在后台，不启动 location 型前台服务，交由调用方发引导通知")
+            return TriggerResult.AppInBackground
         }
 
-        // ④ 选位置 + 启动（课程名匹配用补全后的 courseHint；教室匹配用活跃卡/全并集）
+        // ④ 权限门禁
+        checkPrerequisites()?.let { return it }
+
+        // ⑤ 选位置 + 启动（课程名匹配用补全后的 courseHint；教室匹配用活跃卡/全并集）
         val locations = locationRepository.getAll()
         val semester = courseRepository.getCurrentSemester()
         val fallbackRooms = if (effectiveHint != null && semester != null) {
@@ -100,11 +110,26 @@ class CheckInTriggerCoordinator(
         }
     }
 
-    /** 用户手动选定某位置后启动（记忆该选择 + 启动 Mock） */
+    /** 用户手动选定某位置后启动（记忆该选择 + 启动 Mock）。
+     *  [v135] 补权限门禁：此前直接 startMock 绕过检查，权限缺失时异常全靠服务端兜底 */
     suspend fun startForLocation(location: CheckInLocation): TriggerResult {
+        checkPrerequisites()?.let { return it }
         val course = computeCurrentCourse()
         course?.let { userPreferences.rememberLocation(it.name, location.id) }
         return startMock(location)
+    }
+
+    /** [v135] 权限门禁（onEvent 与 startForLocation 共用）：模拟位置应用已设 + 精确定位已授 */
+    private fun checkPrerequisites(): TriggerResult.PermissionMissing? {
+        if (!MockLocationController.isMockLocationAppEnabled(app)) {
+            return TriggerResult.PermissionMissing("请先在「开发者选项 → 模拟位置信息应用」中选择本应用")
+        }
+        if (ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            return TriggerResult.PermissionMissing("请授予定位权限")
+        }
+        return null
     }
 
     private suspend fun startMock(location: CheckInLocation): TriggerResult {

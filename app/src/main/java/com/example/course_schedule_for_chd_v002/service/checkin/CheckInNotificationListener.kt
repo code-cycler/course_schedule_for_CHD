@@ -1,16 +1,9 @@
 package com.example.course_schedule_for_chd_v002.service.checkin
 
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
-import android.content.Context
-import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import com.example.course_schedule_for_chd_v002.MainActivity
-import com.example.course_schedule_for_chd_v002.R
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
@@ -129,6 +122,13 @@ class CheckInNotificationListener : NotificationListenerService(), KoinComponent
                 // Mock 服务自身已显示持久通知，此处无需额外通知
                 AppLogger.i(TAG, "[v114] 已由签到通知触发 Mock: ${result.locationName}")
             }
+            is CheckInTriggerCoordinator.TriggerResult.AppInBackground ->
+                // [v135] Android 14+ 限制 location 型 FGS 仅前台可启动，后台命中签到
+                // 只能引导用户进 App 手动触发
+                postGuidance(
+                    "检测到签到，但应用在后台无法自动切换虚拟定位",
+                    "点此打开 App，在「签到辅助」中手动触发"
+                )
             is CheckInTriggerCoordinator.TriggerResult.NoLocation ->
                 postGuidance("检测到签到，但还没有签到位置", "打开 App，在「签到辅助」中添加一个位置")
             is CheckInTriggerCoordinator.TriggerResult.PermissionMissing ->
@@ -142,32 +142,9 @@ class CheckInNotificationListener : NotificationListenerService(), KoinComponent
         }
     }
 
-    /** 引导用户打开 App 处理的通知 */
+    /** 引导用户打开 App 处理的通知（[v135] 实现抽至 [CheckInGuidance]，与轮询通道共用） */
     private fun postGuidance(title: String, text: String) {
-        ensureChannel()
-        val contentIntent = PendingIntent.getActivity(
-            this, 0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        val notification = androidx.core.app.NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setContentIntent(contentIntent)
-            .setAutoCancel(true)
-            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
-            .build()
-        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-            .notify(GUIDANCE_NOTIFICATION_ID, notification)
-    }
-
-    private fun ensureChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID, "签到辅助提醒", NotificationManager.IMPORTANCE_HIGH
-        ).apply { description = "签到辅助：检测到签到但需用户操作时的提醒" }
-        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-            .createNotificationChannel(channel)
+        CheckInGuidance.post(this, title, text)
     }
 
     override fun onDestroy() {
@@ -177,8 +154,7 @@ class CheckInNotificationListener : NotificationListenerService(), KoinComponent
 
     companion object {
         private const val TAG = "CheckInNotifListener"
-        private const val CHANNEL_ID = "checkin_assist_alert_channel"
-        private const val GUIDANCE_NOTIFICATION_ID = 0x1142
         // [v126] 15s 纯时间防抖已由管线内会话级 CheckInDeduper（课程名/签到 ID + 2 分钟窗）取代
+        // [v135] 引导通知渠道/ID 移至 CheckInGuidance 统一管理
     }
 }

@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
+import com.example.course_schedule_for_chd_v002.service.checkin.CheckInGuidance
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerCoordinator
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerEvent
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerSource
@@ -104,15 +105,27 @@ class PollingService : Service() {
                         val result = withContext(Dispatchers.IO) { poller.pollOnce() }
                         AppLogger.i(TAG, "窗口内轮询结果：$result")
                         when (result) {
-                            is TronClassPollResult.FoundCheckIn -> coordinator.onEvent(
-                                CheckInTriggerEvent(
-                                    source = CheckInTriggerSource.Polling,
-                                    timestamp = System.currentTimeMillis(),
-                                    courseHint = null, // 畅课 courseId 与教务课名不同源，由管线按当前时间推断
-                                    rawText = "轮询发现 ${result.rollcalls.size} 个进行中签到",
-                                    checkInId = result.rollcalls.firstNotNullOfOrNull { it.rollcallId }
+                            is TronClassPollResult.FoundCheckIn -> {
+                                // [v135] 消费触发结果：后台命中签到会被管线拦截
+                                // （AppInBackground，Android 14+ 限制 location 型 FGS
+                                // 仅前台 eligible state 可启动），此时发引导通知代替硬启动
+                                val triggerResult = coordinator.onEvent(
+                                    CheckInTriggerEvent(
+                                        source = CheckInTriggerSource.Polling,
+                                        timestamp = System.currentTimeMillis(),
+                                        courseHint = null, // 畅课 courseId 与教务课名不同源，由管线按当前时间推断
+                                        rawText = "轮询发现 ${result.rollcalls.size} 个进行中签到",
+                                        checkInId = result.rollcalls.firstNotNullOfOrNull { it.rollcallId }
+                                    )
                                 )
-                            )
+                                if (triggerResult is CheckInTriggerCoordinator.TriggerResult.AppInBackground) {
+                                    CheckInGuidance.post(
+                                        this,
+                                        "检测到签到，但应用在后台无法自动切换虚拟定位",
+                                        "点此打开 App，在「签到辅助」中手动触发"
+                                    )
+                                }
+                            }
                             is TronClassPollResult.SessionExpired -> {
                                 AppLogger.w(TAG, "token 失效，停止轮询待用户重连")
                                 stopSelf()

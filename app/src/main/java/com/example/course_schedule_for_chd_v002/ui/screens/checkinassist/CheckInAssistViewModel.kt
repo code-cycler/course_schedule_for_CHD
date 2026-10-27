@@ -405,6 +405,9 @@ class CheckInAssistViewModel(
                 _uiState.update { it.copy(pendingManualSelection = result.candidates) }
             is TriggerResult.DebouncedBySession ->
                 _uiState.update { it.copy(message = "同一签到刚已处理过，本次已跳过") }
+            is TriggerResult.AppInBackground ->
+                // [v135] Manual 源已豁免前后台判定，UI 路径理论不可达；保守兜底成提示
+                _uiState.update { it.copy(message = "应用不在前台，无法自动切换虚拟定位，请稍后重试") }
         }
     }
 }

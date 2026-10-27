@@ -66,16 +66,18 @@ class MockLocationService : Service() {
         val durationMin = intent?.getIntExtra(MockLocationController.EXTRA_DURATION_MIN, DEFAULT_DURATION_MIN)
             ?: DEFAULT_DURATION_MIN
 
-        startForegroundWithNotification(name, durationMin)
-
-        // 权限/前置条件不满足时直接退出（应由 UI 层提前拦截，这里兜底）
+        // 权限/前置条件不满足时直接退出（应由 UI 层提前拦截，这里兜底）。
+        // startForeground 必须一并纳入兜底：Android 14+ 对 location 型 FGS 要求启动时
+        // app 处于前台可使用定位的 eligible state，被通知/轮询从后台拉起时即使权限
+        // 齐全也会抛 SecurityException，不捕获会崩整个进程 [v135]
         return try {
+            startForegroundWithNotification(name, durationMin)
             MockLocationController.applyMock(this, lat, lng)
             startRefreshing(lat, lng)
             scheduleTimeout(durationMin)
             START_NOT_STICKY
         } catch (e: SecurityException) {
-            AppLogger.e(TAG, "[v114] 无模拟定位权限，停止服务", e)
+            AppLogger.e(TAG, "[v135] 前台服务被系统拒绝（location 型 FGS 需前台 eligible state 或未设模拟位置应用），降级停止服务", e)
             cleanupAndStop()
             START_NOT_STICKY
         } catch (e: Exception) {
