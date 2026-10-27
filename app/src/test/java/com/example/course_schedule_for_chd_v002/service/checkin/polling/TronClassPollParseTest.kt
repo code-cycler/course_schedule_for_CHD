@@ -81,6 +81,71 @@ class TronClassPollParseTest {
 }
 
 /**
+ * [v136] C1 每拍留痕配套：结构化结果码 + 发现延迟对账字段提取 + 自检文案（L1 §2.9）。
+ */
+class TronClassPollAuditTest {
+
+    @Test
+    fun `result code maps all five branches`() {
+        assertEquals("NO_ACTIVE", TronClassPoller.resultCode(TronClassPollResult.NoActiveCheckIn))
+        assertEquals("SESSION_EXPIRED", TronClassPoller.resultCode(TronClassPollResult.SessionExpired))
+        assertEquals(
+            "NET_ERR(HTTP 500 oops)",
+            TronClassPoller.resultCode(TronClassPollResult.NetworkError("HTTP 500 oops"))
+        )
+        assertTrue(
+            TronClassPoller.resultCode(TronClassPollResult.ParseError("数组未闭合", "raw"))
+                .startsWith("PARSE_ERR(数组未闭合)")
+        )
+        val found = TronClassPoller.parseOngoingRollcalls(
+            """{"rollcalls":[{"id":123},{"id":124}]}"""
+        ) as TronClassPollResult.FoundCheckIn
+        assertEquals("FOUND n=2 ids=[123,124]", TronClassPoller.resultCode(found))
+    }
+
+    @Test
+    fun `start millis extracted from epoch millis`() {
+        val raw = """{"id":1,"createdAt":1730029320000}"""
+        assertEquals(1730029320000L, TronClassPoller.rollcallStartMillis(raw))
+    }
+
+    @Test
+    fun `start millis extracted from epoch seconds`() {
+        val raw = """{"id":1,"startAt":1730029320}"""
+        assertEquals(1730029320000L, TronClassPoller.rollcallStartMillis(raw))
+    }
+
+    @Test
+    fun `start millis extracted from iso zulu`() {
+        val raw = """{"id":1,"createdAt":"2026-10-27T09:02:00Z"}"""
+        // OffsetDateTime 解析 Z → UTC 时刻，与本地时区无关
+        assertNotNull(TronClassPoller.rollcallStartMillis(raw))
+    }
+
+    @Test
+    fun `start millis extracted from iso with offset`() {
+        val raw = """{"id":1,"created_at":"2026-10-27T17:02:00+08:00"}"""
+        val millis = TronClassPoller.rollcallStartMillis(raw)
+        assertNotNull(millis)
+        assertTrue(millis!! > 1_700_000_000_000L) // 合理 epoch 毫秒量级（2023 年之后）
+    }
+
+    @Test
+    fun `start millis null when absent or unrecognizable`() {
+        assertNull(TronClassPoller.rollcallStartMillis("""{"id":1,"courseId":2}"""))
+        assertNull(TronClassPoller.rollcallStartMillis("""{"id":1,"createdAt":"not-a-time"}"""))
+        assertNull(TronClassPoller.rollcallStartMillis("""{"id":1,"createdAt":123}""")) // 太小的数字不猜
+    }
+
+    @Test
+    fun `self test text five states`() {
+        assertTrue(TronClassPollResult.NoActiveCheckIn.selfTestText().contains("自检通过"))
+        assertTrue(TronClassPollResult.SessionExpired.selfTestText().contains("401/403"))
+        assertTrue(TronClassPollResult.NetworkError("boom").selfTestText().contains("boom"))
+    }
+}
+
+/**
  * [v129] org（学校租户）解析单测（结构按 2026-10-15 CHD 实测响应校准）。
  */
 class TronClassOrgResolverTest {

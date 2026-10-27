@@ -66,11 +66,17 @@ class PollingService : Service() {
     override fun onCreate() {
         super.onCreate()
         ensureChannel(this)
-        startForeground(
-            NOTIFICATION_ID,
-            buildNotification("轮询监听中：课时有窗时查询畅课签到"),
-            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-        )
+        // [v136] lint 修复：三参 startForeground 与 FOREGROUND_SERVICE_TYPE_DATA_SYNC 均 API 29+；
+        // Android 9（minSdk 28）无 per-type 前台服务限制，走两参重载
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIFICATION_ID,
+                buildNotification("轮询监听中：课时有窗时查询畅课签到"),
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, buildNotification("轮询监听中：课时有窗时查询畅课签到"))
+        }
         serviceScope.launch { pollingLoop() }
     }
 
@@ -83,11 +89,15 @@ class PollingService : Service() {
         val poller = koin.get<TronClassPoller>()
         val coordinator = koin.get<CheckInTriggerCoordinator>()
 
+        // [v136] C1 每拍留痕（L1 §2.9）：每 tick 一行结构化日志（tick#N win=.. code=..），
+        // 自停事件统一 event=SELF_STOP reason=..——「服务死了」与「活着但没发现」从此可区分
+        var tick = 0
         while (serviceScope.isActive) {
+            tick++
             val enabled = prefs.pollingEnabled.first()
             val token = prefs.tronClassToken.first()
             if (!enabled || token.isNullOrBlank()) {
-                AppLogger.i(TAG, "轮询开关已关或 token 失效，服务自停")
+                AppLogger.w(TAG, "tick#$tick event=SELF_STOP reason=${if (enabled) "token_missing" else "disabled"}")
                 stopSelf()
                 return
             }
@@ -103,9 +113,18 @@ class PollingService : Service() {
                     )
                     if (inWindow) {
                         val result = withContext(Dispatchers.IO) { poller.pollOnce() }
-                        AppLogger.i(TAG, "窗口内轮询结果：$result")
+                        // 发现延迟对账字段（grill Q5）：响应含开始时间则附 lagMs = now − 开始
+                        val lagPart = (result as? TronClassPollResult.FoundCheckIn)?.rollcalls
+                            ?.firstNotNullOfOrNull { TronClassPoller.rollcallStartMillis(it.rawFields) }
+                            ?.let { start -> " lagMs=${System.currentTimeMillis() - start}" }
+                            ?: ""
+                        AppLogger.i(TAG, "tick#$tick win=IN code=${TronClassPoller.resultCode(result)}$lagPart")
                         when (result) {
                             is TronClassPollResult.FoundCheckIn -> {
+                                // 首个 rollcall 原文摘要（排错与 A3' 对账依据；截 300 字防刷屏）
+                                result.rollcalls.firstOrNull()?.let {
+                                    AppLogger.i(TAG, "rollcall原文: ${it.rawFields.take(300)}")
+                                }
                                 // [v135] 消费触发结果：后台命中签到会被管线拦截
                                 // （AppInBackground，Android 14+ 限制 location 型 FGS
                                 // 仅前台 eligible state 可启动），此时发引导通知代替硬启动
@@ -127,22 +146,22 @@ class PollingService : Service() {
                                 }
                             }
                             is TronClassPollResult.SessionExpired -> {
-                                AppLogger.w(TAG, "token 失效，停止轮询待用户重连")
+                                AppLogger.w(TAG, "tick#$tick event=SELF_STOP reason=token_expired")
                                 stopSelf()
                                 return
                             }
                             else -> Unit // NoActiveCheckIn / NetworkError / ParseError：下个 tick 再试
                         }
                     } else {
-                        AppLogger.d(TAG, "窗口外待命（week=${schedule.week}）")
+                        AppLogger.i(TAG, "tick#$tick win=OUT(week=${schedule.week}) code=IDLE")
                     }
                 } else {
-                    AppLogger.w(TAG, "无课表数据或周次不可得，服务自停（UI 显示原因）")
+                    AppLogger.w(TAG, "tick#$tick event=SELF_STOP reason=no_schedule（无课表数据或周次不可得，UI 显示原因）")
                     stopSelf()
                     return
                 }
             } catch (t: Throwable) {
-                AppLogger.e(TAG, "轮询循环异常：${t.message}")
+                AppLogger.e(TAG, "tick#$tick 轮询循环异常：${t.message}")
             }
             delay(TICK_MS)
         }

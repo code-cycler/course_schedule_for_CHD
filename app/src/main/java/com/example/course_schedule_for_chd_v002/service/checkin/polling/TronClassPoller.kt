@@ -106,7 +106,59 @@ class TronClassPoller(
             return if (items.isEmpty()) TronClassPollResult.NoActiveCheckIn
             else TronClassPollResult.FoundCheckIn(items, s)
         }
+
+        /**
+         * [v136] 结构化结果码（C1 每拍留痕 L1 §2.9）：留痕行用短码，不用 toString 整串——
+         * FoundCheckIn 的 rawJson 可达数千字符，刷爆会话日志。
+         */
+        fun resultCode(result: TronClassPollResult): String = when (result) {
+            is TronClassPollResult.NoActiveCheckIn -> "NO_ACTIVE"
+            is TronClassPollResult.FoundCheckIn ->
+                "FOUND n=${result.rollcalls.size} ids=[${result.rollcalls.mapNotNull { it.rollcallId }.joinToString(",")}]"
+            is TronClassPollResult.SessionExpired -> "SESSION_EXPIRED"
+            is TronClassPollResult.NetworkError -> "NET_ERR(${result.message.take(80)})"
+            is TronClassPollResult.ParseError -> "PARSE_ERR(${result.message.take(80)})"
+        }
+
+        /**
+         * [v136] 从单个 rollcall 原文提取签到发起时间（epoch 毫秒）——发现延迟对账字段用
+         * （L1 §2.9 / grill Q5：`now − rollcall 开始时间`）。开始时间字段名未实测（B5 只确认
+         * courseId），多候选键尝试；值形态支持 epoch 毫秒 / epoch 秒 / ISO 8601（含偏移或 Z）。
+         * 认不出返回 null（契约「若响应含开始时间」——尽力而为，不阻塞留痕）。
+         */
+        fun rollcallStartMillis(rawFields: String): Long? {
+            val raw = JsonScan.stringValue(
+                rawFields,
+                listOf("createdAt", "created_at", "startAt", "start_at", "startTime", "start_time", "beginAt", "begin_at")
+            ) ?: return null
+            raw.toLongOrNull()?.let { num ->
+                return when {
+                    num >= 1_000_000_000_000L -> num      // 13 位：epoch 毫秒（2001 年之后）
+                    num >= 1_000_000_000L -> num * 1000L   // 10 位：epoch 秒（2001 年之后）
+                    else -> null
+                }
+            }
+            return parseIsoToMillis(raw)
+        }
+
+        private fun parseIsoToMillis(s: String): Long? {
+            val t = s.trim()
+            return runCatching { java.time.OffsetDateTime.parse(t).toInstant().toEpochMilli() }.getOrNull()
+                ?: runCatching {
+                    java.time.LocalDateTime.parse(t.removeSuffix("Z"))
+                        .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                }.getOrNull()
+        }
     }
+}
+
+/** [v136] 自检/测试连接五态文案（C1：连接页自检与签到辅助页「测试连接」共用，文案单源） */
+fun TronClassPollResult.selfTestText(): String = when (this) {
+    is TronClassPollResult.NoActiveCheckIn -> "✅ 自检通过：连接正常，当前无进行中签到"
+    is TronClassPollResult.FoundCheckIn -> "✅ 自检通过：发现 ${rollcalls.size} 个进行中签到"
+    is TronClassPollResult.SessionExpired -> "⚠ token 无效（401/403）：请断开连接后重新登录"
+    is TronClassPollResult.NetworkError -> "⚠ 请求失败：${message.take(120)}"
+    is TronClassPollResult.ParseError -> "⚠ 响应结构异常（畅课可能改版）：${message.take(120)}"
 }
 
 /**

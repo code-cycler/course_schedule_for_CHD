@@ -42,6 +42,7 @@ import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPrefe
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassOrgResolver
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassPoller
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassPollResult
+import com.example.course_schedule_for_chd_v002.service.checkin.polling.selfTestText
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -121,7 +122,7 @@ class TronClassConnectViewModel(
                 TronClassPoller(baseUrl = { base }, token = { token }).pollOnce()
             }
             AppLogger.i(TAG, "[v136] 连接自检: $result")
-            _uiState.value = _uiState.value.copy(selfTest = selfTestText(result))
+            _uiState.value = _uiState.value.copy(selfTest = result.selfTestText())
         }
     }
 
@@ -139,17 +140,8 @@ class TronClassConnectViewModel(
                 TronClassPoller(baseUrl = { base }, token = { token }).pollOnce()
             }
             AppLogger.i(TAG, "[v136] 手动自检: $result")
-            _uiState.value = _uiState.value.copy(selfTest = selfTestText(result))
+            _uiState.value = _uiState.value.copy(selfTest = result.selfTestText())
         }
-    }
-
-    private fun selfTestText(result: TronClassPollResult): String = when (result) {
-        is TronClassPollResult.NoActiveCheckIn -> "✅ 自检通过：连接正常，当前无进行中签到"
-        is TronClassPollResult.FoundCheckIn ->
-            "✅ 自检通过：发现 ${result.rollcalls.size} 个进行中签到"
-        is TronClassPollResult.SessionExpired -> "⚠ token 无效（401/403）：请断开连接后重新登录"
-        is TronClassPollResult.NetworkError -> "⚠ 请求失败：${result.message.take(120)}"
-        is TronClassPollResult.ParseError -> "⚠ 响应结构异常（畅课可能改版）：${result.message.take(120)}"
     }
 
     fun disconnect() {

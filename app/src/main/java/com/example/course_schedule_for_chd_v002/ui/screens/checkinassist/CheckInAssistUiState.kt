@@ -42,5 +42,7 @@ data class CheckInAssistUiState(
     val autoStartConfirmPending: Boolean = false,
     /** [v129] 畅课已连接（token 在库）与轮询开关（B5） */
     val tronClassConnected: Boolean = false,
-    val pollingEnabled: Boolean = false
+    val pollingEnabled: Boolean = false,
+    /** [v136] 最近一次「测试连接」结果（null = 未测过；C1 L1 §2.5 连接活性随时可验） */
+    val connectionTestResult: String? = null
 )

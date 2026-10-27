@@ -14,6 +14,7 @@ import com.example.course_schedule_for_chd_v002.domain.model.CheckInLocation
 import com.example.course_schedule_for_chd_v002.domain.repository.ICheckInLocationRepository
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerCoordinator
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerCoordinator.TriggerResult
+import com.example.course_schedule_for_chd_v002.service.checkin.polling.selfTestText
 import com.example.course_schedule_for_chd_v002.service.mocklocation.MockLocationController
 import com.example.course_schedule_for_chd_v002.service.mocklocation.MockLocationService
 import com.example.course_schedule_for_chd_v002.util.PowerSaveWhitelist
@@ -36,7 +37,8 @@ class CheckInAssistViewModel(
     private val userPreferences: UserPreferences,
     private val triggerCoordinator: CheckInTriggerCoordinator,
     private val courseRepository: com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository,
-    private val nlsHealth: com.example.course_schedule_for_chd_v002.service.checkin.NlsHealthMonitor
+    private val nlsHealth: com.example.course_schedule_for_chd_v002.service.checkin.NlsHealthMonitor,
+    private val tronClassPoller: com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassPoller
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CheckInAssistUiState())
@@ -106,6 +108,30 @@ class CheckInAssistViewModel(
             com.example.course_schedule_for_chd_v002.service.checkin.polling.PollingService.stop(app)
             userPreferences.clearTronClassConnection()
             _uiState.update { it.copy(message = "已断开畅课连接") }
+        }
+    }
+
+    /**
+     * [v136] C1「测试连接」（L1 §2.5）：真实请求一次 rollcalls 端点，连接活性随时可验——
+     * token 是否仍有效、域名是否可达，不再等课时窗口才发现已静默失效。留痕同格式（tick#manual）。
+     */
+    fun testTronClassConnection() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(connectionTestResult = "正在测试连接…") }
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { tronClassPoller.pollOnce() }.getOrElse {
+                    com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassPollResult.NetworkError(
+                        it.message ?: it.javaClass.simpleName
+                    )
+                }
+            }
+            com.example.course_schedule_for_chd_v002.util.AppLogger.i(
+                "CheckIn_Polling",
+                "tick#manual event=TEST_CONNECTION code=${
+                    com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassPoller.resultCode(result)
+                }"
+            )
+            _uiState.update { it.copy(connectionTestResult = result.selfTestText()) }
         }
     }
 

@@ -489,7 +489,18 @@ fun CheckInAssistScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("畅课已连接")
-                    TextButton(onClick = viewModel::disconnectTronClass) { Text("断开") }
+                    Row {
+                        // [v136] C1：连接活性随时可验（token 失效/域名不可达不再等课时窗口才暴露）
+                        TextButton(onClick = viewModel::testTronClassConnection) { Text("测试连接") }
+                        TextButton(onClick = viewModel::disconnectTronClass) { Text("断开") }
+                    }
+                }
+                state.connectionTestResult?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
