@@ -42,7 +42,16 @@
 - [ ] **checkin-assist-v2 收尾衔接**（design 2026-10-13 收尾面板裁决，压测已完成 2026-10-13）：由 long-running-agent 从 L2 的 B1–B5 阶段表反推 feature_list，**单线程**顺序开工（B1–B4 可立即开工，B5 挂假设 B/C 闸门）。——触发：用户发起实现时。
 
 - [x] **App 内加「停止虚拟定位」入口**（2026-07-28 实现）：签到辅助页「模拟签到触发」下方加了「停止虚拟定位」按钮，`MockLocationService.isRunning` 标志控制其仅在会话激活时显示，点击调 `MockLocationController.stop`。代码已编译通过，待真机重连验证。
-- [ ] **验证假设 A：签到通知可达性 + 关键字校准**（checkin-assist-v2 L0 W00 要点 16，合并原「开学后校准签到关键字」遗留项）：下次真实签到时，先强杀畅课进程（最近任务划掉或应用信息里强停），观察系统通知是否仍到达——裁决荣耀厂商通道对签到类推送是否兜底（L0 验收 A1）；同时记录通知实际标题/正文，校准默认关键字「签到/考勤/点名」（L0 验收 A2）。——触发：下次课堂签到。手机端可自助完成，不依赖电脑。
+- [ ] **验证假设 A：签到通知可达性 + 关键字校准**（checkin-assist-v2 L0 W00 要点 16，合并原「开学后校准签到关键字」遗留项）：**2026-10-27 部分裁决（v3 假设台账）**——同日两次雷达点名，10:26 推送到达（NLS 收到且记录）、17:02 **零推送**（畅课点名记录存在而本 App 通知记录无条目、NLS 当天活跃）→ 假设修正为「通知投递不稳定」，轮询升主通道有实证。原 A1 强杀畅课场景验证**降为可选**。关键字校准已实证：雷达点名通知标题「雷达点名」含用户配置关键字「点名」，10:26 那条若管线活着可命中。——触发：下次真实签到（可选，优先级低）。
+- [ ] **v3 前置：畅课连接 token 捕获链路真机复盘**（2026-10-27 实证，v3 L0 风险节假设 C 追加）：真机 DataStore 全量键扫描无 `checkin_tronclass_token` 键——token 从未落库（轮询通道自 v129 从未真正运行），与用户「登录过」印象矛盾。真机走一遍 TronClassConnectScreen 连接流程，定位根因：identity OAuth 流程 token 是否最终写入畅课 Web `localStorage["token"]`、捕获时机是否错位、或用户登录的是畅课 App 而非本 App 连接页。修复以「测试连接」自检通过为准（v3 验收 A1'）。——核验：v3 实现期首轮真机验证。
+
+## 签到辅助 v3（design 2026-10-27 进行中，见 [harness/design/checkin-assist-v3/L0-vision-checkin-assist-v3.md](../harness/design/checkin-assist-v3/L0-vision-checkin-assist-v3.md)）
+
+- [x] **L0 W00 处理 + 假设 F 裁决**（2026-10-27）：17:02 漏检双断点实证（通知零推送 + token 未落库轮询未运行）；ADR-0008（自动签到启动）、ADR-0009（地图选点回归）落盘；OPEN-DECISIONS 自动签订单向门解除；CONTEXT 签到辅助 / 畅课 / 签到位置 / 虚拟定位四节修订。
+- [x] **双保活边界裁决落 L0**（W00 要点 18 留空转 W01；2026-10-27 W01 提问波裁决）：保本 App = WorkManager 周期兜底按课时有窗调度（课前确保服务在位 + 窗内检查拉起 + 校区差异化，假设 I）；不保畅课（轮询/代签直连服务器不依赖其进程）；黑科技级维持排除。已回填 L0 范围第 5 项（戊·双保活）与边界第 4 条。
+- [x] **L1-contract W00 + L2-build W00 处理**（2026-10-27）：L1 15/15 全采纳（补充声明「监听到签到消息就强通知」并入 L1 §2.8 + L0 丁块）；L2 14/14 全采纳（六批 C1–C6 + 横切纪律五条）；三层设计闭合（L0/L1/L2 全链 W00 齐备）。
+- [x] **grill 压测 W01 + 9 条修订执行**（2026-10-27，用户授权全部执行）：Q1 窗口数据只认本地（教务网络从轮询链路剥离）→ L1 §2.4 + L2 C2；Q2 C1 第 0 步根因诊断探针 → L2 C1；Q3 A2' 连续两次 + 观察期文案 → L0 + L2 C6；Q4 Submitted 附位置名/坐标/匹配依据 → L1 §2.2；Q5 A3' 确定性口径（最坏 40s 提交、≥50s 窗口可完成）+ 发现延迟对账字段 → L0 + L1 §2.9；Q6 课中短窗口兜不住已知限制 + 轮询自检心跳 → L0 风险节 + L1 §2.6；Q7 三链能力矩阵（自动链前后台皆可/Mock 链仅前台）→ L0 S1'/S2'；Q8 通知 id 绑 rollcallId + NLS 让位条件 → L1 §2.8；Q9 课时有窗 vs 签到窗口术语 → CONTEXT.md（已落）+ L0/L1 用词统一。8/8 维度全覆盖，压测终止。
+- [ ] **checkin-assist-v3 收尾衔接**（2026-10-27 收尾面板裁决，压测已完成）：进 long-running-agent 从 L2 C1–C6 反推 feature_list，**单线程**顺序开工（开工前置 = 先提交工作区遗留的 v135 修复）；dogfood 不适用（产物为功能设计非工具/流程，跳过留痕）。——触发：本次对话发起即启动。
 - [x] **验证假设 B/C：畅课签到 API 与登录态来源**（checkin-assist-v2 L0 W00 要点 3；2026-10-15 完成，静态分析替代抓包——畅课为 Capacitor 混合应用业务逻辑全在 JS 明文，见 [B5-trpc-api-research.md](harness/design/checkin-assist-v2/B5-trpc-api-research.md)）：B 通过（`GET /api/radar/rollcalls` 进行中列表）；C 有条件通过（学校 CAS 登录 + Bearer token 存畅课 Web localStorage）。**B5 轮询闸门已过**，运行时校准点（token 有效期/CHD 域名）由 B5 实现消化。
 
 ## 跨学期自动检测与切换（design 2026-08-31，见 [harness/design/cross-semester/L0-cross-semester.md](../harness/design/cross-semester/L0-cross-semester.md)）
@@ -53,7 +62,7 @@
 
 ## 流程 / 规范（跨功能复用）
 
-- [ ] **DoD 模板加两条前置**：①「真机验证窗口」（涉及权限/定位/通知监听必须早连真机）；②「无真实数据时如何验证」。——核验：下个功能设计时。
+- [x] **DoD 模板加两条前置**（2026-10-27 checkin-assist-v3 L2 落实）：①「真机验证窗口」（C1/C5 批 DoD 已含真机必连要求）；②「无真实数据时如何验证」（mockwebserver 模拟三端点 + 模拟通知替代并注明）。见 [L2-build-checkin-assist-v3.md](../harness/design/checkin-assist-v3/L2-build-checkin-assist-v3.md) §3。——核验：下个功能设计时沿用此模板。
 - [ ] **grilling 第一波前置硬约束**：涉及第三方 SDK/外部依赖的功能，把免Key/室内精度/依赖体积/坐标转换等作为必答项，避免方案反转。——核验：下次做此类功能时。
 - [ ] **荣耀机型坑汇总到 `CLAUDE.md`**：NLS 装机不绑定（需重开通知使用权）、USB 安装确认框、自启动/后台保活、增量构建残包——单源可查，避免重复踩。——核验：下次连真机前先查。
 - [ ] **编码规范（反射/系统 API）**：反射必须解包 `InvocationTargetException`；系统 API 方法名用 `javap -classpath android.jar` 查 jar 不信网传；能编译期直接调用就不反射。——核验：写反射代码时。
