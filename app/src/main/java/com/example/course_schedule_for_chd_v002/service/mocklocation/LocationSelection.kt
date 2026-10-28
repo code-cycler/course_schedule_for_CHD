@@ -10,9 +10,11 @@ import com.example.course_schedule_for_chd_v002.domain.model.CheckInLocation
  * - 匹配教室集合 = 当前周活跃卡教室（activeRooms，调用方按 isWeekInRange 过滤出活跃卡解析）；
  *   本周无活跃卡时回退该课全教室并集（fallbackRooms，S6 分周换教室课）
  * [v134] 课程也升级为集合语义：多门课共用同一位置时，任一课程名命中即选中。
+ * [v144] 教室优先两级匹配（用户反馈：一门课可能有多个教室，课程名歧义大）：
+ * 第一级用「匹配教室集合」（当前节次活跃卡教室，无活跃卡回退全并集）精确圈定，
+ * 教室级零命中才走第二级课程名匹配——当前节次教室是课表确定值，歧义最小。
  *
- * 顺序：仅 1 条 → 直接用；否则按课程/教室匹配；命中多条且记忆在其中 → 用记忆；
- * 仍无法唯一确定 → 交由用户手动选择。
+ * 各级内：唯一命中 → 直接用；多条命中且记忆在其中 → 用记忆；仍无法唯一 → 交用户手选。
  *
  * 纯函数，便于单元测试。
  */
@@ -48,21 +50,19 @@ object LocationSelection {
         val matchRooms = (if (activeRooms.isNotEmpty()) activeRooms else fallbackRooms)
             .map { normalizeRoom(it) }.filter { it.isNotEmpty() }.toSet()
 
-        val matched = locations.filter { loc ->
-            (courseName != null && courseName in loc.linkedCourseIds) ||
-                (matchRooms.isNotEmpty() && loc.linkedRoomNames.any { normalizeRoom(it) in matchRooms })
+        // [v144] 第一级：教室匹配（当前节次教室歧义最小，优先于课程名）
+        val roomMatched = locations.filter { loc ->
+            matchRooms.isNotEmpty() && loc.linkedRoomNames.any { normalizeRoom(it) in matchRooms }
         }
+        resolveTier(roomMatched, rememberedLocationId)?.let { return it }
 
-        if (matched.size == 1) return Result.Auto(matched.first())
-        if (matched.size > 1) {
-            // 多条命中且记忆在其中 → 用记忆
-            rememberedLocationId?.let { rid ->
-                matched.firstOrNull { it.id == rid }?.let { return Result.Auto(it) }
-            }
-            return Result.NeedManual(matched)
+        // [v144] 第二级：教室零命中 → 课程名匹配（多教室课在此兜底）
+        val courseMatched = locations.filter { loc ->
+            courseName != null && courseName in loc.linkedCourseIds
         }
+        resolveTier(courseMatched, rememberedLocationId)?.let { return it }
 
-        // 未命中课程/教室：记忆兜底
+        // 两级都零命中：记忆兜底 → 全部候选
         rememberedLocationId?.let { rid ->
             locations.firstOrNull { it.id == rid }?.let { return Result.Auto(it) }
         }
@@ -70,6 +70,23 @@ object LocationSelection {
         return Result.NeedManual(locations)
     }
 
-    /** [v126] 教室名归一化：去教务主教室标记 `*` 前缀与空白（课表 "*WM2301机房" 与手输 tag "WM2301机房" 等价匹配） */
-    private fun normalizeRoom(room: String): String = room.trim().removePrefix("*").trim()
+    /**
+     * [v144] 单级消解：空集 → null（交给下一级）；唯一 → Auto；
+     * 多条 → 记忆在其中用记忆，否则本级 NeedManual（不再跨级稀释候选）。
+     */
+    private fun resolveTier(
+        matched: List<CheckInLocation>,
+        rememberedLocationId: Long?
+    ): Result? {
+        if (matched.isEmpty()) return null
+        if (matched.size == 1) return Result.Auto(matched.first())
+        rememberedLocationId?.let { rid ->
+            matched.firstOrNull { it.id == rid }?.let { return Result.Auto(it) }
+        }
+        return Result.NeedManual(matched)
+    }
+
+    /** [v126] 教室名归一化：去教务主教室标记 `*` 前缀与空白（课表 "*WM2301机房" 与手输 tag "WM2301机房" 等价匹配）。
+     *  [v144] internal：locationMatchBasis（AutoCheckInEngine 顶层函数）推导匹配依据需同一归一化口径 */
+    internal fun normalizeRoom(room: String): String = room.trim().removePrefix("*").trim()
 }

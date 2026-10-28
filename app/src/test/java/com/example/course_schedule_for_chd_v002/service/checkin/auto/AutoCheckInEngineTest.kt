@@ -287,8 +287,16 @@ class AutoCheckInEngineTest {
     }
 
     @Test
-    fun `match basis helper priority course over memory over unique`() {
+    fun `match basis helper priority room over course over memory over unique`() {
         val loc = testLocation
+        // [v144] 教室级最优先：matchRooms 命中 selected 的教室 tag 时，即使课程也关联仍报教室
+        assertEquals(
+            "教室tag匹配",
+            locationMatchBasis(
+                listOf(loc, loc.copy(id = 2)), loc, "高等数学",
+                rememberedLocationId = 1L, matchRooms = setOf("WM2301")
+            )
+        )
         assertEquals(
             "课程关联:高等数学",
             locationMatchBasis(listOf(loc, loc.copy(id = 2)), loc, "高等数学", rememberedLocationId = null)

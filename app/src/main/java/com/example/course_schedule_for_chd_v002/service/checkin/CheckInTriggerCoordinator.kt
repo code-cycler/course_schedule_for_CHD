@@ -90,8 +90,13 @@ class CheckInTriggerCoordinator(
         val activeRooms = course?.rooms ?: emptySet()
         val remembered = effectiveHint?.let { userPreferences.getRememberedLocationId(it) }
         val selection = LocationSelection.select(locations, effectiveHint, activeRooms, fallbackRooms, remembered)
+        // [v144] 匹配教室集合单源：选择与依据推导用同一份归一化结果（教室优先两级匹配口径一致）
+        val matchRooms = (if (activeRooms.isNotEmpty()) activeRooms else fallbackRooms)
+            .map { LocationSelection.normalizeRoom(it) }
+            .filter { it.isNotEmpty() }
+            .toSet()
         val basis = (selection as? LocationSelection.Result.Auto)?.let {
-            locationMatchBasis(locations, it.location, effectiveHint, remembered)
+            locationMatchBasis(locations, it.location, effectiveHint, remembered, matchRooms)
         } ?: ""
         return LocationResolutionOutcome(effectiveHint, selection, basis)
     }

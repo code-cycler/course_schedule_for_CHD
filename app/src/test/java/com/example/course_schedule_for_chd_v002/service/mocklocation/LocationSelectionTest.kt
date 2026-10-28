@@ -165,4 +165,44 @@ class LocationSelectionTest {
         val result = select(listOf(a, b), "大学物理")
         assertTrue(result is LocationSelection.Result.NeedManual)
     }
+
+    // ===== [v144] 教室优先两级匹配（多教室课的课程名歧义由当前节次教室消解）=====
+
+    @Test
+    fun `v144 unique room match wins over multiple course matches`() {
+        // 一门课关联 3 个位置（多教室课），当前节次教室只在 A 上 → 教室级直接定 A
+        // （旧混合逻辑：3 条全命中 → NeedManual）
+        val a = loc(1, "A", course = "高等数学", rooms = listOf("WM3201"))
+        val b = loc(2, "B", course = "高等数学", rooms = listOf("WM3301"))
+        val c = loc(3, "C", course = "高等数学")
+        val result = select(listOf(a, b, c), "高等数学", activeRooms = setOf("WM3201"))
+        assertTrue(result is LocationSelection.Result.Auto)
+        assertEquals(1L, (result as LocationSelection.Result.Auto).location.id)
+    }
+
+    @Test
+    fun `v144 room tier multiple candidates not diluted by course tier`() {
+        // 教室 tag 撞车（A/B 都挂 WM3201）→ 教室级 2 条：记忆消歧，否则本级手选
+        // 不回落课程级（课程关联唯一也不能稀释真实同教室候选）
+        val a = loc(1, "A", course = "高等数学", rooms = listOf("WM3201"))
+        val b = loc(2, "B", course = "高等数学", rooms = listOf("WM3201"))
+        val c = loc(3, "C", course = "高等数学")
+        val manual = select(listOf(a, b, c), "高等数学", activeRooms = setOf("WM3201"))
+        assertTrue(manual is LocationSelection.Result.NeedManual)
+        assertEquals(2, (manual as LocationSelection.Result.NeedManual).candidates.size)
+
+        val remembered = select(listOf(a, b, c), "高等数学", activeRooms = setOf("WM3201"), rememberedLocationId = 2)
+        assertTrue(remembered is LocationSelection.Result.Auto)
+        assertEquals(2L, (remembered as LocationSelection.Result.Auto).location.id)
+    }
+
+    @Test
+    fun `v144 room zero hit falls back to course tier`() {
+        // 当前节次教室不在任何位置 tag 上 → 教室级零命中，课程级接管
+        val a = loc(1, "A", course = "高等数学", rooms = listOf("WM3201"))
+        val b = loc(2, "B", course = "高等数学")
+        val result = select(listOf(a, b), "高等数学", activeRooms = setOf("WM9999"))
+        assertTrue(result is LocationSelection.Result.NeedManual)
+        assertEquals(2, (result as LocationSelection.Result.NeedManual).candidates.size)
+    }
 }

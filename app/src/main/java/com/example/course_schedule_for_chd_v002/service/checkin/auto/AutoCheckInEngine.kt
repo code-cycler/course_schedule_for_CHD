@@ -255,13 +255,21 @@ class AutoCheckInEngine(
     }
 }
 
-/** [v139] 匹配依据推导（位置闸组装方与 Submitted 通知共用文案单源） */
+/**
+ * [v139] 匹配依据推导（位置闸组装方与 Submitted 通知共用文案单源）
+ * [v144] 优先级对齐 LocationSelection 两级匹配：教室 tag > 课程关联 > 记忆 > 唯一。
+ * 教室级判断用与选择时同一份归一化 matchRooms（由 resolveLocationFor 统一计算传入）。
+ */
 fun locationMatchBasis(
     locations: List<CheckInLocation>,
     selected: CheckInLocation,
     courseHint: String?,
-    rememberedLocationId: Long?
+    rememberedLocationId: Long?,
+    matchRooms: Set<String> = emptySet()
 ): String = when {
+    matchRooms.isNotEmpty() && selected.linkedRoomNames.any {
+        LocationSelection.normalizeRoom(it) in matchRooms
+    } -> "教室tag匹配"
     courseHint != null && courseHint in selected.linkedCourseIds -> "课程关联:$courseHint"
     rememberedLocationId != null && rememberedLocationId == selected.id -> "记忆位置"
     locations.size == 1 -> "唯一位置"

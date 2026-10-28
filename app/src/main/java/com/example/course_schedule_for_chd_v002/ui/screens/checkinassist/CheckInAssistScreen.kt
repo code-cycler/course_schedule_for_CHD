@@ -162,7 +162,8 @@ fun CheckInAssistScreen(
     }
     if (state.editorOpen && mapPickerOpen) {
         MapPickerDialog(
-            initial = pendingMapPick,
+            // [v144] 优先级：本次会话已选过的点 > 正在编辑的位置 > 渭水校区中心
+            initial = pendingMapPick ?: state.editing?.let { it.latitude to it.longitude },
             onPicked = { lat, lng ->
                 pendingMapPick = lat to lng
                 mapPickerOpen = false

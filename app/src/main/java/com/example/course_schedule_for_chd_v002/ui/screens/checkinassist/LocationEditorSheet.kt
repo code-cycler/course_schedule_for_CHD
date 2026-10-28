@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -37,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.course_schedule_for_chd_v002.domain.model.CheckInLocation
 import com.example.course_schedule_for_chd_v002.service.location.CurrentLocationPicker
@@ -54,8 +52,9 @@ import kotlinx.coroutines.launch
  * - 触发时任一课程名命中或任一教室命中即选中该位置（LocationSelection v134 集合语义）。
  * - 关键操作 AppLogger 留痕（TAG=CheckInEditor，崩溃报告自动带出，定位「点了什么才崩」）。
  *
- * - 主要方式：点「采集当前位置」读取设备真实 GPS（WGS-84，零转换）。
- * - Fallback：手动输入经纬度（WGS-84）。
+ * - 坐标来路 [v144]：仅「采集当前位置」（GPS，WGS-84 零转换）与「在地图上选点」
+ *   （高德瓦片点选经 GCJ→WGS 回转）两条，手输经纬度已删（严格绑定，杜绝拍脑袋坐标）。
+ * - 教室选择 [v144]：下拉直选当前学期全部教室并集（与课程下拉同构），手输保留作跨学期补充。
  *
  * @param editing 编辑模式传入已有位置；新增传 null
  * @param courseRoomMap 当前学期「课程名 → 教室并集」（下拉数据源 + 教室并入来源）
@@ -81,8 +80,10 @@ fun LocationEditorSheet(
     val picker = remember { CurrentLocationPicker(context) }
 
     var name by remember { mutableStateOf(editing?.name ?: "") }
-    var latText by remember { mutableStateOf(editing?.latitude?.let { "%.6f".format(it) } ?: "") }
-    var lngText by remember { mutableStateOf(editing?.longitude?.let { "%.6f".format(it) } ?: "") }
+    // [v144] 坐标单源（用户反馈：手输经纬度无实际意义，严格绑定采集/地图选点两条来路）
+    var coord by remember {
+        mutableStateOf(editing?.let { it.latitude to it.longitude })
+    }
     var note by remember { mutableStateOf(editing?.note ?: "") }
     // [v134] 关联课程 tag 集合（编辑模式带出；多门课共用同一位置）
     var linkedCourses by remember { mutableStateOf(editing?.linkedCourseIds ?: emptyList()) }
@@ -90,6 +91,11 @@ fun LocationEditorSheet(
     // [v126] 教室 tag 集合（编辑模式带出已有 tag）
     var roomTags by remember { mutableStateOf(editing?.linkedRoomNames ?: emptyList()) }
     var newRoomInput by remember { mutableStateOf("") }
+    // [v144] 教室下拉（用户反馈：教室应可下拉选当前学期采集到的全部教室，不只靠选课并入/手输）
+    var roomMenuExpanded by remember { mutableStateOf(false) }
+    val allRooms = remember(courseRoomMap) {
+        courseRoomMap.values.flatten().distinct().sorted()
+    }
     var courseMenuExpanded by remember { mutableStateOf(false) }
 
     // [v134] 面包屑：崩溃报告自动带出「打开编辑器时的初始状态」，定位问题入口
@@ -122,8 +128,7 @@ fun LocationEditorSheet(
     // [v141] C3 地图选点回填（点击地图的坐标覆写经纬度；与 GPS 采集同源 WGS-84）
     LaunchedEffect(pendingMapPick) {
         pendingMapPick?.let { (lat, lng) ->
-            latText = "%.6f".format(lat)
-            lngText = "%.6f".format(lng)
+            coord = lat to lng
             collectMessage = "已从地图选点"
             AppLogger.i(TAG, "地图选点回填: %.6f,%.6f".format(lat, lng))
         }
@@ -165,8 +170,7 @@ fun LocationEditorSheet(
                             when (val outcome = picker.collect()) {
                                 is CurrentLocationPicker.Outcome.Success -> {
                                     val p = outcome.position
-                                    latText = "%.6f".format(p.latitude)
-                                    lngText = "%.6f".format(p.longitude)
+                                    coord = p.latitude to p.longitude
                                     collectedAccuracy = p.accuracyMeters
                                     collectMessage = "已采集" + (p.accuracyMeters?.let { "（精度 ±%.0fm）".format(it) } ?: "")
                                 }
@@ -193,7 +197,7 @@ fun LocationEditorSheet(
                         Text("采集当前位置")
                     }
                 }
-                // [v141] C3 地图选点（不在现场时目测定位；OSM 瓦片 WGS-84 零转换）
+                // [v141] C3 地图选点（不在现场时目测定位；[v142] 起为高德瓦片，选点经 GCJ→WGS 回转）
                 OutlinedButton(
                     onClick = {
                         AppLogger.i(TAG, "打开地图选点")
@@ -212,35 +216,18 @@ fun LocationEditorSheet(
                 )
             }
 
-            // ===== 手动输入 fallback =====
+            // ===== [v144] 坐标只读展示（手输已删：坐标只来自 GPS 采集 / 地图选点，严格绑定两条来路）=====
             Spacer(Modifier.height(12.dp))
-            Text("或手动输入经纬度（WGS-84）", fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = latText,
-                    onValueChange = {
-                        latText = it
-                        collectedAccuracy = null
-                    },
-                    label = { Text("纬度") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.weight(1f)
+            if (coord != null) {
+                Text(
+                    "坐标（WGS-84）：%.6f, %.6f".format(coord!!.first, coord!!.second),
+                    fontWeight = FontWeight.Medium
                 )
-                OutlinedTextField(
-                    value = lngText,
-                    onValueChange = {
-                        lngText = it
-                        collectedAccuracy = null
-                    },
-                    label = { Text("经度") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.weight(1f)
+            } else {
+                Text(
+                    "尚未获取坐标——请点「采集当前位置」或「在地图上选点」",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
                 )
             }
 
@@ -341,13 +328,16 @@ fun LocationEditorSheet(
                 ) { Text("添加") }
             }
 
-            // ===== [v126] 关联教室：tag chip 增删（[v134] 选课改为并入式）=====
+            // ===== [v126] 关联教室：tag chip 增删（[v134] 选课并入式 + [v144] 下拉直选当前学期教室）=====
             Spacer(Modifier.height(8.dp))
-            Text("关联教室 tag（每选一门课并入该课全部教室，可增删）", fontWeight = FontWeight.Medium)
+            Text(
+                "关联教室 tag（下拉选当前学期教室，或选课程并入其全部教室）",
+                fontWeight = FontWeight.Medium
+            )
             Spacer(Modifier.height(4.dp))
             if (roomTags.isEmpty()) {
                 Text(
-                    "未关联教室（触发时按课程名匹配）",
+                    "未关联教室（触发时按当前节次教室优先匹配）",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -384,13 +374,51 @@ fun LocationEditorSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(
-                    value = newRoomInput,
-                    onValueChange = { newRoomInput = it },
-                    label = { Text("添加教室 tag") },
-                    singleLine = true,
+                // [v144] 教室下拉（与课程下拉同构：下拉选当前学期全部教室并集，手输跨学期教室仍可）
+                androidx.compose.material3.ExposedDropdownMenuBox(
+                    expanded = roomMenuExpanded && allRooms.isNotEmpty(),
+                    onExpandedChange = {
+                        if (allRooms.isNotEmpty()) {
+                            roomMenuExpanded = it
+                            if (it) AppLogger.i(TAG, "教室下拉展开（${allRooms.size} 个当前学期教室可选）")
+                        }
+                    },
                     modifier = Modifier.weight(1f)
-                )
+                ) {
+                    OutlinedTextField(
+                        value = newRoomInput,
+                        onValueChange = { newRoomInput = it },
+                        label = { Text("添加教室（下拉选或手输）") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(),
+                        trailingIcon = {
+                            androidx.compose.material3.ExposedDropdownMenuDefaults.TrailingIcon(
+                                expanded = roomMenuExpanded
+                            )
+                        }
+                    )
+                    androidx.compose.material3.DropdownMenu(
+                        expanded = roomMenuExpanded && allRooms.isNotEmpty(),
+                        onDismissRequest = { roomMenuExpanded = false },
+                        modifier = Modifier.exposedDropdownSize()
+                    ) {
+                        allRooms.forEach { room ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(room) },
+                                onClick = {
+                                    if (roomTags.none { it.equals(room, ignoreCase = true) }) {
+                                        roomTags = roomTags + room
+                                        AppLogger.i(TAG, "教室 tag+『$room』（共 ${roomTags.size} 个）")
+                                    }
+                                    newRoomInput = ""
+                                    roomMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
                 OutlinedButton(
                     onClick = {
                         val r = newRoomInput.trim()
@@ -425,8 +453,7 @@ fun LocationEditorSheet(
                 ) { Text("取消") }
                 Button(
                     onClick = {
-                        val lat = latText.trim().toDoubleOrNull() ?: return@Button
-                        val lng = lngText.trim().toDoubleOrNull() ?: return@Button
+                        val (lat, lng) = coord ?: return@Button
                         val finalName = name.trim().ifBlank { "未命名位置" }
                         AppLogger.i(
                             TAG,
@@ -446,7 +473,7 @@ fun LocationEditorSheet(
                             )
                         )
                     },
-                    enabled = name.isNotBlank() && latText.isNotBlank() && lngText.isNotBlank(),
+                    enabled = name.isNotBlank() && coord != null,
                     modifier = Modifier.weight(1f)
                 ) { Text("保存") }
             }

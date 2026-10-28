@@ -47,12 +47,25 @@ import org.osmdroid.views.overlay.Marker
  * - 初始视野 center 用 wgs84ToGcj02(渭水WGS)——瓦片网格按 slippy 数学定位，内容在 GCJ 偏移位置
  * - 点选回传：osmdroid 返回的点击坐标 = GCJ 网格坐标，经 gcj02ToWgs84 转回真实 WGS-84 入库
  *   （marker 仍放点击原位贴合屏幕显示）。
- * 全屏 Dialog 形态（编辑器 sheet 之上叠加，选完回填 latText/lngText）。
+ * 全屏 Dialog 形态（编辑器 sheet 之上叠加，选完回填编辑器坐标）。
+ *
+ * **[v144] 用户反馈打磨**：
+ * - 校区标注与直达：渭水/本部锚点 marker（InfoWindow 常开）+ 顶部跳转按钮；
+ *   渭水中心改用用户实测教学楼点位中点（旧值偏东北 2.2km），本部为瓦片视觉定标
+ * - 深缩放加载慢：osmdroid 下载线程 2→4、请求队列 40→128、内存 LRU 9→32
+ * - 初始 zoom 17→16（先见校园全貌再点选）
  */
 private const val TAG = "MapPicker"
 
-/** 渭水校区近似中心（WGS-84；初始视野经 wgs84ToGcj02 转换后定位） */
-private val WEISHUI_CENTER_WGS = GeoPoint(34.3833, 108.9139)
+/**
+ * [v144] 校区锚点（WGS-84，高德瓦片视觉定标 + 用户实测点交叉验证）。
+ * 渭水 = 高德「长安大学渭水校区」校名标注位（z16 瓦片定标反算），与用户地图点选的
+ * 两教学楼中点 (34.3709,108.8961) 仅偏 191m 互证——旧近似值 (34.3833,108.9139)
+ * 实测偏东北约 2.2km，已弃用；
+ * 本部 = 高德「长安大学南校区」标注位（z15 定标；北院更精锚待用户实测反馈）。
+ */
+private val WEISHUI_CENTER_WGS = GeoPoint(34.3719, 108.8978)
+private val BENBU_CENTER_WGS = GeoPoint(34.2323, 108.9507)
 
 /**
  * 高德栅格瓦片源（路网图 style=8；无需 Key 的公开瓦片服务，用瓦片不装 SDK 不破 ADR-0002 免 Key 约束）
@@ -84,6 +97,7 @@ fun MapPickerDialog(
 ) {
     val context = LocalContext.current
     var picked by remember { mutableStateOf(initial) }
+    val mapViewRef = remember { mutableStateOf<MapView?>(null) }
 
     // osmdroid 初始化（userAgent 必须 = 包名，OSM 瓦片服务政策；缓存配置持久化）
     val initialized = remember {
@@ -91,11 +105,25 @@ fun MapPickerDialog(
             Configuration.getInstance().apply {
                 userAgentValue = context.packageName
                 load(context, PreferenceManager.getDefaultSharedPreferences(context))
+                // [v144] 深缩放加载慢调优：下载线程 2→4（对应 4 台瓦片机），
+                // 请求队列 40→128（一屏深缩放瓦片不丢弃），内存 LRU 9→32
+                tileDownloadThreads = 4
+                tileDownloadMaxQueueSize = 128
+                cacheMapTileCount = 32
             }
             true
         }.getOrElse {
             AppLogger.e(TAG, "[v141] osmdroid 初始化失败：${it.message}")
             false
+        }
+    }
+
+    // [v144] 校区跳转（GCJ 网格定位 + 常用级 zoom，飞行动画）
+    val flyToCampus: (GeoPoint, Double) -> Unit = { wgsCenter, zoom ->
+        mapViewRef.value?.let { mv ->
+            val (lat, lng) = CoordinateConverter.wgs84ToGcj02(wgsCenter.latitude, wgsCenter.longitude)
+            mv.controller.animateTo(GeoPoint(lat, lng))
+            mv.controller.setZoom(zoom)
         }
     }
 
@@ -105,8 +133,20 @@ fun MapPickerDialog(
         text = {
             Column {
                 if (!initialized) {
-                    Text("地图组件初始化失败，请使用「采集当前位置」或手动输入经纬度")
+                    Text("地图组件初始化失败，请使用「采集当前位置」获取坐标")
                 } else {
+                    // [v144] 校区跳转按钮（用户反馈：地图应标注/直达渭水与本部校区）
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { flyToCampus(WEISHUI_CENTER_WGS, 16.0) },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("📍渭水校区") }
+                        OutlinedButton(
+                            onClick = { flyToCampus(BENBU_CENTER_WGS, 16.0) },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("📍本部校区") }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     AndroidView(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -115,7 +155,8 @@ fun MapPickerDialog(
                             MapView(ctx).apply {
                                 setTileSource(AmapTileSource)
                                 setMultiTouchControls(true)
-                                controller.setZoom(17.0)
+                                // [v144] 17→16：先见校园全貌再放大点选更直观（原 17 起步只见街区）
+                                controller.setZoom(16.0)
                                 // 高德瓦片（GCJ-02）：初始视野用转换后的校区坐标才能落在校园上；
                                 // 编辑已有位置时同样转换后定位
                                 controller.setCenter(
@@ -126,6 +167,9 @@ fun MapPickerDialog(
                                         WEISHUI_CENTER_WGS.latitude, WEISHUI_CENTER_WGS.longitude
                                     ).let { (lat, lng) -> GeoPoint(lat, lng) }
                                 )
+                                // [v144] 校区锚点 marker（常显图钉 + InfoWindow 标校名，跨屏可见）
+                                overlays.add(campusMarker(this, "渭水校区", WEISHUI_CENTER_WGS))
+                                overlays.add(campusMarker(this, "本部校区", BENBU_CENTER_WGS))
                                 overlays.add(tapOverlay(this) { gcjLat, gcjLng ->
                                     // 点击坐标是 GCJ 网格坐标 → 转真实 WGS-84 回传（marker 放原位贴屏）
                                     val (wgsLat, wgsLng) = CoordinateConverter.gcj02ToWgs84(gcjLat, gcjLng)
@@ -137,6 +181,7 @@ fun MapPickerDialog(
                                         )
                                     )
                                 })
+                                mapViewRef.value = this
                             }
                         },
                         onRelease = { it.onDetach() }
@@ -145,7 +190,7 @@ fun MapPickerDialog(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = picked?.let { "已选坐标（WGS-84）：%.6f, %.6f".format(it.first, it.second) }
-                        ?: "点击地图任意位置置点（默认视野为渭水校区，可拖动缩放）",
+                        ?: "点击地图任意位置置点（图钉为两校区位置，上方按钮可直达）",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -182,4 +227,18 @@ private fun tapOverlay(mapView: MapView, onPick: (Double, Double) -> Unit): MapE
         override fun longPressHelper(p: GeoPoint?): Boolean = false
     })
 }
-// 校区切换按钮（L1 §2.7）：本部中心坐标待数据（假设 I），到位后再加切换行——当前仅渭水初始视野
+/**
+ * [v144] 校区锚点 marker：默认图钉定位校区中心，InfoWindow 常开标校名
+ * （WGS → GCJ 转换后放置，贴合高德瓦片网格）。
+ */
+private fun campusMarker(mapView: MapView, title: String, wgsCenter: GeoPoint): Marker {
+    val (lat, lng) = CoordinateConverter.wgs84ToGcj02(wgsCenter.latitude, wgsCenter.longitude)
+    return Marker(mapView).apply {
+        position = GeoPoint(lat, lng)
+        this.title = title
+        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+        mapView.post { showInfoWindow() }
+    }
+}
+// [v144] 校区切换已落地（渭水/本部锚点 + 跳转按钮）；本部坐标来源为瓦片视觉定标，
+// 用户实测本部位置后可替换 BENBU_CENTER_WGS（原假设 I 数据缺口缩小为「待实测校准」）
