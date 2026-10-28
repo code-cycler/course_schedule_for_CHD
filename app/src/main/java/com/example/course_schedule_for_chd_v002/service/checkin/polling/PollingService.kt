@@ -11,6 +11,7 @@ import com.example.course_schedule_for_chd_v002.service.checkin.CheckInGuidance
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerCoordinator
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerEvent
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerSource
+import com.example.course_schedule_for_chd_v002.service.checkin.auto.AutoCheckInResult
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -78,6 +79,7 @@ class PollingService : Service() {
         val repo = koin.get<com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository>()
         val poller = koin.get<TronClassPoller>()
         val coordinator = koin.get<CheckInTriggerCoordinator>()
+        val autoEngine = koin.get<com.example.course_schedule_for_chd_v002.service.checkin.auto.AutoCheckInEngine>()
 
         // [v136] C1 每拍留痕（L1 §2.9）：每 tick 一行结构化日志（tick#N win=.. code=..），
         // 自停事件统一 event=SELF_STOP reason=..——「服务死了」与「活着但没发现」从此可区分
@@ -131,24 +133,52 @@ class PollingService : Service() {
                             result.rollcalls.firstOrNull()?.let {
                                 AppLogger.i(TAG, "rollcall原文: ${it.rawFields.take(300)}")
                             }
-                            // [v135] 消费触发结果：后台命中签到会被管线拦截
-                            // （AppInBackground，Android 14+ 限制 location 型 FGS
-                            // 仅前台 eligible state 可启动），此时发引导通知代替硬启动
-                            val triggerResult = coordinator.onEvent(
-                                CheckInTriggerEvent(
-                                    source = CheckInTriggerSource.Polling,
-                                    timestamp = System.currentTimeMillis(),
-                                    courseHint = null, // 畅课 courseId 与教务课名不同源，由管线按当前时间推断
-                                    rawText = "轮询发现 ${result.rollcalls.size} 个进行中签到",
-                                    checkInId = result.rollcalls.firstNotNullOfOrNull { it.rollcallId }
+                            // [v139] C4 先走自动引擎（L1 §1：Submitted 只发结果通知不进旧管线；
+                            // Skipped/Failed 回落旧管线强通知+Mock 行为不变；无 rollcallId 无法提交直接回落）
+                            val rollcallId = result.rollcalls.firstNotNullOfOrNull { it.rollcallId }
+                            var handledByAuto = false
+                            if (rollcallId != null) {
+                                val autoResult = withContext(Dispatchers.IO) { autoEngine.handle(rollcallId, null) }
+                                when (autoResult) {
+                                    is AutoCheckInResult.Submitted -> {
+                                        handledByAuto = true
+                                        CheckInGuidance.post(
+                                            this,
+                                            "✅ 已自动签到：${autoResult.courseHint ?: "当前课程"} @ ${autoResult.locationName ?: "已保存位置"}",
+                                            "匹配依据「${autoResult.matchBasis}」 坐标 %.5f,%.5f（GCJ-02）".format(
+                                                autoResult.latitude ?: 0.0, autoResult.longitude ?: 0.0
+                                            )
+                                        )
+                                    }
+                                    is AutoCheckInResult.Failed.SessionExpired -> {
+                                        // L1 §2.2：自动链发现登录态失效 → 停轮询待重连（比等下拍更干脆）
+                                        AppLogger.w(TAG, "tick#$tick event=SELF_STOP reason=token_expired(auto)")
+                                        stopSelf()
+                                        return
+                                    }
+                                    else -> AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 回落旧管线")
+                                }
+                            }
+                            if (!handledByAuto) {
+                                // [v135] 消费触发结果：后台命中签到会被管线拦截
+                                // （AppInBackground，Android 14+ 限制 location 型 FGS
+                                // 仅前台 eligible state 可启动），此时发引导通知代替硬启动
+                                val triggerResult = coordinator.onEvent(
+                                    CheckInTriggerEvent(
+                                        source = CheckInTriggerSource.Polling,
+                                        timestamp = System.currentTimeMillis(),
+                                        courseHint = null, // 畅课 courseId 与教务课名不同源，由管线按当前时间推断
+                                        rawText = "轮询发现 ${result.rollcalls.size} 个进行中签到",
+                                        checkInId = rollcallId
+                                    )
                                 )
-                            )
-                            if (triggerResult is CheckInTriggerCoordinator.TriggerResult.AppInBackground) {
-                                CheckInGuidance.post(
-                                    this,
-                                    "检测到签到，但应用在后台无法自动切换虚拟定位",
-                                    "点此打开 App，在「签到辅助」中手动触发"
-                                )
+                                if (triggerResult is CheckInTriggerCoordinator.TriggerResult.AppInBackground) {
+                                    CheckInGuidance.post(
+                                        this,
+                                        "检测到签到，但应用在后台无法自动切换虚拟定位",
+                                        "点此打开 App，在「签到辅助」中手动触发"
+                                    )
+                                }
                             }
                         }
                         is TronClassPollResult.SessionExpired -> {

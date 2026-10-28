@@ -520,6 +520,26 @@ fun CheckInAssistScreen(
                         onCheckedChange = viewModel::setPollingEnabled
                     )
                 }
+                // [v139] C4 自动签到开关（GPS 雷达自动提交；依赖轮询通道发现签到）
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("自动签到（GPS 雷达）")
+                        Text(
+                            "轮询发现 GPS 雷达签到后，用已保存位置自动提交（坐标转 GCJ-02，附匹配依据通知）；" +
+                                "蓝牙雷达、超出范围或位置不唯一时不盲试，改为提醒你手动处理",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.autoSubmitEnabled,
+                        onCheckedChange = viewModel::setAutoSubmitEnabled
+                    )
+                }
                 // [v138] C2 停滞警示条（grill Q6：窗内心跳缺失超两拍——服务死了可见可定位）
                 if (state.pollingEnabled && state.pollingStalled) {
                     Spacer(Modifier.height(4.dp))

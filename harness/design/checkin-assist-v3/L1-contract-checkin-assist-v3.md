@@ -42,6 +42,7 @@ class AutoCheckInEngine(/* poller 同源 http, prefs, locationRepo, deviceIdProv
 |---|---|---|
 | `Submitted(submittedAt, courseHint, locationName)` | 提交成功 | 结果通知；不进旧管线。**通知与留痕附「位置名 + 坐标 + 与教室 tag 匹配依据」**（grill Q4：错配可追溯——签错位置比漏签更显眼，事后可查证） |
 | `Skipped.SwitchOff` / `Skipped.BeaconNotSupported` / `Skipped.NoLocation` / `Skipped.DebouncedBySession` | 未尝试提交 | 回落旧管线（其中 `SwitchOff`/`DebouncedBySession` 静默，其余按 S2' 强通知 + Mock） |
+| `Skipped.AmbiguousLocation(candidates)` | 未尝试提交（多候选位置无法唯一确定） | 回落旧管线交用户手选。**实现期修订（[v139] C4，2026-10-27）**：L1 原表未列此态，但位置闸复用 LocationSelection 存在 NeedManual 既有分支，无表示则语义缺口；下游动作与其它非静默 Skipped 一致，无行为变更 |
 | `Failed.OutOfScope` / `Failed.Rejected(code)` / `Failed.Network` / `Failed.SessionExpired` | 提交失败 | 回落旧管线 + full-screen 强通知；`SessionExpired` 另停轮询待重连 |
 
 ### 2.3 deviceId（要素 4）
@@ -79,7 +80,7 @@ TronClassConnectScreen 完成判定多信号（任一命中即落库）：① �
 
 ### 2.9 鉴权头与留痕（要素 12 / 14）
 
-- 鉴权头：轮询与自动提交维持双发（`x-session-id` + `Authorization: Bearer`）至 A1' 首次端到端跑通，按实测日志收敛定稿、删冗余、结论回写 B5 §6.3。
+- 鉴权头：轮询与自动提交维持双发（`x-session-id` + `Authorization: Bearer`）至 A1' 首次端到端跑通，按实测日志收敛定稿、删冗余、结论回写 B5 §6.3。**实测收敛提前完成（[v137] 2026-10-28，B5 §6.3 已回写）**：CHD 自建部署 /api = httpOnly `session` cookie 单通道（`Cookie` 全串 + `X-Requested-With`），x-session-id/Bearer 均 302；轮询已改并真机 200 自检通过；C4 自动提交链同通道（PUT 端点待 A2' 复验）。
 - 留痕：自动引擎每次状态迁移 + 轮询每拍 + WorkManager 每次唤醒全走 `AppLogger` 会话日志（现有导出链路零改动）；TAG 前缀 `AutoCheckIn` / `Polling` / `KeepAlive`，日志行含 rollcallId 串联链路（L0 A6'/S4'）。**每拍日志附发现延迟对账字段**（grill Q5：`now − rollcall 开始时间`，若响应含开始时间），C6 验收以真实数据回归 L0 A3' 确定性口径。
 
 ## 3 全局选型

@@ -12,6 +12,7 @@ import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.repository.ICheckInLocationRepository
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
 import com.example.course_schedule_for_chd_v002.service.calendar.CalendarSyncService
+import com.example.course_schedule_for_chd_v002.service.checkin.auto.locationMatchBasis
 import com.example.course_schedule_for_chd_v002.service.mocklocation.LocationSelection
 import com.example.course_schedule_for_chd_v002.service.mocklocation.MockLocationController
 import com.example.course_schedule_for_chd_v002.util.AppForegroundTracker
@@ -69,6 +70,33 @@ class CheckInTriggerCoordinator(
         onEvent(CheckInTriggerEvent(source = CheckInTriggerSource.Manual))
 
     /**
+     * [v139] C4 位置闸解析（courseHint 补全 + 位置匹配 + 匹配依据），旧管线 ⑤ 段与
+     * AutoCheckInEngine 位置闸共用此单源。返回补全后的课程提示与匹配结果。
+     */
+    data class LocationResolutionOutcome(
+        val courseHint: String?,
+        val selection: LocationSelection.Result,
+        val matchBasis: String
+    )
+
+    suspend fun resolveLocationFor(rawCourseHint: String?): LocationResolutionOutcome {
+        val course = computeCurrentCourse()
+        val effectiveHint = rawCourseHint?.takeIf { it.isNotBlank() } ?: course?.name
+        val locations = locationRepository.getAll()
+        val semester = courseRepository.getCurrentSemester()
+        val fallbackRooms = if (effectiveHint != null && semester != null) {
+            courseRepository.getCourseRoomUnion(semester)[effectiveHint] ?: emptySet()
+        } else emptySet()
+        val activeRooms = course?.rooms ?: emptySet()
+        val remembered = effectiveHint?.let { userPreferences.getRememberedLocationId(it) }
+        val selection = LocationSelection.select(locations, effectiveHint, activeRooms, fallbackRooms, remembered)
+        val basis = (selection as? LocationSelection.Result.Auto)?.let {
+            locationMatchBasis(locations, it.location, effectiveHint, remembered)
+        } ?: ""
+        return LocationResolutionOutcome(effectiveHint, selection, basis)
+    }
+
+    /**
      * [v126] 管线主入口（ADR-0006）：收事件 → courseHint 补全 → 会话级去重 → 响应动作序列。
      * Manual 源跳过去重（用户主动动作）；去重只针对 Notification / Polling / ReservedAuto。
      */
@@ -95,15 +123,8 @@ class CheckInTriggerCoordinator(
         // ④ 权限门禁
         checkPrerequisites()?.let { return it }
 
-        // ⑤ 选位置 + 启动（课程名匹配用补全后的 courseHint；教室匹配用活跃卡/全并集）
-        val locations = locationRepository.getAll()
-        val semester = courseRepository.getCurrentSemester()
-        val fallbackRooms = if (effectiveHint != null && semester != null) {
-            courseRepository.getCourseRoomUnion(semester)[effectiveHint] ?: emptySet()
-        } else emptySet()
-        val activeRooms = course?.rooms ?: emptySet()
-        val remembered = effectiveHint?.let { userPreferences.getRememberedLocationId(it) }
-        return when (val sel = LocationSelection.select(locations, effectiveHint, activeRooms, fallbackRooms, remembered)) {
+        // ⑤ 选位置 + 启动（[v139] 与 AutoCheckInEngine 位置闸共用 resolveLocationFor 单源）
+        return when (val sel = resolveLocationFor(effectiveHint).selection) {
             is LocationSelection.Result.Empty -> TriggerResult.NoLocation
             is LocationSelection.Result.Auto -> startMock(sel.location)
             is LocationSelection.Result.NeedManual -> TriggerResult.NeedsManualSelection(sel.candidates)

@@ -66,6 +66,9 @@ class UserPreferences(private val context: Context) {
         private val KEY_TRONCLASS_BASE_URL = stringPreferencesKey("checkin_tronclass_base_url")
         private val KEY_TRONCLASS_CONNECTED_AT = longPreferencesKey("checkin_tronclass_connected_at")
         private val KEY_POLLING_ENABLED = booleanPreferencesKey("checkin_polling_enabled")
+        // [v139] C4 自动签到：提交开关 + 设备标识（L1 §2.3：UUID v4 首次生成永不变更，不采集真实设备标识）
+        private val KEY_AUTO_SUBMIT_ENABLED = booleanPreferencesKey("checkin_auto_submit_enabled")
+        private val KEY_CHECKIN_DEVICE_ID = stringPreferencesKey("checkin_device_id")
         // 默认签到关键字（与 CheckInNotificationMatcher.DEFAULT_KEYWORDS_TEXT 保持一致）
         private const val DEFAULT_CHECKIN_KEYWORDS = "签到,考勤,点名"
 
@@ -901,6 +904,30 @@ class UserPreferences(private val context: Context) {
 
     suspend fun savePollingEnabled(enabled: Boolean) {
         context.dataStore.edit { it[KEY_POLLING_ENABLED] = enabled }
+    }
+
+    // ================ [v139] C4 自动签到（提交开关 + deviceId）================
+
+    /** [v139] 自动提交开关（引擎总开关闸；关 = 发现签到只走旧管线强通知+Mock） */
+    val autoSubmitEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_AUTO_SUBMIT_ENABLED] ?: false }
+
+    suspend fun saveAutoSubmitEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_AUTO_SUBMIT_ENABLED] = enabled }
+    }
+
+    /**
+     * [v139] 签到 deviceId（L1 §2.3）：首次生成 UUID v4 落库，此后**永不变更**——
+     * 服务端一设备一账号约束（rollcall_device_already_in_use）下稳定性优先；
+     * java.util.UUID.randomUUID 即 v4；不采集真实设备标识。
+     */
+    suspend fun getOrCreateCheckInDeviceId(): String {
+        context.dataStore.edit { preferences ->
+            if (preferences[KEY_CHECKIN_DEVICE_ID].isNullOrBlank()) {
+                preferences[KEY_CHECKIN_DEVICE_ID] = java.util.UUID.randomUUID().toString()
+                AppLogger.d("UserPreferences", "[v139] 生成签到 deviceId（UUID v4，永不变更）")
+            }
+        }
+        return requireNotNull(context.dataStore.data.map { it[KEY_CHECKIN_DEVICE_ID] }.first())
     }
 
     /** [v114] 序列化位置记忆为 JSON：{"course|room":123,"course2|":456} */

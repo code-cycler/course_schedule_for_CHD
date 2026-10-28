@@ -15,6 +15,7 @@ import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.TronCla
 import com.example.course_schedule_for_chd_v002.ui.screens.login.LoginViewModel
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.ScheduleViewModel
 import org.koin.android.ext.koin.androidContext
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.runBlocking
 import org.koin.androidx.viewmodel.dsl.viewModel
@@ -74,6 +75,24 @@ val appModule = module {
         TronClassPoller(
             baseUrl = { runBlocking { prefs.tronClassBaseUrl.firstOrNull() } },
             token = { runBlocking { prefs.tronClassToken.firstOrNull() } }
+        )
+    }
+
+    // [v139] C4 自动签到引擎（依赖函数注入组装 Android 侧；位置闸复用 Coordinator 单源逻辑）
+    single {
+        val prefs = get<com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences>()
+        val coordinator = get<CheckInTriggerCoordinator>()
+        com.example.course_schedule_for_chd_v002.service.checkin.auto.AutoCheckInEngine(
+            baseUrl = { runBlocking { prefs.tronClassBaseUrl.firstOrNull() } },
+            token = { runBlocking { prefs.tronClassToken.firstOrNull() } },
+            autoSubmitEnabled = { prefs.autoSubmitEnabled.first() },
+            deviceIdProvider = { prefs.getOrCreateCheckInDeviceId() },
+            locationResolver = { hint ->
+                val outcome = coordinator.resolveLocationFor(hint)
+                com.example.course_schedule_for_chd_v002.service.checkin.auto.AutoCheckInEngine.LocationResolution(
+                    outcome.courseHint, outcome.selection, outcome.matchBasis
+                )
+            }
         )
     }
 

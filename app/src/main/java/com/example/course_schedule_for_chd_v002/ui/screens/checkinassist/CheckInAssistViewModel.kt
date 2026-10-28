@@ -68,6 +68,36 @@ class CheckInAssistViewModel(
                 _uiState.update { it.copy(pollingEnabled = enabled) }
             }
         }
+        // [v139] C4 自动提交开关（引擎总开关闸的 UI 镜像）
+        viewModelScope.launch {
+            userPreferences.autoSubmitEnabled.collect { enabled ->
+                _uiState.update { it.copy(autoSubmitEnabled = enabled) }
+            }
+        }
+    }
+
+    /**
+     * [v139] C4 自动提交开关：开 = 发现雷达签到自动提交（库存 WGS-84 位置转 GCJ-02 上报）；
+     * 关 = 发现签到只走旧管线（强通知 + Mock 定位）。开时前置校验畅课已连接。
+     */
+    fun setAutoSubmitEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            if (enabled) {
+                val token = userPreferences.tronClassToken.firstOrNull().orEmpty()
+                if (token.isBlank()) {
+                    _uiState.update { it.copy(message = "请先连接畅课账号，再开启自动签到") }
+                    return@launch
+                }
+                // 预生成 deviceId（首次生成落库，避免首个签到提交时才做 IO）
+                userPreferences.getOrCreateCheckInDeviceId()
+            }
+            userPreferences.saveAutoSubmitEnabled(enabled)
+            _uiState.update {
+                it.copy(
+                    message = if (enabled) "自动签到已开启：GPS 雷达签到将自动提交（蓝牙雷达仍会提醒手动处理）" else "自动签到已关闭"
+                )
+            }
+        }
     }
 
     /**
