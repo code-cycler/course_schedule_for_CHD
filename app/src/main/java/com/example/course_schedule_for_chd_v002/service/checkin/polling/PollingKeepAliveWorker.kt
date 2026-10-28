@@ -121,7 +121,13 @@ object PollingKeepAlive {
 
     /**
      * 排下一个「窗开始前 10 分钟」的 OneTime：扫今天剩余 + 未来 7 天的合并窗口，
-     * 找第一个「开始时刻 > now」的窗。找不到（7 天无课）不排——Periodic 15 分钟兜底仍在。
+     * 找第一个「**预热时刻（start−10min）还在未来**」的窗。找不到（7 天无课）不排——
+     * Periodic 15 分钟兜底仍在。
+     *
+     * [v142] 修复自旋风暴：原候选条件只看 start>now，进预热区后 delay 钳 0 →
+     * WorkManager 立即执行 → WAKE 再排 delay=0 → 每秒几十次循环（真机实测 5 小时
+     * 20929 次 ensure_service 刷屏）。预热时刻已过的窗不再候选（服务已拉起，
+     * Periodic 兜底够用），跳去排下一个窗。
      */
     fun scheduleNextOneTime(
         context: Context,
@@ -129,36 +135,43 @@ object PollingKeepAlive {
         week: Int,
         campus: Campus
     ) {
-        val now = LocalDateTime.now()
-        val classTimes = ClassWindowScheduler.classTimesFor(campus)
-        var nextStart: LocalDateTime? = null
-        for (dayOffset in 0..7L) {
-            val day = now.plusDays(dayOffset)
-            val dow = DayOfWeek.fromValue(day.dayOfWeek.value)
-            val dayWeek = week // 近似：跨周边界由 Worker 醒来时现算 effectiveWeek 修正
-            val windows = ClassWindowScheduler.windowsForDay(courses, dayWeek, dow, classTimes)
-            val candidate = windows
-                .map { LocalDateTime.of(day.toLocalDate(), it.start) }
-                .firstOrNull { it.isAfter(now) }
-            if (candidate != null) {
-                nextStart = candidate
-                break
+        val start = nextSchedulableWindowStart(courses, week, campus, LocalDateTime.now())
+            ?: run {
+                AppLogger.i(TAG, "event=SCHEDULE_ONETIME action=skip reason=no_window_in_7d")
+                return
             }
-        }
-        val start = nextStart ?: run {
-            AppLogger.i(TAG, "event=SCHEDULE_ONETIME action=skip reason=no_window_in_7d")
-            return
-        }
-        val delay = Duration.between(now, start.minusMinutes(PRE_WAKE_MINUTES))
-        val delayMs = delay.toMillis().coerceAtLeast(0)
+        val delay = Duration.between(LocalDateTime.now(), start.minusMinutes(PRE_WAKE_MINUTES))
         WorkManager.getInstance(context).enqueueUniqueWork(
             ONETIME_NAME,
             ExistingWorkPolicy.REPLACE,
             OneTimeWorkRequestBuilder<PollingKeepAliveWorker>()
-                .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                .setInitialDelay(delay.toMillis().coerceAtLeast(0), TimeUnit.MILLISECONDS)
                 .setInputData(workDataOf("scheduled_for" to start.toString()))
                 .build()
         )
         AppLogger.i(TAG, "event=SCHEDULE_ONETIME target=$start delayMin=${delay.toMinutes()}")
+    }
+
+    /**
+     * [v142] 纯函数：未来 7 天内第一个「预热时刻 > now」的合并窗开始时刻。
+     * 抽出便于 JVM 单测锚（防 delay=0 自旋回归）。
+     */
+    fun nextSchedulableWindowStart(
+        courses: List<Course>,
+        week: Int,
+        campus: Campus,
+        now: LocalDateTime
+    ): LocalDateTime? {
+        val classTimes = ClassWindowScheduler.classTimesFor(campus)
+        for (dayOffset in 0..7L) {
+            val day = now.plusDays(dayOffset)
+            val dow = DayOfWeek.fromValue(day.dayOfWeek.value)
+            val dayWeek = week // 近似：跨周边界由 Worker 醒来时现算 effectiveWeek 修正
+            val candidate = ClassWindowScheduler.windowsForDay(courses, dayWeek, dow, classTimes)
+                .map { LocalDateTime.of(day.toLocalDate(), it.start) }
+                .firstOrNull { it.minusMinutes(PRE_WAKE_MINUTES).isAfter(now) }
+            if (candidate != null) return candidate
+        }
+        return null
     }
 }

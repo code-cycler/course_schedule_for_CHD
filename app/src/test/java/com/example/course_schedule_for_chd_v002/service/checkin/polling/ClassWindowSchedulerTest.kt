@@ -218,4 +218,39 @@ class ClassWindowSchedulerTest {
         org.junit.Assert.assertEquals(LocalTime.of(8, 30), weishui[1]?.first)
         org.junit.Assert.assertEquals(LocalTime.of(21, 25), weishui[11]?.second)
     }
+
+    // ================ [v142] OneTime 排程候选锚（防 delay=0 自旋风暴回归）================
+    // 真机实测：预热时刻已过的窗仍被候选 → delay 钳 0 → WAKE 立即再排 → 每秒几十次
+    // 自旋（5 小时 20929 次 ensure_service）。候选必须满足「预热时刻（start−10min）> now」。
+
+    private val campus = com.example.course_schedule_for_chd_v002.domain.model.Campus.WEISHUI
+
+    @Test
+    fun `schedulable window picked when pre-wake moment is in future`() {
+        // 周一 08:25 窗；周日 20:00（前一天晚）→ 预热 08:15 在未来 → 候选周一窗
+        val now = java.time.LocalDateTime.of(2026, 10, 25, 20, 0) // 周日
+        val next = PollingKeepAlive.nextSchedulableWindowStart(listOf(course()), 9, campus, now)
+        assertTrue("得 $next", next != null && next.dayOfWeek == java.time.DayOfWeek.MONDAY)
+    }
+
+    @Test
+    fun `window inside pre-warm zone is skipped - no zero-delay spin`() {
+        // 关键回归锚：周一 08:25 窗，now=08:20（窗 start 在未来但预热时刻 08:15 已过）
+        // → 该窗不候选（服务已由更早的排程拉起），返回**下一个**窗而非它自己
+        val monday = listOf(course(), course(day = DayOfWeek.TUESDAY, id = 2))
+        val now = java.time.LocalDateTime.of(2026, 10, 26, 8, 20) // 周一 08:20
+        val next = PollingKeepAlive.nextSchedulableWindowStart(monday, 9, campus, now)
+        assertTrue("周一 08:25 窗的预热已过不应再选自己，得 $next",
+            next != null && next.dayOfWeek == java.time.DayOfWeek.TUESDAY)
+    }
+
+    @Test
+    fun `no schedulable window in 7 days returns null`() {
+        // 只有一门课在 9 周之外（第 10 周），当前 9 周 → 7 天内无窗
+        val now = java.time.LocalDateTime.of(2026, 10, 26, 8, 20)
+        val next = PollingKeepAlive.nextSchedulableWindowStart(
+            listOf(course(startWeek = 10, endWeek = 11)), 9, campus, now
+        )
+        assertTrue(next == null)
+    }
 }

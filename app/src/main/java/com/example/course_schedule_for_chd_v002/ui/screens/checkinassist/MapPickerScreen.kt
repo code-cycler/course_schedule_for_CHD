@@ -25,10 +25,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.course_schedule_for_chd_v002.util.AppLogger
+import com.example.course_schedule_for_chd_v002.util.geo.CoordinateConverter
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.util.MapTileIndex
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
@@ -39,17 +41,40 @@ import org.osmdroid.views.overlay.Marker
  * 实测闸门三步的载体：② 真机渲染瓦片 ③ 点选回传坐标——真机装机后按 DoD 验证，
  * 任一不过 → 移除 osmdroid 依赖与本文件，按 ADR-0009 备选链（WebView→Intent）重估。
  *
- * 坐标系纪律：OSM 瓦片 = WGS-84，点选坐标直接回传**零转换**；若换高德瓦片（GCJ-02）
- * 需在回传前 CoordinateConverter.gcj02ToWgs84（瓦片源常量区已备注，真机体验 OSM 慢时切换）。
+ * **[v142] 瓦片源实测定稿：高德栅格瓦片**（真机实测 tile.openstreetmap.org 100% 丢包，
+ * webrd0{1-4}.is.autonavi.com 53ms 200——L2 预案「OSM 慢则高德瓦片 URL 直配」触发）。
+ * 高德瓦片 = GCJ-02 坐标系，双向转换纪律：
+ * - 初始视野 center 用 wgs84ToGcj02(渭水WGS)——瓦片网格按 slippy 数学定位，内容在 GCJ 偏移位置
+ * - 点选回传：osmdroid 返回的点击坐标 = GCJ 网格坐标，经 gcj02ToWgs84 转回真实 WGS-84 入库
+ *   （marker 仍放点击原位贴合屏幕显示）。
  * 全屏 Dialog 形态（编辑器 sheet 之上叠加，选完回填 latText/lngText）。
  */
 private const val TAG = "MapPicker"
 
-/** 渭水校区近似中心（初始视野；本部中心待数据=假设 I，到位前不提供本部按钮） */
-private val WEISHUI_CENTER = GeoPoint(34.3833, 108.9139)
+/** 渭水校区近似中心（WGS-84；初始视野经 wgs84ToGcj02 转换后定位） */
+private val WEISHUI_CENTER_WGS = GeoPoint(34.3833, 108.9139)
 
-// 备选瓦片源（真机 OSM 慢时切换；GCJ-02 坐标系，回传前必须 gcj02ToWgs84）：
-// val AMAP_TILE_URL = "http://mt1.aeminfo.com..." —— 以真机体验为准记批处理注记，未配不强加
+/**
+ * 高德栅格瓦片源（路网图 style=8；无需 Key 的公开瓦片服务，用瓦片不装 SDK 不破 ADR-0002 免 Key 约束）
+ */
+private object AmapTileSource : OnlineTileSourceBase(
+    "AMap",
+    0 /* minZoom */, 19 /* maxZoom */,
+    256 /* tileSize */, ".png",
+    arrayOf(
+        "https://webrd01.is.autonavi.com/appmaptile",
+        "https://webrd02.is.autonavi.com/appmaptile",
+        "https://webrd03.is.autonavi.com/appmaptile",
+        "https://webrd04.is.autonavi.com/appmaptile"
+    )
+) {
+    override fun getTileURLString(pTileIndex: Long): String {
+        val z = MapTileIndex.getZoom(pTileIndex)
+        val x = MapTileIndex.getX(pTileIndex)
+        val y = MapTileIndex.getY(pTileIndex)
+        return baseUrl + "?x=$x&y=$y&z=$z&lang=zh_cn&size=1&scale=1&style=8"
+    }
+}
 
 @Composable
 fun MapPickerDialog(
@@ -88,15 +113,29 @@ fun MapPickerDialog(
                             .height(420.dp),
                         factory = { ctx ->
                             MapView(ctx).apply {
-                                setTileSource(TileSourceFactory.MAPNIK)
+                                setTileSource(AmapTileSource)
                                 setMultiTouchControls(true)
                                 controller.setZoom(17.0)
+                                // 高德瓦片（GCJ-02）：初始视野用转换后的校区坐标才能落在校园上；
+                                // 编辑已有位置时同样转换后定位
                                 controller.setCenter(
-                                    initial?.let { GeoPoint(it.first, it.second) } ?: WEISHUI_CENTER
+                                    initial?.let {
+                                        CoordinateConverter.wgs84ToGcj02(it.first, it.second)
+                                            .let { (lat, lng) -> GeoPoint(lat, lng) }
+                                    } ?: CoordinateConverter.wgs84ToGcj02(
+                                        WEISHUI_CENTER_WGS.latitude, WEISHUI_CENTER_WGS.longitude
+                                    ).let { (lat, lng) -> GeoPoint(lat, lng) }
                                 )
-                                overlays.add(tapOverlay(this) { lat, lng ->
-                                    picked = lat to lng
-                                    AppLogger.i(TAG, "[v141] 地图置点: %.6f,%.6f".format(lat, lng))
+                                overlays.add(tapOverlay(this) { gcjLat, gcjLng ->
+                                    // 点击坐标是 GCJ 网格坐标 → 转真实 WGS-84 回传（marker 放原位贴屏）
+                                    val (wgsLat, wgsLng) = CoordinateConverter.gcj02ToWgs84(gcjLat, gcjLng)
+                                    picked = wgsLat to wgsLng
+                                    AppLogger.i(
+                                        TAG,
+                                        "[v142] 地图置点: gcj=%.6f,%.6f → wgs=%.6f,%.6f".format(
+                                            gcjLat, gcjLng, wgsLat, wgsLng
+                                        )
+                                    )
                                 })
                             }
                         },
@@ -132,7 +171,9 @@ private fun tapOverlay(mapView: MapView, onPick: (Double, Double) -> Unit): MapE
         override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
             if (p != null) {
                 marker.position = p
-                if (marker !in mapView.overlays) mapView.overlays.add(marker) else mapView.invalidate()
+                if (marker !in mapView.overlays) mapView.overlays.add(marker)
+                // [v142] 真机实证：add/移位后必须显式 invalidate，否则 marker 不重绘
+                mapView.invalidate()
                 onPick(p.latitude, p.longitude)
             }
             return true
