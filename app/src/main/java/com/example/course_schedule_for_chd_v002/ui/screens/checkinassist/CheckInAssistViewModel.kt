@@ -54,6 +54,37 @@ class CheckInAssistViewModel(
         checkNlsHealth()
         observeTronClassConnection()
         checkPollingHealth() // [v138] C2 轮询停滞警示（进页即查一次）
+        checkFullscreenChannel() // [v143] C5 全屏渠道降级警示（A5' step3）
+    }
+
+    /**
+     * [v143] C5 全屏渠道降级检测（假设 G 已实证：MagicOS 自动把新渠道从 HIGH 降 DEFAULT）。
+     * 渠道存在且 importance < HIGH → 警示条 + 设置引导；channel 不存在（从未发过全屏）不提示。
+     */
+    fun checkFullscreenChannel() {
+        val nm = app.getSystemService(android.content.Context.NOTIFICATION_SERVICE)
+            as android.app.NotificationManager
+        val channel = nm.getNotificationChannel(
+            com.example.course_schedule_for_chd_v002.service.checkin.CheckInGuidance.FULLSCREEN_CHANNEL_ID
+        )
+        val degraded = channel != null && channel.importance < android.app.NotificationManager.IMPORTANCE_HIGH
+        _uiState.update { it.copy(fullscreenChannelDegraded = degraded) }
+    }
+
+    /** [v143] 跳系统渠道设置页（用户手动把「签到强提醒（全屏）」设为紧急） */
+    fun openFullscreenChannelSettings() {
+        val intent = android.content.Intent(
+            android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
+        ).apply {
+            putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, app.packageName)
+            putExtra(
+                android.provider.Settings.EXTRA_CHANNEL_ID,
+                com.example.course_schedule_for_chd_v002.service.checkin.CheckInGuidance.FULLSCREEN_CHANNEL_ID
+            )
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { app.startActivity(intent) }
+            .onFailure { _uiState.update { s -> s.copy(message = "无法打开系统设置：${it.message}") } }
     }
 
     /** [v129] 畅课连接与轮询开关状态（B5 轮询通道） */

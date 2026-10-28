@@ -127,6 +127,7 @@ fun CheckInAssistScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshPermissions()
                 viewModel.checkNlsHealth()
+                viewModel.checkFullscreenChannel() // [v143] 从系统设置回来后降级警示自动消解
                 // [v128] 刚从自启动设置页回来 → 弹回报确认框（无 API 可查，只能问用户）
                 if (viewModel.uiState.value.autoStartConfirmPending) showAutoStartConfirm = true
             }
@@ -563,6 +564,27 @@ fun CheckInAssistScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
+                }
+            }
+
+            // [v143] C5 全屏渠道降级警示（A5' step3；假设 G 实证 MagicOS 自动降 HIGH→DEFAULT，
+            // 降级后强通知自动回退横幅不静默，但息屏点亮全屏的触达保底需要用户手动开「紧急」）
+            if (state.fullscreenChannelDegraded) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "⚠ 全屏强提醒被系统降级为普通通知（息屏无法点亮全屏）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = viewModel::openFullscreenChannelSettings) {
+                        Text("去开启")
+                    }
                 }
             }
 

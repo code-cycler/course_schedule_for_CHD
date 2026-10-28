@@ -30,7 +30,7 @@ object CheckInGuidance {
     private const val NOTIFICATION_ID = 0x1142
 
     // [v140] C5 全屏渠道（IMPORTANCE_HIGH + fullScreenIntent）
-    private const val FULLSCREEN_CHANNEL_ID = "checkin_assist_fullscreen_channel"
+    const val FULLSCREEN_CHANNEL_ID = "checkin_assist_fullscreen_channel"
     private const val FULLSCREEN_NOTIFICATION_BASE = 0x1200
 
     /** 发一条引导用户打开 App 的提醒通知（无通知权限时静默失败，不抛出） */

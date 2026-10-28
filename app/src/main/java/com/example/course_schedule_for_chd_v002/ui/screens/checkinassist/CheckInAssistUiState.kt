@@ -48,5 +48,7 @@ data class CheckInAssistUiState(
     /** [v138] C2 轮询停滞警示（开关开 + 窗内 + 心跳缺失超两拍；grill Q6） */
     val pollingStalled: Boolean = false,
     /** [v139] C4 自动提交开关（GPS 雷达签到自动提交；蓝牙雷达/超范围/无位置仍回落提醒） */
-    val autoSubmitEnabled: Boolean = false
+    val autoSubmitEnabled: Boolean = false,
+    /** [v143] C5 全屏渠道被系统降级（A5' step3：警示条 + 设置引导；假设 G 已实证 MagicOS 会降） */
+    val fullscreenChannelDegraded: Boolean = false
 )
