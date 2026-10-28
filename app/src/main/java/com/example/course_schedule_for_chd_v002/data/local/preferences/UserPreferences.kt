@@ -34,6 +34,9 @@ class UserPreferences(private val context: Context) {
         private val KEY_CURRENT_SEMESTER = stringPreferencesKey("current_semester")
         private val KEY_CAMPUS = stringPreferencesKey("campus")  // [v61] 校区选择
         private val KEY_CURRENT_WEEK = intPreferencesKey("current_week")  // 当前教学周
+        // [v138] C2：周次写入时刻（窗口只认本地后，周次靠 advanceWeek 自推进）+ 轮询心跳
+        private val KEY_CURRENT_WEEK_SAVED_AT = longPreferencesKey("current_week_saved_at")
+        private val KEY_POLLING_HEARTBEAT_AT = longPreferencesKey("checkin_polling_heartbeat_at")
         private const val KEY_CONFLICT_CACHE_PREFIX = "conflict_cache_"  // [v74] 冲突缓存前缀
         private val KEY_SEMESTER_START_DATE = stringPreferencesKey("semester_start_date")  // [新功能] 学期开始日期
         private val KEY_LAST_PARSED_WEEK = intPreferencesKey("last_parsed_week")  // [新功能] 上次从首页解析的周次
@@ -65,6 +68,22 @@ class UserPreferences(private val context: Context) {
         private val KEY_POLLING_ENABLED = booleanPreferencesKey("checkin_polling_enabled")
         // 默认签到关键字（与 CheckInNotificationMatcher.DEFAULT_KEYWORDS_TEXT 保持一致）
         private const val DEFAULT_CHECKIN_KEYWORDS = "签到,考勤,点名"
+
+        /**
+         * [v138] 周次自推进纯函数：storedWeek 存于 savedAt 时刻，now 时刻的生效周 =
+         * storedWeek + 两时刻所在 ISO 周（周一起始）相差的周数。savedAt 晚于 now 不回退。
+         * 防线上：周日同步第 N 周后，周一早晨窗口按 N+1 周判（裸 currentWeek 会停在 N 漏早课窗）。
+         */
+        fun advanceWeek(storedWeek: Int, savedAt: Long, now: Long): Int {
+            if (now <= savedAt) return storedWeek
+            val monday = java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY)
+            val from = java.time.Instant.ofEpochMilli(savedAt)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDate().`with`(monday)
+            val to = java.time.Instant.ofEpochMilli(now)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDate().`with`(monday)
+            val weeks = java.time.temporal.ChronoUnit.WEEKS.between(from, to)
+            return storedWeek + weeks.toInt()
+        }
     }
 
     /**
@@ -208,10 +227,12 @@ class UserPreferences(private val context: Context) {
 
     /**
      * 保存当前教学周
+     * [v138] C2：同时记录写入时刻（advanceWeek 自推进的锚点）
      */
     suspend fun saveCurrentWeek(week: Int) {
         context.dataStore.edit { preferences ->
             preferences[KEY_CURRENT_WEEK] = week
+            preferences[KEY_CURRENT_WEEK_SAVED_AT] = System.currentTimeMillis()
         }
     }
 
@@ -221,6 +242,32 @@ class UserPreferences(private val context: Context) {
     suspend fun getCurrentWeekOnce(): Int {
         return currentWeek.first()
     }
+
+    /**
+     * [v138] C2 生效周次——主源与主界面同源：学期开始日期现算（永远新鲜，不依赖同步频率）。
+     * 开始日期缺失时兜底 advanceWeek（存储值自推进）。轮询窗口计算统一走这里。
+     * （实测教训：裸 currentWeek 停在上次同步值，同步间隔两周即判错隔周课窗口。）
+     */
+    suspend fun getEffectiveCurrentWeekOnce(now: Long = System.currentTimeMillis()): Int {
+        val startDate = context.dataStore.data.map { it[KEY_SEMESTER_START_DATE] }.first()
+        val calculated = startDate?.let {
+            runCatching { com.example.course_schedule_for_chd_v002.util.TimeUtils.calculateCurrentWeek(it) }.getOrNull()
+        }
+        if (calculated != null && calculated > 0) return calculated
+        val stored = currentWeek.first()
+        val savedAt = context.dataStore.data.map { it[KEY_CURRENT_WEEK_SAVED_AT] }.first() ?: return stored
+        return advanceWeek(stored, savedAt, now)
+    }
+
+    // ================ [v138] C2 轮询自检心跳 ================
+
+    /** 窗内每拍写入（PollingService）；App 内警示条按「距上次心跳是否超两拍」判停滞 */
+    suspend fun savePollingHeartbeat(now: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { it[KEY_POLLING_HEARTBEAT_AT] = now }
+    }
+
+    suspend fun getPollingHeartbeatOnce(): Long? =
+        context.dataStore.data.map { it[KEY_POLLING_HEARTBEAT_AT] }.first()
 
     // ================ [新功能] 学期开始日期相关 ================
 

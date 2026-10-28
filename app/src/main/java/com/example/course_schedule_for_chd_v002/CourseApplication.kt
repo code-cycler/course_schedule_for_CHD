@@ -13,6 +13,7 @@ import com.example.course_schedule_for_chd_v002.util.HtmlCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
@@ -87,8 +88,19 @@ class CourseApplication : Application() {
                 GlobalContext.get().get<NlsHealthMonitor>().onAppColdStart()
             }.onFailure { AppLogger.w(TAG, "[v126] NLS 健康冷启动失败: ${it.message}") }
         }
-    }
 
+        // 7. [v138] C2 保活任务族冷启动恢复：开关开则幂等重排（装机/清后台后 WorkManager 任务不丢）
+        appScope.launch {
+            runCatching {
+                val prefs = GlobalContext.get()
+                    .get<com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences>()
+                if (prefs.pollingEnabled.first()) {
+                    com.example.course_schedule_for_chd_v002.service.checkin.polling.PollingKeepAlive
+                        .schedule(this@CourseApplication)
+                }
+            }.onFailure { AppLogger.w(TAG, "[v138] 保活任务冷启动恢复失败: ${it.message}") }
+        }
+    }
     /** [v126] 应用级协程域（冷启动健康检查等一次性异步任务） */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 }

@@ -1,0 +1,164 @@
+package com.example.course_schedule_for_chd_v002.service.checkin.polling
+
+import android.content.Context
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import androidx.work.workDataOf
+import com.example.course_schedule_for_chd_v002.domain.model.Campus
+import com.example.course_schedule_for_chd_v002.domain.model.Course
+import com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek
+import com.example.course_schedule_for_chd_v002.util.AppLogger
+import kotlinx.coroutines.flow.first
+import org.koin.core.context.GlobalContext
+import java.time.Duration
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.util.concurrent.TimeUnit
+
+/**
+ * [v138] C2 WorkManager 保活任务族（L1 §2.6）：
+ * - 课前 10 分钟 OneTime「确保 PollingService 在位」（未运行则拉起，醒了链式自续下一个）
+ * - 窗内/全天 15 分钟 Periodic 兜底（服务死了拉起）
+ * - 每次唤醒留痕 TAG=KeepAlive（L1 §2.9，A6' 可验收）
+ *
+ * 已知限制（L1 风险节）：课中被杀的短窗口兜不住（WorkManager 15 分钟粒度）。
+ */
+class PollingKeepAliveWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result {
+        val koin = GlobalContext.get()
+        val prefs = koin.get<com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences>()
+        val repo = koin.get<com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository>()
+
+        val enabled = prefs.pollingEnabled.first()
+        val token = prefs.tronClassToken.first()
+        if (!enabled || token.isNullOrBlank()) {
+            AppLogger.i(TAG, "event=WAKE action=skip reason=${if (enabled) "no_token" else "disabled"}")
+            return Result.success() // 周期任务保留（幂等），开关再开时自然恢复工作
+        }
+
+        val now = LocalDateTime.now()
+        val semester = repo.getCurrentSemester()
+        val courses = semester?.let {
+            runCatching { repo.getLocalSchedule(it) }.getOrDefault(emptyList())
+        } ?: emptyList()
+        if (courses.isEmpty()) {
+            AppLogger.i(TAG, "event=WAKE action=skip reason=no_schedule")
+            return Result.success()
+        }
+        val week = prefs.getEffectiveCurrentWeekOnce()
+        val campus = Campus.fromName(prefs.getCampusOnce())
+        val classTimes = ClassWindowScheduler.classTimesFor(campus)
+        val nowTime = now.toLocalTime()
+        val todayDow = DayOfWeek.fromValue(now.dayOfWeek.value)
+        val inWindow = ClassWindowScheduler.inAnyClassWindow(courses, week, todayDow, nowTime, classTimes)
+        // 课前 10 分钟内即将进窗：今天的窗 start 落在 (now, now+10min] 即拉起（服务窗外待命，进窗即轮询）
+        val startsSoon = ClassWindowScheduler.windowsForDay(courses, week, todayDow, classTimes)
+            .any { it.start.isAfter(nowTime) && !it.start.isAfter(nowTime.plusMinutes(10)) }
+
+        if (inWindow || startsSoon) {
+            val started = runCatching { PollingService.start(applicationContext) }.isSuccess
+            AppLogger.i(
+                TAG,
+                "event=WAKE action=${if (started) "ensure_service" else "start_failed"} win=$inWindow soon=$startsSoon week=$week campus=$campus"
+            )
+        } else {
+            AppLogger.i(TAG, "event=WAKE action=idle（窗外，无需服务）")
+        }
+
+        // 链式自续：排下一个「窗开始前 10 分钟」OneTime（取消旧的同名任务）
+        PollingKeepAlive.scheduleNextOneTime(applicationContext, courses, week, campus)
+        return Result.success()
+    }
+
+    companion object {
+        private const val TAG = "KeepAlive"
+    }
+}
+
+/**
+ * [v138] C2 排程入口：轮询开关开 → Periodic 兜底 + 首个 OneTime；关 → 全取消。
+ * 触发点：setPollingEnabled / disconnectTronClass / App 冷启动（幂等 UPDATE）。
+ */
+object PollingKeepAlive {
+
+    private const val PERIODIC_NAME = "checkin_polling_keepalive_periodic"
+    private const val ONETIME_NAME = "checkin_polling_keepalive_onetime"
+    private const val TAG = "KeepAlive"
+    private const val PRE_WAKE_MINUTES = 10L
+
+    /** 开关开启时调用：15 分钟 Periodic + 需要课程数据后另行 scheduleNextOneTime（Worker 自续） */
+    fun schedule(context: Context) {
+        val wm = WorkManager.getInstance(context)
+        wm.enqueueUniquePeriodicWork(
+            PERIODIC_NAME,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<PollingKeepAliveWorker>(15, TimeUnit.MINUTES).build()
+        )
+        // Periodic 醒来即会链式排 OneTime；这里先排一个立即 OneTime 触发首轮排程
+        wm.enqueueUniqueWork(
+            ONETIME_NAME,
+            ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<PollingKeepAliveWorker>().build()
+        )
+        AppLogger.i(TAG, "event=SCHEDULE periodic=15min + onetime=now")
+    }
+
+    fun cancel(context: Context) {
+        val wm = WorkManager.getInstance(context)
+        wm.cancelUniqueWork(PERIODIC_NAME)
+        wm.cancelUniqueWork(ONETIME_NAME)
+        AppLogger.i(TAG, "event=CANCEL")
+    }
+
+    /**
+     * 排下一个「窗开始前 10 分钟」的 OneTime：扫今天剩余 + 未来 7 天的合并窗口，
+     * 找第一个「开始时刻 > now」的窗。找不到（7 天无课）不排——Periodic 15 分钟兜底仍在。
+     */
+    fun scheduleNextOneTime(
+        context: Context,
+        courses: List<Course>,
+        week: Int,
+        campus: Campus
+    ) {
+        val now = LocalDateTime.now()
+        val classTimes = ClassWindowScheduler.classTimesFor(campus)
+        var nextStart: LocalDateTime? = null
+        for (dayOffset in 0..7L) {
+            val day = now.plusDays(dayOffset)
+            val dow = DayOfWeek.fromValue(day.dayOfWeek.value)
+            val dayWeek = week // 近似：跨周边界由 Worker 醒来时现算 effectiveWeek 修正
+            val windows = ClassWindowScheduler.windowsForDay(courses, dayWeek, dow, classTimes)
+            val candidate = windows
+                .map { LocalDateTime.of(day.toLocalDate(), it.start) }
+                .firstOrNull { it.isAfter(now) }
+            if (candidate != null) {
+                nextStart = candidate
+                break
+            }
+        }
+        val start = nextStart ?: run {
+            AppLogger.i(TAG, "event=SCHEDULE_ONETIME action=skip reason=no_window_in_7d")
+            return
+        }
+        val delay = Duration.between(now, start.minusMinutes(PRE_WAKE_MINUTES))
+        val delayMs = delay.toMillis().coerceAtLeast(0)
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            ONETIME_NAME,
+            ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<PollingKeepAliveWorker>()
+                .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                .setInputData(workDataOf("scheduled_for" to start.toString()))
+                .build()
+        )
+        AppLogger.i(TAG, "event=SCHEDULE_ONETIME target=$start delayMin=${delay.toMinutes()}")
+    }
+}

@@ -44,5 +44,7 @@ data class CheckInAssistUiState(
     val tronClassConnected: Boolean = false,
     val pollingEnabled: Boolean = false,
     /** [v136] 最近一次「测试连接」结果（null = 未测过；C1 L1 §2.5 连接活性随时可验） */
-    val connectionTestResult: String? = null
+    val connectionTestResult: String? = null,
+    /** [v138] C2 轮询停滞警示（开关开 + 窗内 + 心跳缺失超两拍；grill Q6） */
+    val pollingStalled: Boolean = false
 )

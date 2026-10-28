@@ -37,8 +37,8 @@ class PollingService : Service() {
         private const val TAG = "CheckIn_Polling"
         const val CHANNEL_ID = "checkin_polling_channel"
         private const val NOTIFICATION_ID = 4129
-        private const val TICK_MS = 60_000L
-        private const val SCHEDULE_REFRESH_MS = 30 * 60_000L
+        // [v138] C2：60s→30s（L1 §2.4——签到窗口期最短 1 分钟，30s 间隔保证窗口内至少一拍）
+        private const val TICK_MS = 30_000L
 
         fun start(context: Context) {
             context.startForegroundService(Intent(context, PollingService::class.java))
@@ -50,16 +50,6 @@ class PollingService : Service() {
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
-    /** 课表缓存（学期/周次/当日课程），30 分钟一刷 */
-    private data class ScheduleCache(
-        val semester: String?,
-        val week: Int,
-        val courses: List<com.example.course_schedule_for_chd_v002.domain.model.Course>,
-        val refreshedAt: Long
-    )
-
-    private var cache: ScheduleCache? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -91,6 +81,10 @@ class PollingService : Service() {
 
         // [v136] C1 每拍留痕（L1 §2.9）：每 tick 一行结构化日志（tick#N win=.. code=..），
         // 自停事件统一 event=SELF_STOP reason=..——「服务死了」与「活着但没发现」从此可区分
+        //
+        // [v138] C2 窗口数据只认本地（grill Q1）：Room 本地课表 + DataStore 生效周次（advanceWeek
+        // 自推进）+ DataStore 校区，教务网络彻底剥离——教务 cookie 过期不再影响窗口计算；
+        // 本地读取足够便宜，不再做 30 分钟缓存结构。窗外 IDLE 留痕降频（每 10 拍）防刷屏。
         var tick = 0
         while (serviceScope.isActive) {
             tick++
@@ -103,89 +97,78 @@ class PollingService : Service() {
             }
             try {
                 val now = LocalDateTime.now()
-                val schedule = ensureScheduleCache(repo, now)
-                if (schedule != null) {
-                    val inWindow = ClassWindowScheduler.inAnyClassWindow(
-                        courses = schedule.courses,
-                        currentWeek = schedule.week,
-                        today = com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek.fromValue(now.dayOfWeek.value),
-                        now = now.toLocalTime()
-                    )
-                    if (inWindow) {
-                        val result = withContext(Dispatchers.IO) { poller.pollOnce() }
-                        // 发现延迟对账字段（grill Q5）：响应含开始时间则附 lagMs = now − 开始
-                        val lagPart = (result as? TronClassPollResult.FoundCheckIn)?.rollcalls
-                            ?.firstNotNullOfOrNull { TronClassPoller.rollcallStartMillis(it.rawFields) }
-                            ?.let { start -> " lagMs=${System.currentTimeMillis() - start}" }
-                            ?: ""
-                        AppLogger.i(TAG, "tick#$tick win=IN code=${TronClassPoller.resultCode(result)}$lagPart")
-                        when (result) {
-                            is TronClassPollResult.FoundCheckIn -> {
-                                // 首个 rollcall 原文摘要（排错与 A3' 对账依据；截 300 字防刷屏）
-                                result.rollcalls.firstOrNull()?.let {
-                                    AppLogger.i(TAG, "rollcall原文: ${it.rawFields.take(300)}")
-                                }
-                                // [v135] 消费触发结果：后台命中签到会被管线拦截
-                                // （AppInBackground，Android 14+ 限制 location 型 FGS
-                                // 仅前台 eligible state 可启动），此时发引导通知代替硬启动
-                                val triggerResult = coordinator.onEvent(
-                                    CheckInTriggerEvent(
-                                        source = CheckInTriggerSource.Polling,
-                                        timestamp = System.currentTimeMillis(),
-                                        courseHint = null, // 畅课 courseId 与教务课名不同源，由管线按当前时间推断
-                                        rawText = "轮询发现 ${result.rollcalls.size} 个进行中签到",
-                                        checkInId = result.rollcalls.firstNotNullOfOrNull { it.rollcallId }
-                                    )
-                                )
-                                if (triggerResult is CheckInTriggerCoordinator.TriggerResult.AppInBackground) {
-                                    CheckInGuidance.post(
-                                        this,
-                                        "检测到签到，但应用在后台无法自动切换虚拟定位",
-                                        "点此打开 App，在「签到辅助」中手动触发"
-                                    )
-                                }
-                            }
-                            is TronClassPollResult.SessionExpired -> {
-                                AppLogger.w(TAG, "tick#$tick event=SELF_STOP reason=token_expired")
-                                stopSelf()
-                                return
-                            }
-                            else -> Unit // NoActiveCheckIn / NetworkError / ParseError：下个 tick 再试
-                        }
-                    } else {
-                        AppLogger.i(TAG, "tick#$tick win=OUT(week=${schedule.week}) code=IDLE")
-                    }
-                } else {
-                    AppLogger.w(TAG, "tick#$tick event=SELF_STOP reason=no_schedule（无课表数据或周次不可得，UI 显示原因）")
+                val semester = repo.getCurrentSemester()
+                val courses = semester?.let {
+                    runCatching { repo.getLocalSchedule(it) }.getOrDefault(emptyList())
+                } ?: emptyList()
+                if (courses.isEmpty()) {
+                    AppLogger.w(TAG, "tick#$tick event=SELF_STOP reason=no_schedule（本地课表空，请先完成一次课表同步）")
                     stopSelf()
                     return
+                }
+                val week = prefs.getEffectiveCurrentWeekOnce()
+                val campus = com.example.course_schedule_for_chd_v002.domain.model.Campus.fromName(prefs.getCampusOnce())
+                val inWindow = ClassWindowScheduler.inAnyClassWindow(
+                    courses = courses,
+                    currentWeek = week,
+                    today = com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek.fromValue(now.dayOfWeek.value),
+                    now = now.toLocalTime(),
+                    classTimes = ClassWindowScheduler.classTimesFor(campus)
+                )
+                if (inWindow) {
+                    // [v138] C2 自检心跳（grill Q6）：窗内每拍写 DataStore，App 内警示条据此判停滞
+                    prefs.savePollingHeartbeat()
+                    val result = withContext(Dispatchers.IO) { poller.pollOnce() }
+                    // 发现延迟对账字段（grill Q5）：响应含开始时间则附 lagMs = now − 开始
+                    val lagPart = (result as? TronClassPollResult.FoundCheckIn)?.rollcalls
+                        ?.firstNotNullOfOrNull { TronClassPoller.rollcallStartMillis(it.rawFields) }
+                        ?.let { start -> " lagMs=${System.currentTimeMillis() - start}" }
+                        ?: ""
+                    AppLogger.i(TAG, "tick#$tick win=IN code=${TronClassPoller.resultCode(result)}$lagPart")
+                    when (result) {
+                        is TronClassPollResult.FoundCheckIn -> {
+                            // 首个 rollcall 原文摘要（排错与 A3' 对账依据；截 300 字防刷屏）
+                            result.rollcalls.firstOrNull()?.let {
+                                AppLogger.i(TAG, "rollcall原文: ${it.rawFields.take(300)}")
+                            }
+                            // [v135] 消费触发结果：后台命中签到会被管线拦截
+                            // （AppInBackground，Android 14+ 限制 location 型 FGS
+                            // 仅前台 eligible state 可启动），此时发引导通知代替硬启动
+                            val triggerResult = coordinator.onEvent(
+                                CheckInTriggerEvent(
+                                    source = CheckInTriggerSource.Polling,
+                                    timestamp = System.currentTimeMillis(),
+                                    courseHint = null, // 畅课 courseId 与教务课名不同源，由管线按当前时间推断
+                                    rawText = "轮询发现 ${result.rollcalls.size} 个进行中签到",
+                                    checkInId = result.rollcalls.firstNotNullOfOrNull { it.rollcallId }
+                                )
+                            )
+                            if (triggerResult is CheckInTriggerCoordinator.TriggerResult.AppInBackground) {
+                                CheckInGuidance.post(
+                                    this,
+                                    "检测到签到，但应用在后台无法自动切换虚拟定位",
+                                    "点此打开 App，在「签到辅助」中手动触发"
+                                )
+                            }
+                        }
+                        is TronClassPollResult.SessionExpired -> {
+                            AppLogger.w(TAG, "tick#$tick event=SELF_STOP reason=token_expired")
+                            stopSelf()
+                            return
+                        }
+                        else -> Unit // NoActiveCheckIn / NetworkError / ParseError：下个 tick 再试
+                    }
+                } else {
+                    // [v138] 窗外待命降频留痕（约每 5 分钟一条；首拍必留）
+                    if (tick == 1 || tick % 10 == 1) {
+                        AppLogger.i(TAG, "tick#$tick win=OUT(week=$week campus=$campus) code=IDLE")
+                    }
                 }
             } catch (t: Throwable) {
                 AppLogger.e(TAG, "tick#$tick 轮询循环异常：${t.message}")
             }
             delay(TICK_MS)
         }
-    }
-
-    /** 缓存超过 30 分钟或为空时刷新（fetchCurrentWeek 走教务网络，不能每 tick 打） */
-    private suspend fun ensureScheduleCache(
-        repo: com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository,
-        now: LocalDateTime
-    ): ScheduleCache? {
-        val existing = cache
-        if (existing != null && System.currentTimeMillis() - existing.refreshedAt < SCHEDULE_REFRESH_MS) {
-            return existing
-        }
-        val fetched = runCatching { repo.fetchCurrentWeek() }.getOrNull()
-        val semester = fetched?.first ?: repo.getCurrentSemester() ?: return null
-        val week = fetched?.second ?: 0
-        if (week <= 0) {
-            // 教务不可达时的兜底：用本地课表 + 缓存周次不可得 → 视为无窗口（宁可不轮询不误轮询）
-            return null
-        }
-        val courses = runCatching { repo.getLocalSchedule(semester) }.getOrDefault(emptyList())
-        if (courses.isEmpty()) return null
-        return ScheduleCache(semester, week, courses, System.currentTimeMillis()).also { cache = it }
     }
 
     override fun onDestroy() {

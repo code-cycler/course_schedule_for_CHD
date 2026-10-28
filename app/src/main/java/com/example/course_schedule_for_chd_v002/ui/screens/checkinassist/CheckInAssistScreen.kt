@@ -510,7 +510,7 @@ fun CheckInAssistScreen(
                     Column(Modifier.weight(1f)) {
                         Text("课时有窗轮询畅课签到")
                         Text(
-                            "课前 10 分钟至课后 5 分钟，每 60 秒查一次；无课时段不请求",
+                            "课前 5 分钟至课后 10 分钟，每 30 秒查一次；无课时段不请求",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -518,6 +518,15 @@ fun CheckInAssistScreen(
                     Switch(
                         checked = state.pollingEnabled,
                         onCheckedChange = viewModel::setPollingEnabled
+                    )
+                }
+                // [v138] C2 停滞警示条（grill Q6：窗内心跳缺失超两拍——服务死了可见可定位）
+                if (state.pollingEnabled && state.pollingStalled) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "⚠ 课时窗口内轮询心跳缺失——服务可能已被系统终止，尝试重新开启轮询开关",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
             }

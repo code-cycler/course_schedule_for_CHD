@@ -226,6 +226,7 @@ dependencies {
 
     // DataStore
     implementation(libs.datastore.preferences)
+    implementation(libs.androidx.work) // [v138] C2 轮询保活任务族
 
     // Koin DI
     implementation(libs.koin.android)

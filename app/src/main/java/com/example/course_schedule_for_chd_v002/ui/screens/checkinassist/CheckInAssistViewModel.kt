@@ -53,6 +53,7 @@ class CheckInAssistViewModel(
         loadCourseRoomMap()
         checkNlsHealth()
         observeTronClassConnection()
+        checkPollingHealth() // [v138] C2 轮询停滞警示（进页即查一次）
     }
 
     /** [v129] 畅课连接与轮询开关状态（B5 轮询通道） */
@@ -72,6 +73,7 @@ class CheckInAssistViewModel(
     /**
      * [v129] 轮询开关（B5）：开 = 前置校验（token + 当前学期课表非空，grill W01 Q6 静默失效变可见）
      * 后启动 dataSync 前台服务；关 = 先落库再停服务。
+     * [v138] C2：开 → 一并排 WorkManager 保活任务族；关 → 取消。
      */
     fun setPollingEnabled(enabled: Boolean) {
         viewModelScope.launch {
@@ -94,18 +96,27 @@ class CheckInAssistViewModel(
                 }.onFailure {
                     _uiState.update { it.copy(message = "轮询服务启动失败：${it.message}") }
                 }
+                runCatching {
+                    com.example.course_schedule_for_chd_v002.service.checkin.polling.PollingKeepAlive.schedule(app)
+                }
             } else {
                 userPreferences.savePollingEnabled(false)
                 com.example.course_schedule_for_chd_v002.service.checkin.polling.PollingService.stop(app)
+                runCatching {
+                    com.example.course_schedule_for_chd_v002.service.checkin.polling.PollingKeepAlive.cancel(app)
+                }
             }
         }
     }
 
-    /** [v129] 断开畅课连接（连带停轮询） */
+    /** [v129] 断开畅课连接（连带停轮询 + 取消保活任务） */
     fun disconnectTronClass() {
         viewModelScope.launch {
             userPreferences.savePollingEnabled(false)
             com.example.course_schedule_for_chd_v002.service.checkin.polling.PollingService.stop(app)
+            runCatching {
+                com.example.course_schedule_for_chd_v002.service.checkin.polling.PollingKeepAlive.cancel(app)
+            }
             userPreferences.clearTronClassConnection()
             _uiState.update { it.copy(message = "已断开畅课连接") }
         }
@@ -184,6 +195,44 @@ class CheckInAssistViewModel(
         viewModelScope.launch {
             val suspect = runCatching { nlsHealth.isSuspectUnbound() }.getOrDefault(false)
             _uiState.update { it.copy(nlsSuspectUnbound = suspect) }
+        }
+    }
+
+    /**
+     * [v138] C2 轮询自检心跳检查（grill Q6）：开关开 + 当前在课时窗口内 + 心跳缺失/超两拍
+     * （30s 一拍，阈值 90s）→ 警示条。窗外无心跳是正常态（不轮询），不警示。
+     */
+    fun checkPollingHealth() {
+        viewModelScope.launch {
+            val enabled = _uiState.value.pollingEnabled
+            if (!enabled) {
+                _uiState.update { it.copy(pollingStalled = false) }
+                return@launch
+            }
+            val stalled = runCatching {
+                val now = java.time.LocalDateTime.now()
+                val semester = courseRepository.getCurrentSemester()
+                val courses = semester?.let {
+                    courseRepository.getLocalSchedule(it)
+                } ?: emptyList()
+                if (courses.isEmpty()) return@runCatching false
+                val week = userPreferences.getEffectiveCurrentWeekOnce()
+                val campus = com.example.course_schedule_for_chd_v002.domain.model.Campus
+                    .fromName(userPreferences.getCampusOnce())
+                val inWindow = com.example.course_schedule_for_chd_v002.service.checkin.polling
+                    .ClassWindowScheduler.inAnyClassWindow(
+                        courses, week,
+                        com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek
+                            .fromValue(now.dayOfWeek.value),
+                        now.toLocalTime(),
+                        com.example.course_schedule_for_chd_v002.service.checkin.polling
+                            .ClassWindowScheduler.classTimesFor(campus)
+                    )
+                if (!inWindow) return@runCatching false
+                val lastBeat = userPreferences.getPollingHeartbeatOnce()
+                lastBeat == null || System.currentTimeMillis() - lastBeat > 90_000L
+            }.getOrDefault(false)
+            _uiState.update { it.copy(pollingStalled = stalled) }
         }
     }
 
