@@ -69,7 +69,11 @@ fun LocationEditorSheet(
     editing: CheckInLocation?,
     courseRoomMap: Map<String, Set<String>>,
     onSave: (CheckInLocation) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** [v141] C3 打开地图选点（全屏 Dialog 叠加在 sheet 之上） */
+    onOpenMapPicker: () -> Unit = {},
+    /** [v141] C3 地图选点回填（WGS-84；非 null 时覆写 latText/lngText） */
+    pendingMapPick: Pair<Double, Double>? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
@@ -115,6 +119,16 @@ fun LocationEditorSheet(
     var collectedAccuracy by remember { mutableStateOf<Float?>(editing?.accuracyRadiusMeters) }
     var collectMessage by remember { mutableStateOf<String?>(null) }
 
+    // [v141] C3 地图选点回填（点击地图的坐标覆写经纬度；与 GPS 采集同源 WGS-84）
+    LaunchedEffect(pendingMapPick) {
+        pendingMapPick?.let { (lat, lng) ->
+            latText = "%.6f".format(lat)
+            lngText = "%.6f".format(lng)
+            collectMessage = "已从地图选点"
+            AppLogger.i(TAG, "地图选点回填: %.6f,%.6f".format(lat, lng))
+        }
+    }
+
     // [v134] 面包屑：关闭也留痕（区分「主动取消」与保存后关闭）
     val dismissWithLog: () -> Unit = {
         AppLogger.i(TAG, "关闭位置编辑（未点保存）")
@@ -141,42 +155,53 @@ fun LocationEditorSheet(
             // ===== 采集当前位置（主要方式）=====
             Text("采集当前位置（建议在签到现场点）", fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
-            Button(
-                onClick = {
-                    if (collecting) return@Button
-                    collecting = true
-                    collectMessage = null
-                    scope.launch {
-                        when (val outcome = picker.collect()) {
-                            is CurrentLocationPicker.Outcome.Success -> {
-                                val p = outcome.position
-                                latText = "%.6f".format(p.latitude)
-                                lngText = "%.6f".format(p.longitude)
-                                collectedAccuracy = p.accuracyMeters
-                                collectMessage = "已采集" + (p.accuracyMeters?.let { "（精度 ±%.0fm）".format(it) } ?: "")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        if (collecting) return@Button
+                        collecting = true
+                        collectMessage = null
+                        scope.launch {
+                            when (val outcome = picker.collect()) {
+                                is CurrentLocationPicker.Outcome.Success -> {
+                                    val p = outcome.position
+                                    latText = "%.6f".format(p.latitude)
+                                    lngText = "%.6f".format(p.longitude)
+                                    collectedAccuracy = p.accuracyMeters
+                                    collectMessage = "已采集" + (p.accuracyMeters?.let { "（精度 ±%.0fm）".format(it) } ?: "")
+                                }
+                                CurrentLocationPicker.Outcome.Timeout ->
+                                    collectMessage = "10 秒内未定位到，请到窗边或开阔处重试"
+                                is CurrentLocationPicker.Outcome.Error ->
+                                    collectMessage = outcome.message
                             }
-                            CurrentLocationPicker.Outcome.Timeout ->
-                                collectMessage = "10 秒内未定位到，请到窗边或开阔处重试"
-                            is CurrentLocationPicker.Outcome.Error ->
-                                collectMessage = outcome.message
+                            collecting = false
                         }
-                        collecting = false
+                    },
+                    modifier = Modifier.weight(1f),
+                    enabled = !collecting
+                ) {
+                    if (collecting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Text("采集中…")
+                    } else {
+                        Text("采集当前位置")
                     }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !collecting
-            ) {
-                if (collecting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-                    Spacer(Modifier.size(8.dp))
-                    Text("采集中…")
-                } else {
-                    Text("采集当前位置")
                 }
+                // [v141] C3 地图选点（不在现场时目测定位；OSM 瓦片 WGS-84 零转换）
+                OutlinedButton(
+                    onClick = {
+                        AppLogger.i(TAG, "打开地图选点")
+                        onOpenMapPicker()
+                    },
+                    modifier = Modifier.weight(1f),
+                    enabled = !collecting
+                ) { Text("在地图上选点") }
             }
             collectMessage?.let {
                 Spacer(Modifier.height(4.dp))

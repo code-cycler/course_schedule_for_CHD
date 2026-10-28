@@ -206,6 +206,8 @@ dependencies {
 
     // 网络请求
     implementation(libs.okhttp)
+    // [v141] C3 闸门①：OSMDroid 地图（MapPickerScreen；实测闸门三步不过即移除）
+    implementation(libs.osmdroid)
     implementation(libs.okhttp.logging)
     implementation(libs.jsoup)
 

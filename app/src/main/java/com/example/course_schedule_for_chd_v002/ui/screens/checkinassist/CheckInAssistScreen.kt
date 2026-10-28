@@ -146,12 +146,27 @@ fun CheckInAssistScreen(
     ) { uri -> uri?.let(viewModel::exportLocationsTo) }
 
     // 编辑器
+    // [v141] C3 地图选点状态（Dialog 叠加在 sheet 上；选完回填 pendingMapPick）
+    var mapPickerOpen by remember { mutableStateOf(false) }
+    var pendingMapPick by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     if (state.editorOpen) {
         LocationEditorSheet(
             editing = state.editing,
             courseRoomMap = state.courseRoomMap,
             onSave = viewModel::saveLocation,
-            onDismiss = viewModel::closeEditor
+            onDismiss = viewModel::closeEditor,
+            onOpenMapPicker = { mapPickerOpen = true },
+            pendingMapPick = pendingMapPick
+        )
+    }
+    if (state.editorOpen && mapPickerOpen) {
+        MapPickerDialog(
+            initial = pendingMapPick,
+            onPicked = { lat, lng ->
+                pendingMapPick = lat to lng
+                mapPickerOpen = false
+            },
+            onDismiss = { mapPickerOpen = false }
         )
     }
 
