@@ -23,6 +23,8 @@
     <!-- [v126] 签到辅助 v2 B3：开机重绑 NLS + 电池优化白名单直申 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- [v140] 签到辅助 v3 C5：全屏强通知（息屏点亮全屏提醒签到；Android 14+ 用户可撤销→代码降级回退横幅） -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
     <application
         android:name=".CourseApplication"
@@ -49,6 +51,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- [v140] 签到辅助 v3 C5：全屏强提醒 Activity（full-screen intent 拉起；息屏点亮展示） -->
+        <activity
+            android:name=".service.checkin.FullScreenAlertActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.Course_schedule_for_CHD_v002" />
 
         <!-- FileProvider：分享课表图片 / 日志文件 -->
         <provider

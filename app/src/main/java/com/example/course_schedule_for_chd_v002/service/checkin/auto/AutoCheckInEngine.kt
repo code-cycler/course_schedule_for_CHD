@@ -93,14 +93,15 @@ class AutoCheckInEngine(
             return log(AutoCheckInResult.Skipped.SwitchOff, rollcallId)
         }
 
-        // ② 会话去重（与旧管线共用 Deduper：此前旧管线已响应过同一 rollcallId 则静默跳过）
+        // ② 会话去重（[v140] 改只读查询：记录型查询会把回落旧管线拦成 DebouncedBySession——
+        // 蓝牙雷达 Skipped 回落场景将收不到任何提醒；提交成功后才显式写记录防下拍重复提交）
         val event = CheckInTriggerEvent(
             source = CheckInTriggerSource.ReservedAuto,
             timestamp = now(),
             courseHint = courseIdHint,
             checkInId = rollcallId
         )
-        if (CheckInDeduper.shouldSuppress(event)) {
+        if (CheckInDeduper.hasRecentSession(event)) {
             return log(AutoCheckInResult.Skipped.DebouncedBySession, rollcallId)
         }
 
@@ -111,7 +112,7 @@ class AutoCheckInEngine(
 
         // ③④⑤ 全链 30s 上限；超时按 Network 处理，不重试
         return try {
-            withTimeout(TOTAL_CHAIN_TIMEOUT_MS) { runChain(base, tok, rollcallId, courseIdHint) }
+            withTimeout(TOTAL_CHAIN_TIMEOUT_MS) { runChain(base, tok, rollcallId, event) }
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
             log(AutoCheckInResult.Failed.Network("全链超时(30s)"), rollcallId)
         } catch (e: Exception) {
@@ -124,7 +125,7 @@ class AutoCheckInEngine(
         base: String,
         token: String,
         rollcallId: String,
-        courseIdHint: String?
+        event: CheckInTriggerEvent
     ): AutoCheckInResult {
         // ③ lite 预检：useBeacon 分叉（B5 §6.2——学生端 lite 仅返回 {id, useBeacon}）
         val liteResult = fetchLite(base, token, rollcallId)
@@ -135,7 +136,7 @@ class AutoCheckInEngine(
         }
 
         // ④ 位置匹配闸
-        val resolution = locationResolver(courseIdHint)
+        val resolution = locationResolver(event.courseHint)
         val location = when (val sel = resolution.selection) {
             is LocationSelection.Result.Empty ->
                 return log(AutoCheckInResult.Skipped.NoLocation, rollcallId)
@@ -162,17 +163,22 @@ class AutoCheckInEngine(
                 when {
                     resp.code == 302 || resp.code == 301 || resp.code == 401 || resp.code == 403 ->
                         log(AutoCheckInResult.Failed.SessionExpired, rollcallId)
-                    resp.isSuccessful -> log(
-                        AutoCheckInResult.Submitted(
-                            submittedAt = now(),
-                            courseHint = resolution.courseHint,
-                            locationName = location.name,
-                            latitude = gcjLat,
-                            longitude = gcjLng,
-                            matchBasis = resolution.matchBasis
-                        ),
-                        rollcallId
-                    )
+                    resp.isSuccessful -> {
+                        // [v140] 提交成功显式写去重记录——下一拍同一 rollcall 引擎闸只读命中即跳过，
+                        // 防重复提交（不依赖服务端幂等）
+                        CheckInDeduper.markSession(event)
+                        log(
+                            AutoCheckInResult.Submitted(
+                                submittedAt = now(),
+                                courseHint = resolution.courseHint,
+                                locationName = location.name,
+                                latitude = gcjLat,
+                                longitude = gcjLng,
+                                matchBasis = resolution.matchBasis
+                            ),
+                            rollcallId
+                        )
+                    }
                     else -> {
                         val errCode = extractErrorCode(respBody)
                         if (errCode == OUT_OF_SCOPE_CODE) {

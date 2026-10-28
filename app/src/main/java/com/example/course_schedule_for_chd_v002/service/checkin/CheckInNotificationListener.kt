@@ -10,7 +10,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 
@@ -117,24 +119,30 @@ class CheckInNotificationListener : NotificationListenerService(), KoinComponent
     }
 
     private suspend fun handleTrigger(event: CheckInTriggerEvent) {
+        // [v140] C5 NLS 让位判定（L1 §2.8 grill Q8）：自动签到开关开 + 轮询开 + 心跳健康
+        // （90s 内有拍点，与页内停滞警示同阈值）→ 通知通道让位轮询主通道（零打扰只留痕，
+        // 提醒由轮询链的引擎结果负责）；否则 NLS 自动回位全屏强通知。
+        val yieldToPolling = userPreferences.autoSubmitEnabled.firstOrNull() == true &&
+            userPreferences.pollingEnabled.firstOrNull() == true &&
+            (System.currentTimeMillis() - (userPreferences.getPollingHeartbeatOnce() ?: 0L)) <= 90_000L
         when (val result = triggerCoordinator.onEvent(event)) {
             is CheckInTriggerCoordinator.TriggerResult.MockStarted -> {
                 // Mock 服务自身已显示持久通知，此处无需额外通知
                 AppLogger.i(TAG, "[v114] 已由签到通知触发 Mock: ${result.locationName}")
             }
             is CheckInTriggerCoordinator.TriggerResult.AppInBackground ->
-                // [v135] Android 14+ 限制 location 型 FGS 仅前台可启动，后台命中签到
-                // 只能引导用户进 App 手动触发
-                postGuidance(
+                // [v135→v140] 后台命中：让位期零打扰；否则升级全屏强通知（息屏点亮，进 App 手动处理）
+                postAlert(
                     "检测到签到，但应用在后台无法自动切换虚拟定位",
-                    "点此打开 App，在「签到辅助」中手动触发"
+                    "点此打开 App，在「签到辅助」中手动触发",
+                    yieldToPolling
                 )
             is CheckInTriggerCoordinator.TriggerResult.NoLocation ->
-                postGuidance("检测到签到，但还没有签到位置", "打开 App，在「签到辅助」中添加一个位置")
+                postAlert("检测到签到，但还没有签到位置", "打开 App，在「签到辅助」中添加一个位置", yieldToPolling)
             is CheckInTriggerCoordinator.TriggerResult.PermissionMissing ->
-                postGuidance("检测到签到，但无法切换虚拟定位", result.reason)
+                postAlert("检测到签到，但无法切换虚拟定位", result.reason, yieldToPolling)
             is CheckInTriggerCoordinator.TriggerResult.NeedsManualSelection ->
-                postGuidance("检测到签到，有多个候选位置", "打开 App，在「签到辅助」中选择要使用的位置")
+                postAlert("检测到签到，有多个候选位置", "打开 App，在「签到辅助」中选择要使用的位置", yieldToPolling)
             is CheckInTriggerCoordinator.TriggerResult.DebouncedBySession -> {
                 // 会话级去重命中：同一签到近期已响应过，静默跳过不打扰
                 AppLogger.d(TAG, "[v126] 会话级去重命中，跳过本次触发")
@@ -142,9 +150,16 @@ class CheckInNotificationListener : NotificationListenerService(), KoinComponent
         }
     }
 
-    /** 引导用户打开 App 处理的通知（[v135] 实现抽至 [CheckInGuidance]，与轮询通道共用） */
-    private fun postGuidance(title: String, text: String) {
-        CheckInGuidance.post(this, title, text)
+    /** [v140] C5 分层提醒：让位→只留痕；未让位→全屏强通知（降级自动回退横幅） */
+    private suspend fun postAlert(title: String, text: String, yieldToPolling: Boolean) {
+        if (yieldToPolling) {
+            AppLogger.i(TAG, "[v140] NLS 命中让位轮询主通道（零打扰），提醒由引擎结果链负责: $title")
+            return
+        }
+        AppLogger.i(TAG, "[v140] NLS 未让位→全屏强通知: $title")
+        withContext(Dispatchers.Main) {
+            CheckInGuidance.postFullScreen(this@CheckInNotificationListener, title, text)
+        }
     }
 
     override fun onDestroy() {

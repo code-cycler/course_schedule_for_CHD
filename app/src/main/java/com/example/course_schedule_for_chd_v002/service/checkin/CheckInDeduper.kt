@@ -46,6 +46,33 @@ object CheckInDeduper {
         }
     }
 
+    /**
+     * [v140] C5 只读查询：近期是否已响应过该会话（**不写入记录**）。
+     * AutoCheckInEngine 闸用——避免记录型 [shouldSuppress] 在引擎闸写入后，
+     * 把随后回落的旧管线拦成 DebouncedBySession（蓝牙雷达等 Skipped 回落场景
+     * 将收不到任何提醒的缺陷）。
+     */
+    fun hasRecentSession(
+        event: CheckInTriggerEvent,
+        now: Long = System.currentTimeMillis(),
+        windowMs: Long = DEFAULT_WINDOW_MS
+    ): Boolean {
+        synchronized(lock) {
+            val last = recentSessions[sessionKey(event)]
+            return last != null && now - last <= windowMs
+        }
+    }
+
+    /** [v140] C5 显式写入会话记录（引擎提交成功后防下拍重复提交用） */
+    fun markSession(
+        event: CheckInTriggerEvent,
+        now: Long = System.currentTimeMillis()
+    ) {
+        synchronized(lock) {
+            recentSessions[sessionKey(event)] = now
+        }
+    }
+
     /** 会话键：checkInId 优先，否则归一化课程名（trim + 小写） */
     private fun sessionKey(event: CheckInTriggerEvent): String {
         event.checkInId?.takeIf { it.isNotBlank() }?.let { return "id:$it" }

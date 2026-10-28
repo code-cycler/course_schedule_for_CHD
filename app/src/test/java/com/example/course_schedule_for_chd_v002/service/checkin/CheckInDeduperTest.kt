@@ -11,6 +11,8 @@ import org.junit.Test
 class CheckInDeduperTest {
 
     private val t0 = 1_000_000L
+    /** 与 CheckInDeduper.DEFAULT_WINDOW_MS 同值（默认 2 分钟窗） */
+    private val window = 2 * 60 * 1000L
 
     @Before
     fun reset() = CheckInDeduper.reset()
@@ -73,5 +75,33 @@ class CheckInDeduperTest {
             courseHint = "高等数学"
         )
         assertTrue(CheckInDeduper.shouldSuppress(polling, now = t0 + 10_000))
+    }
+
+    // ================ [v140] C5 只读查询与显式写入拆分 ================
+
+    @Test
+    fun `hasRecentSession is read-only - repeated queries do not extend window`() {
+        // 只读不写：反复查询不刷新记录时刻（记录型 shouldSuppress 查一次就刷新一次）
+        assertFalse(CheckInDeduper.hasRecentSession(notification("高数", checkInId = "rc-1"), now = t0))
+        assertTrue(CheckInDeduper.markAndQuery("rc-1", t0))
+        // 多次只读查询后，原记录时刻不变——过窗后查询即失效
+        repeat(3) {
+            assertTrue(CheckInDeduper.hasRecentSession(notification(checkInId = "rc-1"), now = t0 + 30_000))
+        }
+        assertFalse(CheckInDeduper.hasRecentSession(notification(checkInId = "rc-1"), now = t0 + window + 1))
+    }
+
+    @Test
+    fun `markSession writes and hasRecentSession sees it`() {
+        val e = notification(checkInId = "rc-2")
+        CheckInDeduper.markSession(e, now = t0)
+        assertTrue(CheckInDeduper.hasRecentSession(e, now = t0 + 60_000))
+        assertFalse(CheckInDeduper.hasRecentSession(e, now = t0 + window + 1))
+    }
+
+    /** 辅助：写入后立即查询（模拟引擎 Submitted 后 markSession 的场景） */
+    private fun CheckInDeduper.markAndQuery(id: String, now: Long): Boolean {
+        markSession(notification(checkInId = id), now = now)
+        return hasRecentSession(notification(checkInId = id), now = now)
     }
 }

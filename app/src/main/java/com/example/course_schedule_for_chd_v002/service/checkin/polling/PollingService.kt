@@ -135,6 +135,8 @@ class PollingService : Service() {
                             }
                             // [v139] C4 先走自动引擎（L1 §1：Submitted 只发结果通知不进旧管线；
                             // Skipped/Failed 回落旧管线强通知+Mock 行为不变；无 rollcallId 无法提交直接回落）
+                            // [v140] C5 提醒分层（L0 丁①）：引擎非静默 Skipped/Failed → 全屏强通知（S2'）；
+                            // SwitchOff/Debounced 静默回落维持横幅语义；Submitted 结果通知 id 绑 rollcallId。
                             val rollcallId = result.rollcalls.firstNotNullOfOrNull { it.rollcallId }
                             var handledByAuto = false
                             if (rollcallId != null) {
@@ -147,16 +149,33 @@ class PollingService : Service() {
                                             "✅ 已自动签到：${autoResult.courseHint ?: "当前课程"} @ ${autoResult.locationName ?: "已保存位置"}",
                                             "匹配依据「${autoResult.matchBasis}」 坐标 %.5f,%.5f（GCJ-02）".format(
                                                 autoResult.latitude ?: 0.0, autoResult.longitude ?: 0.0
-                                            )
+                                            ),
+                                            notificationId = CheckInGuidance.notificationIdFor(rollcallId)
                                         )
                                     }
                                     is AutoCheckInResult.Failed.SessionExpired -> {
-                                        // L1 §2.2：自动链发现登录态失效 → 停轮询待重连（比等下拍更干脆）
+                                        // L1 §2.2：自动链发现登录态失效 → 全屏提醒重连 + 停轮询
+                                        CheckInGuidance.postFullScreen(
+                                            this, "自动签到失败：畅课登录已失效", "请打开 App 重新连接畅课账号", rollcallId
+                                        )
                                         AppLogger.w(TAG, "tick#$tick event=SELF_STOP reason=token_expired(auto)")
                                         stopSelf()
                                         return
                                     }
-                                    else -> AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 回落旧管线")
+                                    is AutoCheckInResult.Skipped.SwitchOff,
+                                    is AutoCheckInResult.Skipped.DebouncedBySession ->
+                                        AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 静默回落旧管线")
+                                    else -> {
+                                        // 非静默 Skipped（蓝牙/无位置/多候选）与 Failed（超范围/被拒/网络）：
+                                        // S2' 自动失败降级 → 全屏强通知（附原因），再回落旧管线跑 Mock 链
+                                        CheckInGuidance.postFullScreen(
+                                            this,
+                                            "检测到签到，未能自动完成",
+                                            "原因：${autoResult.code()}。点「进 App 手动处理」去签到",
+                                            rollcallId
+                                        )
+                                        AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 全屏+回落旧管线")
+                                    }
                                 }
                             }
                             if (!handledByAuto) {

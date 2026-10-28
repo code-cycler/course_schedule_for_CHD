@@ -234,6 +234,43 @@ class AutoCheckInEngineTest {
         assertEquals(1, server.requestCount) // 不盲选第一个提交
     }
 
+    // ================ [v140] C5 去重闸只读语义（防回落拦截缺陷）================
+
+    @Test
+    fun `submitted marks session - next tick same rollcall skips without requests`() = runBlocking {
+        server.enqueue(liteResponse(useBeacon = false))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        val first = engine().handle("997", null)
+        assertTrue(first is AutoCheckInResult.Submitted)
+
+        // 第二拍：闸只读命中（markSession 已写）→ 静默跳过，不发任何请求（防重复提交）
+        val second = engine().handle("997", null)
+        assertTrue("得 ${second.code()}", second is AutoCheckInResult.Skipped.DebouncedBySession)
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun `skipped beacon does not pollute deduper - fallback pipeline stays alive`() = runBlocking {
+        server.enqueue(liteResponse(useBeacon = true))
+        val result = engine().handle("996", null)
+        assertTrue(result is AutoCheckInResult.Skipped.BeaconNotSupported)
+
+        // 关键回归：引擎闸只读不写——Skipped 回落旧管线（onEvent→强通知+Mock）不被拦
+        val event = CheckInTriggerEvent(source = CheckInTriggerSource.Polling, checkInId = "996")
+        assertFalse(CheckInDeduper.hasRecentSession(event))
+    }
+
+    @Test
+    fun `old pipeline responded first - engine reads and skips`() = runBlocking {
+        // 旧管线已处理过同一 rollcall（记录型写入）→ 引擎闸只读命中静默跳过，零请求
+        CheckInDeduper.shouldSuppress(
+            CheckInTriggerEvent(source = CheckInTriggerSource.Polling, checkInId = "995")
+        )
+        val result = engine().handle("995", null)
+        assertTrue(result is AutoCheckInResult.Skipped.DebouncedBySession)
+        assertEquals(0, server.requestCount)
+    }
+
     // ================ 结果码与通知文案素材 ================
 
     @Test
