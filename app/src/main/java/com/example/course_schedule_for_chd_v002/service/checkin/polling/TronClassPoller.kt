@@ -33,7 +33,7 @@ data class OngoingRollcall(val rollcallId: String?, val courseId: String?, val r
  * baseUrl/token 以函数注入（DataStore 持有），SessionExpired 由 UI 引导重连。
  */
 class TronClassPoller(
-    private val client: OkHttpClient = OkHttpClient(),
+    private val client: OkHttpClient = defaultClient(),
     private val baseUrl: () -> String?,
     private val token: () -> String?
 ) {
@@ -46,19 +46,21 @@ class TronClassPoller(
             ?: return TronClassPollResult.SessionExpired
         val request = Request.Builder()
             .url("$base/api/radar/rollcalls?api_version=1.1.0")
-            // [v130] 鉴权头按二轮逆向实锤加固：畅课 /api 主链路用 x-session-id（Authorization
-            // 仅 RMS 子系统）——双发并存，待首次真实登录后按日志校准收敛
-            .header("x-session-id", tok)
-            .header("Authorization", "Bearer $tok")
+            // [v137] 鉴权头收敛（B5 §6.3 实测回写）：CHD 自建部署 /api 靠 httpOnly `session`
+            // cookie 鉴权（curl 实证 200），x-session-id/Bearer 头均 302 跳登录（SaaS 版静态
+            // 分析行为，本部署不适用）。token 字段语义 = CookieManager 抓取的完整 cookie 串。
+            .header("Cookie", tok)
             .header("X-Requested-With", "XMLHttpRequest")
             .get()
             .build()
         return try {
             client.newCall(request).execute().use { resp ->
                 when {
+                    // [v137] 302 = 服务器踢去 identity 登录 = 凭据失效（禁跟随重定向后直达此分支）
+                    resp.code == 302 || resp.code == 301 -> TronClassPollResult.SessionExpired
                     resp.code == 401 || resp.code == 403 -> TronClassPollResult.SessionExpired
                     !resp.isSuccessful -> {
-                        // [v130] 非 2xx 留 body 前 200 字符（校准期排错：鉴权头形态/参数形态）
+                        // 非 2xx 留 body 前 200 字符（校准期排错：鉴权头形态/参数形态）
                         val body = runCatching { resp.body?.string()?.take(200) }.getOrNull().orEmpty()
                         TronClassPollResult.NetworkError("HTTP ${resp.code} $body")
                     }
@@ -73,6 +75,12 @@ class TronClassPoller(
     }
 
     companion object {
+        /** [v137] 禁跟随重定向：API 端点 302 = 登录态失效，跟到 identity 会把形态污染成 400 */
+        private fun defaultClient(): OkHttpClient =
+            OkHttpClient.Builder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
         /**
          * 解析 `{"rollcalls":[{...}]}`（顶层直接是数组也兼容——api 1.1.0 实际形态未实测）。
          * 手写字符串解析（org.json 在 JVM 单测不可用，项目惯例见 RoomsJson/NotificationLogJson）。

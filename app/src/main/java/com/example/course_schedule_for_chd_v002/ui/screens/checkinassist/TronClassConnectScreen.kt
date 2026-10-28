@@ -107,24 +107,44 @@ class TronClassConnectViewModel(
         _uiState.value = TronClassConnectUiState(baseUrl = normalized, stage = ConnectStage.WaitingLogin)
     }
 
-    /** WebView 注入回调：捕获到非空 token → 落库 → 立即自检（L1 §2.5 多信号之一） */
-    fun onTokenCaptured(token: String, originUrl: String) {
+    /**
+     * WebView 注入回调：捕获到登录信号 → 抓 CookieManager 全串（含 httpOnly session）→ 落库 → 自检。
+     * [v137] 实测改写：本部署 /api 鉴权 = httpOnly `session` cookie（curl 实证），JS 读不到它，
+     * 只能由 App 侧 CookieManager.getCookie 抓取；信号（localStorage.token / cookie.role_token）
+     * 仅用于判断「已登录」，凭据一律取 CookieManager 全串，退化时用信号值兜底。
+     */
+    fun onTokenCaptured(signalToken: String, originUrl: String) {
+        AppLogger.i(TAG, "[v137] onTokenCaptured 进入 thread=${Thread.currentThread().name} len=${signalToken.length}")
         viewModelScope.launch {
-            prefs.saveTronClassConnection(token, originUrl)
-            val base = _uiState.value.baseUrl.ifBlank { originUrl }
+            AppLogger.i(TAG, "[v137] launch 体开始")
+            val origin = originOf(originUrl)
+            // Main 线程抓 CookieManager（httpOnly cookie 只有 App API 拿得到；JS/document.cookie 不可见）
+            val cookieCredential = runCatching {
+                android.webkit.CookieManager.getInstance().getCookie(origin)
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: signalToken
+            AppLogger.i(TAG, "[v137] 凭据就绪（来源=${if (cookieCredential !== signalToken) "CookieManager全串" else "信号值兜底"}，长度 ${cookieCredential.length}）")
+            prefs.saveTronClassConnection(cookieCredential, origin)
+            AppLogger.i(TAG, "[v137] 落库完成")
+            val base = _uiState.value.baseUrl.ifBlank { origin }
             _uiState.value = _uiState.value.copy(
                 stage = ConnectStage.Connected,
                 connectedAt = System.currentTimeMillis(),
                 selfTest = "正在测试连接…"
             )
-            // [v136] 捕获即自检：真实请求一次 rollcalls 端点，token 是否可用即时可见
+            // [v136] 捕获即自检：真实请求一次 rollcalls 端点，凭据是否可用即时可见
             val result = withContext(Dispatchers.IO) {
-                TronClassPoller(baseUrl = { base }, token = { token }).pollOnce()
+                TronClassPoller(baseUrl = { base }, token = { cookieCredential }).pollOnce()
             }
             AppLogger.i(TAG, "[v136] 连接自检: $result")
             _uiState.value = _uiState.value.copy(selfTest = result.selfTestText())
         }
     }
+
+    /** href → scheme://host（CookieManager.getCookie 的合法入参） */
+    private fun originOf(href: String): String = runCatching {
+        val u = java.net.URI(href)
+        "${u.scheme}://${u.host}"
+    }.getOrDefault(href)
 
     /** [v136] 手动「重新自检」（Connected 阶段）与自动自检共用文案 */
     fun rerunSelfTest() {
@@ -277,6 +297,8 @@ fun TronClassConnectScreen(
  * [v136] C1 根因诊断探针（grill Q2 裁决 A，临时调试用）：dump localStorage 全部键名（含值长度）、
  * cookie 名列表、当前 URL 到会话日志——若 token 落点并非 localStorage["token"]（identity OAuth
  * 实际行为未实测），探针日志直接揭示真实落点，三信号契约按根因改写。
+ * [v137] 实测裁决：本部署 localStorage 无 token 键，登录态头号候选 = cookie `role_token`——
+ * 探针追加 role_token 形态诊断（长度 + 前 8 字符判 JWT，不落全值）。
  */
 private const val DIAG_JS = """
 (function(){
@@ -289,7 +311,9 @@ private const val DIAG_JS = """
     var cookies = document.cookie.split(';').map(function(c){
       return c.split('=')[0].trim();
     }).filter(function(c){ return c.length > 0; }).join(',');
-    androidBridge.reportDiag(location.href, keys.join('|'), cookies);
+    var rt = (document.cookie.match(/(?:^|;\s*)role_token=([^;]*)/) || [])[1] || '';
+    var rtDiag = rt ? ('role_token.len=' + rt.length + ' head=' + rt.substring(0, 8)) : 'role_token=无';
+    androidBridge.reportDiag(location.href, keys.join('|'), cookies + ' | ' + rtDiag);
   } catch (e) {
     androidBridge.reportDiag(location.href, 'ERR:' + e.message, '');
   }
@@ -297,10 +321,19 @@ private const val DIAG_JS = """
 """
 
 /**
- * WebView + 注入：每次页面加载完成后读 localStorage token；SPA 登录不触发新加载，
+ * [v137] 桌面 Chrome UA（用户裁决强制电脑模式：畅课手机版页面挤压不可用；
+ * 桌面版也与 B5 静态分析的 Web 端行为一致，降低再探成本）。
+ */
+private const val DESKTOP_UA =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+
+/**
+ * WebView + 注入：每次页面加载完成后读登录态；SPA 登录不触发新加载，
  * 故再以 3 秒间隔补注（最多 10 分钟）。捕获标志用 AtomicBoolean——JSInterface 回调在
  * WebView JS 线程，不能直写 Compose 状态。
  * [v136] 每次读取附带诊断探针（轮询兜底里降频为每 10 拍一次，防日志刷屏）。
+ * [v137] 登录态双信号：localStorage["token"] 优先，缺则取 cookie["role_token"]
+ * （实测本部署 localStorage 无 token 键）；桌面 UA。
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -313,7 +346,20 @@ private fun TokenCaptureWebView(
     val webViewRef = remember { mutableStateOf<WebView?>(null) }
 
     fun readJs(wv: WebView?, withDiag: Boolean) {
-        wv?.evaluateJavascript("androidBridge.readToken(localStorage.getItem('token'));", null)
+        // [v137] 双信号读取：localStorage["token"]（B5 原假设）+ cookie["role_token"]（实测新候选），
+        // 优先级 localStorage > cookie——两落点谁有效由捕获即自检实证。
+        // ⚠ JS 侧空值必须转 ''：JS bridge 对 null 参数静默失败（方法不被调用不报错）——
+        // localStorage 无 token 键时 getItem 返回 null，v129 起捕获回调从未被调用即此因
+        wv?.evaluateJavascript(
+            """
+            (function(){
+              var t = localStorage.getItem('token') || '';
+              var rt = (document.cookie.match(/(?:^|;\s*)role_token=([^;]*)/) || [])[1] || '';
+              androidBridge.readToken(t, rt, location.href);
+            })();
+            """.trimIndent(),
+            null
+        )
         if (withDiag) wv?.evaluateJavascript(DIAG_JS, null)
     }
     AndroidView(
@@ -321,18 +367,31 @@ private fun TokenCaptureWebView(
             WebView(context).apply {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true // localStorage 必需
+                // [v137] 强制桌面模式（用户裁决：手机版页面挤压不可用）——桌面 UA + 宽视口缩放
+                settings.userAgentString = DESKTOP_UA
+                settings.useWideViewPort = true
+                settings.loadWithOverviewMode = true
                 addJavascriptInterface(
                     object {
                         @JavascriptInterface
-                        fun readToken(token: String?) {
-                            if (!token.isNullOrBlank() && !captured.get()) {
-                                captured.set(true)
-                                AppLogger.i("TronClassConnect", "token 已捕获（长度 ${token.length}）")
-                                onTokenCaptured(token, url.orEmpty())
-                            }
+                        fun readToken(token: String?, roleToken: String?, href: String?) {
+                            // [v137] URL 由 JS 传 location.href——JavaBridge 线程直读 WebView.url
+                            // 属跨线程访问（嫌疑：v129 起捕获回调静默死因之一）
+                            if (captured.get()) return
+                            val effective = token?.takeIf { it.isNotBlank() }
+                                ?: roleToken?.takeIf { it.isNotBlank() }
+                                ?: return
+                            captured.set(true)
+                            val source = if (token?.isNotBlank() == true) "localStorage.token"
+                            else "cookie.role_token"
+                            AppLogger.i(
+                                "TronClassConnect",
+                                "登录态已捕获（来源 $source，长度 ${effective.length}）"
+                            )
+                            onTokenCaptured(effective, href.orEmpty())
                         }
 
-                        /** [v136] 探针回调：仅键名/长度/URL，不落 token 值与 cookie 值（隐私） */
+                        /** [v136] 探针回调：仅键名/长度/URL + role_token 形态，不落全值（隐私） */
                         @JavascriptInterface
                         fun reportDiag(href: String?, lsKeys: String?, cookieNames: String?) {
                             AppLogger.i(
