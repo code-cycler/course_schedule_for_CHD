@@ -82,11 +82,27 @@ deviceId = Capacitor Device UUID（应用级明文字段，客户端可任意填
   无 beacon 则客户端拒发。Web 层 BLE 是空 stub。注：签到成功后会用原 message 复播（「同学转发」
   机制），message 是静态串——但获取它需要物理在场收一次广播。
 
-### 6.3 鉴权头实锤（修正一轮推断）
+### 6.3 鉴权头实锤（修正一轮推断；2026-10-28 实测收敛）
 
 主 bundle 拦截器（模块 20699）：所有 `/api` 请求统一带 `X-Requested-With: XMLHttpRequest`、
 `x-session-id: <登录 session>`、`Accept-Language`；`Authorization: Bearer` 仅 RMS 子系统使用。
 → B5 轮询已按此加固请求头（x-session-id 主 + Bearer 双发，[v130]），待首次真实登录后按日志收敛。
+
+**2026-10-28 真机实测收敛（[v137]，推翻上述静态分析在 CHD 部署的适用性）**：
+
+- CHD 自建部署（course-online.chd.edu.cn）`/api` 鉴权 = **httpOnly `session` cookie**
+  （92 字符，仅 CookieManager 可取，`document.cookie` 不可见）；curl 实证：
+  `Cookie: session=...` → 200 `{"rollcalls":[]}`，而 x-session-id / Bearer / role_token
+  任意组合 → 302 跳 identity 登录。
+- 拦截器静态分析结论是 **SaaS 版（tronclass.chd.edu.cn）** 行为；CHD 自建部署走
+  CAS + cookie session，两部署鉴权不同源。
+- 服务器对无效凭据返回 302（非 401）——轮询 client 必须**禁跟随重定向**，
+  302/301 与 401/403 同判 SessionExpired（跟随会被 identity 污染成 400 假象）。
+- `localStorage["token"]` 在 CHD 部署不存在（探针全键扫描实证）；登录信号 =
+  cookie `role_token`（JWT，非 httpOnly），凭据 = CookieManager 全串（实测 319 字符）。
+- [v137] 轮询已改：`Cookie: <全串>` 头 + followRedirects(false)；真机自检 200 ✓。
+  ⚠ 提交端点（PUT answer）鉴权尚未真机实证，C4 mockwebserver 之外需真机复验
+  是否同 cookie 通道；SaaS 版接入（若有）需按拦截器行为分支。
 
 ### 6.4 结论
 
