@@ -1,16 +1,18 @@
 package com.example.course_schedule_for_chd_v002.ui.screens.checkinassist
 
 import android.preference.PreferenceManager
+import android.view.ViewTreeObserver
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -22,8 +24,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import com.example.course_schedule_for_chd_v002.util.geo.CoordinateConverter
 import org.osmdroid.config.Configuration
@@ -127,11 +132,26 @@ fun MapPickerDialog(
         }
     }
 
-    AlertDialog(
+    // [v144] 弃 AlertDialog 改自定义 Dialog：真机实测瓦片层把 AlertDialog 的
+    // 标题/按钮区盖住（AndroidView 在 dialog 内容区的高度与绘制层级都不稳）。
+    // [v145] 全屏改居中卡片 + 地图限正方形（用户反馈：全屏地图太大）——
+    // 卡片高度自适应，底部按钮不再贴屏缘（上版被导航手势条裁切一半）。
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text("在地图上选点") },
-        text = {
-            Column {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+            ) {
+                Text("在地图上选点", fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
                 if (!initialized) {
                     Text("地图组件初始化失败，请使用「采集当前位置」获取坐标")
                 } else {
@@ -147,10 +167,11 @@ fun MapPickerDialog(
                         ) { Text("📍本部校区") }
                     }
                     Spacer(Modifier.height(8.dp))
+                    // [v145] 正方形地图（宽 × 宽）：用户反馈全屏地图太大，选点不需要纵长视野
                     AndroidView(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(420.dp),
+                            .aspectRatio(1f),
                         factory = { ctx ->
                             MapView(ctx).apply {
                                 setTileSource(AmapTileSource)
@@ -194,16 +215,21 @@ fun MapPickerDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("取消") }
+                    Button(
+                        enabled = picked != null,
+                        onClick = { picked?.let { (lat, lng) -> onPicked(lat, lng) } },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("使用此坐标") }
+                }
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = picked != null,
-                onClick = { picked?.let { (lat, lng) -> onPicked(lat, lng) } }
-            ) { Text("使用此坐标") }
-        },
-        dismissButton = { OutlinedButton(onClick = onDismiss) { Text("取消") } }
-    )
+        }
+    }
 }
 
 /** 单击置点 overlay（点选即移动 marker；再点别处覆盖——与「一个位置一个点」语义一致） */
@@ -228,8 +254,10 @@ private fun tapOverlay(mapView: MapView, onPick: (Double, Double) -> Unit): MapE
     })
 }
 /**
- * [v144] 校区锚点 marker：默认图钉定位校区中心，InfoWindow 常开标校名
- * （WGS → GCJ 转换后放置，贴合高德瓦片网格）。
+ * [v144] 校区锚点 marker：默认图钉定位校区中心，InfoWindow 标校名。
+ * （WGS → GCJ 转换后放置，贴合高德瓦片网格。[v145] 弃 post{showInfoWindow}——
+ * post 时序早于 attach 真机不生效；改 onGlobalLayout 后弹，窗口随图钉常显。
+ * osmdroid 6.1.20 Marker 无 textLabel API，文字只能走 InfoWindow。）
  */
 private fun campusMarker(mapView: MapView, title: String, wgsCenter: GeoPoint): Marker {
     val (lat, lng) = CoordinateConverter.wgs84ToGcj02(wgsCenter.latitude, wgsCenter.longitude)
@@ -237,7 +265,12 @@ private fun campusMarker(mapView: MapView, title: String, wgsCenter: GeoPoint): 
         position = GeoPoint(lat, lng)
         this.title = title
         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-        mapView.post { showInfoWindow() }
+        mapView.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
+            override fun onGlobalLayout() {
+                mapView.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                if (mapView.isAttachedToWindow) showInfoWindow()
+            }
+        })
     }
 }
 // [v144] 校区切换已落地（渭水/本部锚点 + 跳转按钮）；本部坐标来源为瓦片视觉定标，
