@@ -2,6 +2,7 @@ package com.example.course_schedule_for_chd_v002.ui.screens.checkinassist
 
 import android.preference.PreferenceManager
 import android.view.ViewTreeObserver
+import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -167,45 +169,58 @@ fun MapPickerDialog(
                         ) { Text("📍本部校区") }
                     }
                     Spacer(Modifier.height(8.dp))
-                    // [v145] 正方形地图（宽 × 宽）：用户反馈全屏地图太大，选点不需要纵长视野
+                    // [v145] 正方形地图（宽 × 宽）：用户反馈全屏地图太大，选点不需要纵长视野。
+                    // [v146] 真机实测 MapView 绘制越界（语义树位置正常但瓦片盖掉标题/按钮，
+                    // Compose AndroidView 默认不裁剪越界绘制）——双保险：clipToBounds +
+                    // 原生 FrameLayout 包装（View 体系 clipChildren 默认裁剪子绘制）。
                     AndroidView(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(1f),
+                            .aspectRatio(1f)
+                            .clipToBounds(),
                         factory = { ctx ->
-                            MapView(ctx).apply {
-                                setTileSource(AmapTileSource)
-                                setMultiTouchControls(true)
-                                // [v144] 17→16：先见校园全貌再放大点选更直观（原 17 起步只见街区）
-                                controller.setZoom(16.0)
-                                // 高德瓦片（GCJ-02）：初始视野用转换后的校区坐标才能落在校园上；
-                                // 编辑已有位置时同样转换后定位
-                                controller.setCenter(
-                                    initial?.let {
-                                        CoordinateConverter.wgs84ToGcj02(it.first, it.second)
-                                            .let { (lat, lng) -> GeoPoint(lat, lng) }
-                                    } ?: CoordinateConverter.wgs84ToGcj02(
-                                        WEISHUI_CENTER_WGS.latitude, WEISHUI_CENTER_WGS.longitude
-                                    ).let { (lat, lng) -> GeoPoint(lat, lng) }
-                                )
-                                // [v144] 校区锚点 marker（常显图钉 + InfoWindow 标校名，跨屏可见）
-                                overlays.add(campusMarker(this, "渭水校区", WEISHUI_CENTER_WGS))
-                                overlays.add(campusMarker(this, "本部校区", BENBU_CENTER_WGS))
-                                overlays.add(tapOverlay(this) { gcjLat, gcjLng ->
-                                    // 点击坐标是 GCJ 网格坐标 → 转真实 WGS-84 回传（marker 放原位贴屏）
-                                    val (wgsLat, wgsLng) = CoordinateConverter.gcj02ToWgs84(gcjLat, gcjLng)
-                                    picked = wgsLat to wgsLng
-                                    AppLogger.i(
-                                        TAG,
-                                        "[v142] 地图置点: gcj=%.6f,%.6f → wgs=%.6f,%.6f".format(
-                                            gcjLat, gcjLng, wgsLat, wgsLng
+                            FrameLayout(ctx).apply {
+                                clipChildren = true
+                                addView(
+                                    MapView(ctx).apply {
+                                        setTileSource(AmapTileSource)
+                                        setMultiTouchControls(true)
+                                        // [v144] 17→16：先见校园全貌再放大点选更直观（原 17 起步只见街区）
+                                        controller.setZoom(16.0)
+                                        // 高德瓦片（GCJ-02）：初始视野用转换后的校区坐标才能落在校园上；
+                                        // 编辑已有位置时同样转换后定位
+                                        controller.setCenter(
+                                            initial?.let {
+                                                CoordinateConverter.wgs84ToGcj02(it.first, it.second)
+                                                    .let { (lat, lng) -> GeoPoint(lat, lng) }
+                                            } ?: CoordinateConverter.wgs84ToGcj02(
+                                                WEISHUI_CENTER_WGS.latitude, WEISHUI_CENTER_WGS.longitude
+                                            ).let { (lat, lng) -> GeoPoint(lat, lng) }
                                         )
+                                        // [v144] 校区锚点 marker（常显图钉 + InfoWindow 标校名，跨屏可见）
+                                        overlays.add(campusMarker(this, "渭水校区", WEISHUI_CENTER_WGS))
+                                        overlays.add(campusMarker(this, "本部校区", BENBU_CENTER_WGS))
+                                        overlays.add(tapOverlay(this) { gcjLat, gcjLng ->
+                                            // 点击坐标是 GCJ 网格坐标 → 转真实 WGS-84 回传（marker 放原位贴屏）
+                                            val (wgsLat, wgsLng) = CoordinateConverter.gcj02ToWgs84(gcjLat, gcjLng)
+                                            picked = wgsLat to wgsLng
+                                            AppLogger.i(
+                                                TAG,
+                                                "[v142] 地图置点: gcj=%.6f,%.6f → wgs=%.6f,%.6f".format(
+                                                    gcjLat, gcjLng, wgsLat, wgsLng
+                                                )
+                                            )
+                                        })
+                                        mapViewRef.value = this
+                                    },
+                                    FrameLayout.LayoutParams(
+                                        FrameLayout.LayoutParams.MATCH_PARENT,
+                                        FrameLayout.LayoutParams.MATCH_PARENT
                                     )
-                                })
-                                mapViewRef.value = this
+                                )
                             }
                         },
-                        onRelease = { it.onDetach() }
+                        onRelease = { (it.getChildAt(0) as? MapView)?.onDetach() }
                     )
                 }
                 Spacer(Modifier.height(8.dp))
