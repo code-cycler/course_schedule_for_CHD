@@ -1,7 +1,6 @@
 package com.example.course_schedule_for_chd_v002.ui.screens.checkinassist
 
 import android.preference.PreferenceManager
-import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -61,6 +60,11 @@ import org.osmdroid.views.overlay.Marker
  *   渭水中心改用用户实测教学楼点位中点（旧值偏东北 2.2km），本部为瓦片视觉定标
  * - 深缩放加载慢：osmdroid 下载线程 2→4、请求队列 40→128、内存 LRU 9→32
  * - 初始 zoom 17→16（先见校园全貌再点选）
+ *
+ * **[v147] 校区标注终态**：InfoWindow 常显四轮尝试真机全不生效（post / onGlobalLayout /
+ * addOnFirstLayoutListener / 时序 hack）——弃常显，改**库原生点击弹窗**：置点
+ * MapEventsOverlay 先加作回退层、校区 Marker 后加优先收事件，点钉弹校名、点空地置点；
+ * 校区钉染蓝与置点默认绿钉区分（subagent 视觉发现同款图标两钉叠放无法区分）。
  */
 private const val TAG = "MapPicker"
 
@@ -197,9 +201,11 @@ fun MapPickerDialog(
                                                 WEISHUI_CENTER_WGS.latitude, WEISHUI_CENTER_WGS.longitude
                                             ).let { (lat, lng) -> GeoPoint(lat, lng) }
                                         )
-                                        // [v144] 校区锚点 marker（常显图钉 + InfoWindow 标校名，跨屏可见）
-                                        overlays.add(campusMarker(this, "渭水校区", WEISHUI_CENTER_WGS))
-                                        overlays.add(campusMarker(this, "本部校区", BENBU_CENTER_WGS))
+                                        // [v147] overlays 顺序 = 事件分发顺序（DefaultOverlayManager 反向遍历，
+                                        // 后加的先收）：置点 MapEventsOverlay 先加作回退层，校区 Marker 后加
+                                        // 优先收事件——点图钉走库原生 onSingleTapConfirmed 弹 InfoWindow，
+                                        // 点空地落到回退层置点。常显三方案（post/onGlobalLayout/
+                                        // addOnFirstLayoutListener）真机全不生效已弃，改交互式点击弹窗。
                                         overlays.add(tapOverlay(this) { gcjLat, gcjLng ->
                                             // 点击坐标是 GCJ 网格坐标 → 转真实 WGS-84 回传（marker 放原位贴屏）
                                             val (wgsLat, wgsLng) = CoordinateConverter.gcj02ToWgs84(gcjLat, gcjLng)
@@ -211,6 +217,9 @@ fun MapPickerDialog(
                                                 )
                                             )
                                         })
+                                        // [v144] 校区锚点 marker（蓝钉与置点默认绿钉区分；点钉弹校名）
+                                        overlays.add(campusMarker(this, "渭水校区", WEISHUI_CENTER_WGS))
+                                        overlays.add(campusMarker(this, "本部校区", BENBU_CENTER_WGS))
                                         mapViewRef.value = this
                                     },
                                     FrameLayout.LayoutParams(
@@ -226,7 +235,7 @@ fun MapPickerDialog(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = picked?.let { "已选坐标（WGS-84）：%.6f, %.6f".format(it.first, it.second) }
-                        ?: "点击地图任意位置置点（图钉为两校区位置，上方按钮可直达）",
+                        ?: "点地图任意处置点；蓝钉为两校区位置（点击显示校名），上方按钮可直达",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -269,10 +278,10 @@ private fun tapOverlay(mapView: MapView, onPick: (Double, Double) -> Unit): MapE
     })
 }
 /**
- * [v144] 校区锚点 marker：默认图钉定位校区中心，InfoWindow 标校名。
- * （WGS → GCJ 转换后放置，贴合高德瓦片网格。[v145] 弃 post{showInfoWindow}——
- * post 时序早于 attach 真机不生效；改 onGlobalLayout 后弹，窗口随图钉常显。
- * osmdroid 6.1.20 Marker 无 textLabel API，文字只能走 InfoWindow。）
+ * [v144] 校区锚点 marker：定位校区中心，title 供 InfoWindow 点击弹出。
+ * （WGS → GCJ 转换后放置，贴合高德瓦片网格。
+ * [v147] 钉染蓝与置点默认绿钉区分——subagent 视觉发现同款图标两钉叠放无法区分；
+ * osmdroid 6.1.20 Marker 无 textLabel API，文字走库原生点击弹窗。）
  */
 private fun campusMarker(mapView: MapView, title: String, wgsCenter: GeoPoint): Marker {
     val (lat, lng) = CoordinateConverter.wgs84ToGcj02(wgsCenter.latitude, wgsCenter.longitude)
@@ -280,12 +289,7 @@ private fun campusMarker(mapView: MapView, title: String, wgsCenter: GeoPoint): 
         position = GeoPoint(lat, lng)
         this.title = title
         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-        mapView.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
-            override fun onGlobalLayout() {
-                mapView.viewTreeObserver.removeOnGlobalLayoutListener(this)
-                if (mapView.isAttachedToWindow) showInfoWindow()
-            }
-        })
+        icon?.mutate()?.setTint(0xFF42A5F5.toInt())
     }
 }
 // [v144] 校区切换已落地（渭水/本部锚点 + 跳转按钮）；本部坐标来源为瓦片视觉定标，
