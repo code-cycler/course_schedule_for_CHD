@@ -238,6 +238,46 @@ ui/screens/checkinassist/ CheckInAssistScreen / CheckInAssistViewModel / CheckIn
 
 ---
 
+## 7¾. 签到辅助 v3（v129–v147，2026-10-15 至 2026-10-29）
+
+> 漏检驱动（2026-10-27 17:02 雷达点名双通道静默死：畅课通知零推送 + 轮询 token 从未落库）→ 四块改造：**发现链修复（轮询升主通道）/ 地图选点 / 自动签到 / 全屏强通知**。三层设计见 [harness/design/checkin-assist-v3/](../harness/design/checkin-assist-v3/)，决策见 [ADR-0008](./adr/0008-auto-checkin-launch.md)/[ADR-0009](./adr/0009-map-pick-revisit.md)；v2 期 B1–B5（教室 tag 化/触发管线/保活/UI 重构/轮询通道）= feature_list F002–F006。
+
+**已实现**（C1–C5 全交付 + [v144]–[v147] 打磨；C6 尾项等真实课堂）：
+- **C1 发现链修复**（F008，[v137]）：四层根因闭环——鉴权实锤为 **httpOnly session cookie**（非 Bearer token）、localStorage 本就无 token 键、readToken 跨线程读 WebView.url 静默死、302 跟随污染成 400；修复后 CookieManager 全串落库 + 「测试连接」自检 200。
+- **C2 窗口与保活**（F009，[v138]）：轮询 30s 间隔 / 课时有窗 = 课前 5 分钟至课后 10 分钟（**校区参数化**派生 `CalendarSyncService`，本部节次 [v98] 已在库）/ **窗口数据只认本地**（教务网络完全剥离，cookie 过期轮询不死）/ 生效周次主源 = 学期开始日期**现算**（裸 currentWeek 缓存有隔周错判风险）/ WorkManager 任务族（课前 OneTime + 15min Periodic + KeepAlive 留痕）。
+- **C3 地图选点**（F010，[v141]–[v147]）：OSMDroid 6.1.20 + **高德栅格瓦片直配**（OSM 真机 100% 丢包；GCJ-02 双向转换纪律：center 用 wgs84ToGcj02 定位、点选回传 gcj02ToWgs84 入库）/ 校区锚点（渭水 z16 瓦片定标 + 用户实测互证 191m；本部 z15 初值待实测）+ 跳转按钮 / [v144] 编辑器教室下拉（当前学期课表数据源）+ 删手输经纬度 + **位置匹配教室优先两级**（当前节次活跃卡教室 > 全并集 > 课程名，matchRooms 归一化单源）。
+- **C4 自动签到**（F011 代码全量，[v139]）：`AutoCheckInEngine` 状态机（lite 预检→位置闸→PUT answer，30s 超时不重试）/ deviceId UUID v4 永不变更 / Submitted 结果通知附位置名+坐标+匹配依据。**待 A2'**：连续两次真实课堂成功（PUT 鉴权复验 + 真实 GCJ 点对锚校准）。
+- **C5 全屏强通知**（F012，[v140]/[v143]）：full-screen intent + 双降级检测（API34 权限撤销 / importance 降级 → 自动回退横幅不静默）/ `FullScreenAlertActivity` / NLS 让位（自动开+心跳健康时零打扰留痕）/ 通知 id 绑 rollcallId。
+
+**新增模块**（v3 增量）：
+```
+service/checkin/polling/   TronClassPoller + TronClassOrgResolver + PollingService + ClassWindowScheduler（校区节次窗）
+service/checkin/auto/      AutoCheckInEngine（状态机；NeedManual→Skipped.AmbiguousLocation）
+util/geo/                  CoordinateConverter（GCJ-02⇄WGS-84 迭代逆解，回环 <1m）
+ui/screens/checkinassist/  MapPickerScreen / TronClassConnectScreen / FullScreenAlertActivity
+service/checkin/           CheckInGuidance（postFullScreen）/ CheckInDeduper（hasRecentSession 只读与 markSession 写分离）
+util/                      AppForegroundTracker
+```
+
+**关键约定**：
+- **轮询是第一通道**（通知投递不稳定实证），通知为辅助；畅课连接鉴权 = httpOnly session cookie（`x-session-id` 主链路 + Bearer 双发冗余）。
+- 库内坐标系 **WGS-84 不变**；仅提交畅课时转 GCJ-02（`CoordinateConverter` 单点转换）。
+- 自动签到默认关；蓝牙雷达/超范围/位置不唯一不盲试（Skipped 走提醒）；SessionExpired 停轮询 + 全屏引导重连。
+- [v144] 位置匹配优先级：**教室 tag（活跃卡 > 全并集）> 课程关联 > 记忆 > 唯一位置**；两级各自消歧，不跨级稀释候选。
+
+**已知坑（v3 增量，荣耀专项见 CLAUDE.md 速查节）**：
+- **Compose AndroidView 不裁剪越界绘制**（[v146]）：MapView 瓦片绘制超出自身 bounds 盖掉 Dialog 标题/按钮，而 uiautomator 语义树 bounds 正常——诊断特征即「语义树正常但视觉覆盖」；修复 = `clipToBounds()` + 原生 FrameLayout（clipChildren）双保险。
+- **瓦片视觉定标必须脚本化算瓦片号**（slippy 公式）：[v144] 手算错 3.5 瓦片 ≈7km 偏移，靠 subagent 图内地标反推才纠正。
+- **osmdroid overlays 顺序 = 事件分发顺序**（反向遍历，后加先收，[v147]）：MapEventsOverlay 后加会短路 Marker 库原生点击弹窗。InfoWindow **常显**四轮真机全不生效（post/onGlobalLayout/addOnFirstLayoutListener/时序 hack），终态 = 置点 overlay 先加作回退层、校区 Marker 后加优先收事件（点钉弹校名/点空地置点）+ 校区钉染蓝区分置点默认绿钉。
+- **GCJ-02 偏移非恒东北向**（西安 dlat 南偏 175m/dlng 东偏 440m）——方向先验不可用。
+- **OneTimeWorkRequest delay=0 自旋风暴**（20929 次实证，[v142]）——入队前过滤非正 delay。
+- **裸 currentWeek 缓存隔周错判**（[v138]）——生效周次主源 = 学期开始日期现算。
+- MagicOS 新建 HIGH 渠道自动降 DEFAULT（假设 G 定稿）——降级检测 + 回退横幅已内建（[v143]）。
+
+**验收状态**（2026-10-29）：C1–C5 真机全过（含 [v144]–[v147] 打磨 subagent 视觉终验）；**待真实课堂**：A2' 连续两次 GPS 雷达自动提交（F011 置 true 尾项）+ A3' 时效对账；残余小项 = 本部锚点待用户实测校准 `BENBU_CENTER_WGS`。
+
+---
+
 ## 7. 心智模型（改代码时的地图）
 
 | 我想… | 去哪改 |

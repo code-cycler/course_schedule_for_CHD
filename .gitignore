@@ -4,6 +4,7 @@
 /build/
 /app/build/
 */build/
+/app/debug/
 out/
 
 # APK 文件 (不发布到 GitHub)

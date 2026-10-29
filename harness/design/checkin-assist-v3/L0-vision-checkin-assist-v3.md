@@ -88,9 +88,9 @@ v2 六场景 S1–S6（长期未启动首签到 / NLS 解绑自检 / 关键字�
 | D | `requestRebind()` 程序化重绑在 MagicOS 有效 | verified-无效（2026-10-14，降级纯引导，v2 台账沿用） | — |
 | E | 开机 BOOT_COMPLETED 能到达 BootRebindReceiver | verified-受控（2026-10-14；2026-10-27 11:56 日志显示该 receiver 曾触发且 NLS 已连接，自启动白名单生效旁证） | — |
 | F | 2026-10-27 17:02 雷达点名漏检断点定位 | **verified（2026-10-27 真机证据链）**：双通道同时静默死——① 通知通道：畅课该次点名未推系统通知（通知记录最后一条 13:20:18，NLS 正常）；② 轮询通道：token 未落库 → PollingService 从未真正运行（当日会话日志 556 行零轮询痕迹 + DataStore 无 token 键）；当天 17:02:08 用户打开本 App 仅产生 ON_RESUME 周次计算日志 | 已闭环：驱动范围第 1 项全部四子项 |
-| G | full-screen intent 在荣耀 MagicOS Android 16 不被渠道管控降级 | pending | 验收 A5' 真机三步验证（对齐 v2 A9 方法） |
+| G | full-screen intent 在荣耀 MagicOS Android 16 不被渠道管控降级 | **verified-被降级（2026-10-28 定稿）**：dumpsys 实锤 fullscreen channel mImportance=3(mOriginalImp=4)——MagicOS 对新建 HIGH 渠道自动降 DEFAULT，与 v2 A9 同款行为；用户手动设「紧急」后保持 4。降级不静默：importance< HIGH 自动回退横幅 + 警示条 + 渠道设置深链（[v143]），A5' 三步真机全过（含手动开紧急后 mImportance=4 实证） | — |
 | H | 自动签到提交被畅课服务端接受（不触发风控 / deviceId 一致性检测） | pending | 验收 A2' 真机裁决；`rollcall_device_already_in_use` 约束下的 deviceId 稳定策略归 L1 |
-| I | 本部校区节次时间表与渭水不同（课时有窗 / WorkManager 兜底窗口 / 地图初始视野均需校区感知） | pending（用户 W01 补充「注意根据校区处理时间窗口」；`ClassWindowScheduler` 现仅硬编码渭水节次表，本部数据缺失） | 用户提供本部节次表（或确认本学期课程全在渭水，则降级为仅地图视野的校区切换）→ L1 出题消化 |
+| I | 本部校区节次时间表与渭水不同（课时有窗 / WorkManager 兜底窗口 / 地图初始视野均需校区感知） | **大部分解除（2026-10-28/29）**：节次表校区参数化已落地——`ClassWindowScheduler.classTimesFor(campus)` 派生 `CalendarSyncService`（本部节次数据 [v98] 已在库，非硬编码渭水）；地图校区切换已落地（渭水 z16 瓦片定标与用户实测互证 191m / 本部 z15 南校区标注初值）。**残余**：本部地图锚点待用户本部实测校准 `BENBU_CENTER_WGS`（仅影响跳转落点精度，不阻塞功能） | 用户本部实测点反馈即关闭 |
 
 ### 系统与合规约束
 

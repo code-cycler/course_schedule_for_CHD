@@ -1,6 +1,6 @@
 # ADR 0009：地图选点录入方式回归（免 Key 路线），部分修订 ADR-0004
 
-**状态：** Accepted（2026-10-27）
+**状态：** Accepted（2026-10-27；2026-10-29 轻量修订：瓦片源实测定稿高德栅格瓦片）
 
 ## 背景
 
@@ -43,3 +43,12 @@ ADR-0004（2026-07）放弃「地图选点」范式，改用「采集设备当�
 - [ADR-0004](./0004-collect-current-location.md)（被部分修订）、[ADR-0002](./0002-amap-map-sdk.md)（历史反转链）
 - [ADR-0008](./0008-auto-checkin-launch.md)（GCJ-02 转换需求的另一半来源）
 - [L0-vision-checkin-assist-v3.md](../harness/design/checkin-assist-v3/L0-vision-checkin-assist-v3.md)
+
+## 2026-10-29 实测修订（瓦片源定稿）
+
+**闸门实测结果**（[v142] 真机，荣耀 SER-AN00 Android 16）：OSMDroid 库本身可用，但其默认 OSM 瓦片源（tile.openstreetmap.org）真机 **100% 丢包**（超时无响应）；同机高德公开栅格瓦片 `webrd0{1-4}.is.autonavi.com/appmaptile` 53ms 返回 200。按 L2 预案「OSM 慢则高德瓦片 URL 直配」切换：
+
+- **库维持 OSMDroid，瓦片源改高德**（`OnlineTileSourceBase` 直配 URL）。免 Key 约束未破：高德**公开栅格瓦片服务**无 Key、不装 SDK、无 Manifest 申报——决策 2 排除的是「高德 SDK」（Key 可被反编译），不是公开瓦片端点。
+- **决策 3 的 GCJ-02 源分支触发**（原本预留「若实测后改用 GCJ-02 源，入库前转 WGS-84」）：高德瓦片为 GCJ-02 坐标系，双向转换纪律已落地——初始视野 center 经 `wgs84ToGcj02` 定位、点选回传经 `gcj02ToWgs84` 转真实 WGS-84 入库（marker 放点击原位贴屏）。
+- **代价如实记录**：GCJ-02 偏移在西安此处 dlat≈-0.00157/dlng≈+0.0046（非恒东北向），转换用公开近似算法迭代逆解（回环误差 <1m），与「零转换」理想态相比每次选点多两次函数调用——可忽略。
+- 备选链（WebView/Intent）维持未启用；OSM 瓦片若未来可达可切回（`setTileSource` 单点切换）。
