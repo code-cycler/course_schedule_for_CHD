@@ -11,7 +11,10 @@ import com.example.course_schedule_for_chd_v002.service.checkin.CheckInGuidance
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerCoordinator
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerEvent
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerSource
+import com.example.course_schedule_for_chd_v002.service.checkin.CourseTitleMatcher
 import com.example.course_schedule_for_chd_v002.service.checkin.auto.AutoCheckInResult
+import com.example.course_schedule_for_chd_v002.service.checkin.auto.notificationReason
+import com.example.course_schedule_for_chd_v002.service.checkin.auto.notificationTitle
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,8 +41,8 @@ class PollingService : Service() {
         private const val TAG = "CheckIn_Polling"
         const val CHANNEL_ID = "checkin_polling_channel"
         private const val NOTIFICATION_ID = 4129
-        // [v138] C2：60s→30s（L1 §2.4——签到窗口期最短 1 分钟，30s 间隔保证窗口内至少一拍）
-        private const val TICK_MS = 30_000L
+        // [v138] C2：60s→30s；[v148] v4 §2.7 升自适应：常态 30s / 点名进行中 15s
+        // （两档常量与判档逻辑单源在 TronClassPoller.adaptiveTickMs，JVM 可测）
 
         fun start(context: Context) {
             context.startForegroundService(Intent(context, PollingService::class.java))
@@ -80,6 +83,8 @@ class PollingService : Service() {
         val poller = koin.get<TronClassPoller>()
         val coordinator = koin.get<CheckInTriggerCoordinator>()
         val autoEngine = koin.get<com.example.course_schedule_for_chd_v002.service.checkin.auto.AutoCheckInEngine>()
+        // [v148] v4 D1 监听探针（单例：去重表随进程存活，服务重启不清零）
+        val probe = koin.get<RollcallProbe>()
 
         // [v136] C1 每拍留痕（L1 §2.9）：每 tick 一行结构化日志（tick#N win=.. code=..），
         // 自停事件统一 event=SELF_STOP reason=..——「服务死了」与「活着但没发现」从此可区分
@@ -88,6 +93,8 @@ class PollingService : Service() {
         // 自推进）+ DataStore 校区，教务网络彻底剥离——教务 cookie 过期不再影响窗口计算；
         // 本地读取足够便宜，不再做 30 分钟缓存结构。窗外 IDLE 留痕降频（每 10 拍）防刷屏。
         var tick = 0
+        // [v148] v4 §2.7 自适应间隔：下一拍延档由上一拍轮询结果决定（Found→15s，其余保守 30s）
+        var lastPollResult: TronClassPollResult? = null
         while (serviceScope.isActive) {
             tick++
             val enabled = prefs.pollingEnabled.first()
@@ -121,6 +128,7 @@ class PollingService : Service() {
                     // [v138] C2 自检心跳（grill Q6）：窗内每拍写 DataStore，App 内警示条据此判停滞
                     prefs.savePollingHeartbeat()
                     val result = withContext(Dispatchers.IO) { poller.pollOnce() }
+                    lastPollResult = result
                     // 发现延迟对账字段（grill Q5）：响应含开始时间则附 lagMs = now − 开始
                     val lagPart = (result as? TronClassPollResult.FoundCheckIn)?.rollcalls
                         ?.firstNotNullOfOrNull { TronClassPoller.rollcallStartMillis(it.rawFields) }
@@ -129,18 +137,50 @@ class PollingService : Service() {
                     AppLogger.i(TAG, "tick#$tick win=IN code=${TronClassPoller.resultCode(result)}$lagPart")
                     when (result) {
                         is TronClassPollResult.FoundCheckIn -> {
-                            // 首个 rollcall 原文摘要（排错与 A3' 对账依据；截 300 字防刷屏）
-                            result.rollcalls.firstOrNull()?.let {
-                                AppLogger.i(TAG, "rollcall原文: ${it.rawFields.take(300)}")
+                            // [v148] v4 D1 rollcall 原文走 logRaw 专用通道（4KB，R1 #2：
+                            // 原 take(300) 把 type/number_code 等关键字段截在门外，探针裁决数据受损）
+                            result.rollcalls.forEach {
+                                AppLogger.raw(TAG, "rollcall原文: ${it.rawFields}")
+                            }
+                            // [v148] v4 D1 监听探针（L1 §2.1）：每个新发现 rollcall 生命周期一轮
+                            // 三连只读探针（fire-and-forget，不阻塞本链；去重在探针器内）
+                            result.rollcalls.forEach {
+                                if (!it.rollcallId.isNullOrBlank()) probe.launchProbe(serviceScope, it.rollcallId)
+                            }
+                            // [v148] v4 D1 courseHint 匹配桥（L1 §2.3，R1 P0）：
+                            // 签到自带 course_title = 权威课程信息 → CourseTitleMatcher 匹配本地课表
+                            // 课程名（规范化+剥尾缀+精确/前缀）；命中才作为 hint 传引擎，未命中传
+                            // null 交引擎位置闸节次推断兜底——优先级反转（权威信息 > 时间推测）
+                            val engineRollcall = result.rollcalls.firstOrNull { !it.rollcallId.isNullOrBlank() }
+                            val rollcallId = engineRollcall?.rollcallId
+                            var matchedHint: String? = null
+                            if (rollcallId != null && engineRollcall != null) {
+                                val title = engineRollcall.courseTitle
+                                if (title != null && semester != null) {
+                                    val courseNames = runCatching { repo.getCourseRoomUnion(semester).keys }
+                                        .getOrDefault(emptySet())
+                                    matchedHint = CourseTitleMatcher.match(title, courseNames)
+                                    AppLogger.i(
+                                        TAG,
+                                        "course_title匹配: title=$title → ${matchedHint ?: "未命中（落节次推断兜底）"}"
+                                    )
+                                } else {
+                                    AppLogger.i(
+                                        TAG,
+                                        "course_title匹配: ${if (title == null) "响应未下发 course_title" else "本地无学期"} → 节次推断兜底"
+                                    )
+                                }
                             }
                             // [v139] C4 先走自动引擎（L1 §1：Submitted 只发结果通知不进旧管线；
                             // Skipped/Failed 回落旧管线强通知+Mock 行为不变；无 rollcallId 无法提交直接回落）
                             // [v140] C5 提醒分层（L0 丁①）：引擎非静默 Skipped/Failed → 全屏强通知（S2'）；
                             // SwitchOff/Debounced 静默回落维持横幅语义；Submitted 结果通知 id 绑 rollcallId。
-                            val rollcallId = result.rollcalls.firstNotNullOfOrNull { it.rollcallId }
+                            // [v148] v4 D1：传匹配 hint 与 type（引擎侧 type 暂仅留痕，分发归 D4）。
                             var handledByAuto = false
                             if (rollcallId != null) {
-                                val autoResult = withContext(Dispatchers.IO) { autoEngine.handle(rollcallId, null) }
+                                val autoResult = withContext(Dispatchers.IO) {
+                                    autoEngine.handle(rollcallId, matchedHint, engineRollcall?.type)
+                                }
                                 when (autoResult) {
                                     is AutoCheckInResult.Submitted -> {
                                         handledByAuto = true
@@ -156,7 +196,7 @@ class PollingService : Service() {
                                     is AutoCheckInResult.Failed.SessionExpired -> {
                                         // L1 §2.2：自动链发现登录态失效 → 全屏提醒重连 + 停轮询
                                         CheckInGuidance.postFullScreen(
-                                            this, "自动签到失败：畅课登录已失效", "请打开 App 重新连接畅课账号", rollcallId
+                                            this, "自动签到提交失败：畅课登录已失效", "请打开 App 重新连接畅课账号", rollcallId
                                         )
                                         AppLogger.w(TAG, "tick#$tick event=SELF_STOP reason=token_expired(auto)")
                                         stopSelf()
@@ -167,11 +207,13 @@ class PollingService : Service() {
                                         AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 静默回落旧管线")
                                     else -> {
                                         // 非静默 Skipped（蓝牙/无位置/多候选）与 Failed（超范围/被拒/网络）：
-                                        // S2' 自动失败降级 → 全屏强通知（附原因），再回落旧管线跑 Mock 链
+                                        // S2' 自动失败降级 → 全屏强通知（附原因），再回落旧管线跑 Mock 链。
+                                        // [v148] v4 D1 文案语义（L1 §2.6，R1 #3）：Skipped=「未能自动签到」
+                                        // （未尝试提交）、Failed=「自动签到提交失败」（提交了但失败）——两族不混用
                                         CheckInGuidance.postFullScreen(
                                             this,
-                                            "检测到签到，未能自动完成",
-                                            "原因：${autoResult.code()}。点「进 App 手动处理」去签到",
+                                            autoResult.notificationTitle(),
+                                            "原因：${autoResult.notificationReason()}。点「进 App 手动处理」去签到",
                                             rollcallId
                                         )
                                         AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 全屏+回落旧管线")
@@ -182,11 +224,12 @@ class PollingService : Service() {
                                 // [v135] 消费触发结果：后台命中签到会被管线拦截
                                 // （AppInBackground，Android 14+ 限制 location 型 FGS
                                 // 仅前台 eligible state 可启动），此时发引导通知代替硬启动
+                                // [v148] v4 D1：courseHint 传匹配结果（匹配桥收益同步到旧管线）
                                 val triggerResult = coordinator.onEvent(
                                     CheckInTriggerEvent(
                                         source = CheckInTriggerSource.Polling,
                                         timestamp = System.currentTimeMillis(),
-                                        courseHint = null, // 畅课 courseId 与教务课名不同源，由管线按当前时间推断
+                                        courseHint = matchedHint,
                                         rawText = "轮询发现 ${result.rollcalls.size} 个进行中签到",
                                         checkInId = rollcallId
                                     )
@@ -208,15 +251,18 @@ class PollingService : Service() {
                         else -> Unit // NoActiveCheckIn / NetworkError / ParseError：下个 tick 再试
                     }
                 } else {
+                    lastPollResult = null // 窗外不请求 → 保守 30s
                     // [v138] 窗外待命降频留痕（约每 5 分钟一条；首拍必留）
                     if (tick == 1 || tick % 10 == 1) {
                         AppLogger.i(TAG, "tick#$tick win=OUT(week=$week campus=$campus) code=IDLE")
                     }
                 }
             } catch (t: Throwable) {
+                lastPollResult = null // 异常拍判定不确定 → 保守 30s（L1 §2.7）
                 AppLogger.e(TAG, "tick#$tick 轮询循环异常：${t.message}")
             }
-            delay(TICK_MS)
+            // [v148] v4 §2.7 自适应：上一拍存在未结束 rollcall → 15s，否则 30s
+            delay(TronClassPoller.adaptiveTickMs(lastPollResult))
         }
     }
 

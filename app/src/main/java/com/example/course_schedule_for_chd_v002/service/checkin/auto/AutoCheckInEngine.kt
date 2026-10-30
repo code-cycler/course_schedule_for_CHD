@@ -85,9 +85,19 @@ class AutoCheckInEngine(
 
     /**
      * 主入口（调用方放 IO 调度器）。rollcallId = 畅课签到会话 id；
-     * courseIdHint = 教务课程名提示（可空——轮询源的畅课 courseId 与教务课名不同源，由组装方做课表推断）。
+     * courseIdHint = 教务课程名提示（可空——v4 D1 起轮询源先过 CourseTitleMatcher 匹配
+     * course_title（权威信息优先），未命中才传 null 由位置闸节次推断兜底）；
+     * type = 签到类型（v4 §2.2 解析：number/radar/bluetooth/qr/...；不下发为 null）。
+     *
+     * [v148] v4 D1：type **仅留痕**——分型分发（number/qr 详情预检 + 码值闸）归 D4（F017，
+     * 前置 = A1'' 探针数据裁决假设 J/K）；当前一律走雷达链，type=null 保守行为与 v3 现状
+     * 完全一致（grill W01 Q4 裁决维持）。
      */
-    suspend fun handle(rollcallId: String, courseIdHint: String?): AutoCheckInResult {
+    suspend fun handle(rollcallId: String, courseIdHint: String?, type: String? = null): AutoCheckInResult {
+        AppLogger.i(
+            TAG,
+            "[v148] rollcall=$rollcallId type=${type ?: "未知"} hint=${courseIdHint ?: "无"} 开始处理"
+        )
         // ① 总开关（关时不消耗任何网络/位置资源，静默回落旧管线）
         if (!autoSubmitEnabled()) {
             return log(AutoCheckInResult.Skipped.SwitchOff, rollcallId)

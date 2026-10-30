@@ -205,4 +205,59 @@ class LocationSelectionTest {
         assertTrue(result is LocationSelection.Result.NeedManual)
         assertEquals(2, (result as LocationSelection.Result.NeedManual).candidates.size)
     }
+
+    // ================ [v148] v4 D1 selectTraced（grill Q10 链路可见性） ================
+
+    @Test
+    fun `v148 traced result exposes tier hits and final state - r1 scenario`() {
+        // R1 场景还原：hint=模式识别（匹配桥命中后）→ 教室级唯一命中 wh → Auto
+        val wh = loc(1, "wh", course = "模式识别与机器学习 (一) (双语)(24ZY1820.01)", rooms = listOf("WH2401", "WH2407"))
+        val xueyuan = loc(2, "学院楼", courses = listOf("AI", "ML"), rooms = listOf("实验室106"))
+        val mingyuan = loc(3, "明远")
+        val traced = LocationSelection.selectTraced(
+            listOf(wh, xueyuan, mingyuan),
+            "模式识别与机器学习 (一) (双语)(24ZY1820.01)",
+            activeRooms = setOf("WH2401"),
+            fallbackRooms = emptySet(),
+            rememberedLocationId = null
+        )
+        assertTrue(traced.result is LocationSelection.Result.Auto)
+        assertEquals(listOf("wh"), traced.roomTierHits)
+        assertEquals(listOf("wh"), traced.courseTierHits)   // wh 同时挂该课程 tag
+        assertEquals(1L, (traced.result as LocationSelection.Result.Auto).location.id)
+    }
+
+    @Test
+    fun `v148 traced result r1 failure scenario - null hint yields zero tier hits`() {
+        // R1 断点还原：节次边界推断无果 → effectiveHint=null → 两级均零命中 → NeedManual(全部)
+        val wh = loc(1, "wh", rooms = listOf("WH2401"))
+        val xueyuan = loc(2, "学院楼", rooms = listOf("实验室106"))
+        val mingyuan = loc(3, "明远")
+        val traced = LocationSelection.selectTraced(
+            listOf(wh, xueyuan, mingyuan), null,
+            activeRooms = emptySet(), fallbackRooms = emptySet(), rememberedLocationId = null
+        )
+        assertTrue(traced.result is LocationSelection.Result.NeedManual)
+        assertEquals(3, (traced.result as LocationSelection.Result.NeedManual).candidates.size)
+        assertTrue(traced.roomTierHits.isEmpty())
+        assertTrue(traced.courseTierHits.isEmpty())
+    }
+
+    @Test
+    fun `v148 traced single location auto with empty tiers`() {
+        val only = loc(1, "A")
+        val traced = LocationSelection.selectTraced(listOf(only), null)
+        assertTrue(traced.result is LocationSelection.Result.Auto)
+        assertTrue(traced.roomTierHits.isEmpty())
+        assertTrue(traced.courseTierHits.isEmpty())
+    }
+
+    @Test
+    fun `v148 select delegates to selectTraced result`() {
+        val a = loc(1, "A", course = "高等数学")
+        val b = loc(2, "B", course = "其他")
+        val viaSelect = select(listOf(a, b), "高等数学")
+        val viaTraced = LocationSelection.selectTraced(listOf(a, b), "高等数学")
+        assertEquals(viaSelect, viaTraced.result)
+    }
 }

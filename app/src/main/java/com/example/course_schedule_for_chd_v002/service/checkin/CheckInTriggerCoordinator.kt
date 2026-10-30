@@ -89,7 +89,20 @@ class CheckInTriggerCoordinator(
         } else emptySet()
         val activeRooms = course?.rooms ?: emptySet()
         val remembered = effectiveHint?.let { userPreferences.getRememberedLocationId(it) }
-        val selection = LocationSelection.select(locations, effectiveHint, activeRooms, fallbackRooms, remembered)
+        // [v148] v4 D1 位置闸留痕加密度（R1 教训：只有 SKIP_AMBIGUOUS(n=3) 一行、断点定位
+        // 靠事后拉库推测）：输入三级（hint/节次推断/终值）+ 两级命中数与位置名 + 终态——
+        // 任何点名场景可从日志回答链路全貌（grill W01 Q10 验收口径）
+        val traced = LocationSelection.selectTraced(locations, effectiveHint, activeRooms, fallbackRooms, remembered)
+        val selection = traced.result
+        AppLogger.i(
+            TAG,
+            "[v148] 位置闸输入: hint=${rawCourseHint ?: "无"} 节次推断=${course?.name ?: "无"} effectiveHint=${effectiveHint ?: "无"}"
+        )
+        AppLogger.i(
+            TAG,
+            "[v148] 位置闸匹配: 教室级=${traced.roomTierHits.size}个${traced.roomTierHits} " +
+                "课程级=${traced.courseTierHits.size}个${traced.courseTierHits} 终态=${selection::class.simpleName}"
+        )
         // [v144] 匹配教室集合单源：选择与依据推导用同一份归一化结果（教室优先两级匹配口径一致）
         val matchRooms = (if (activeRooms.isNotEmpty()) activeRooms else fallbackRooms)
             .map { LocationSelection.normalizeRoom(it) }

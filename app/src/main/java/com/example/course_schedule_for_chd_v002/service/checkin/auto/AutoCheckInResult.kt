@@ -75,3 +75,31 @@ sealed interface AutoCheckInResult {
         is Failed.SessionExpired -> "FAIL_SESSION_EXPIRED"
     }
 }
+
+/**
+ * [v148] v4 D1 通知文案语义（L1 §2.6 纪律，R1 #3）：Skipped（闸口拦截**未尝试提交**）与
+ * Failed（**提交了但失败**）两族标题不得混用「失败」——用户把「有多个候选位置」全屏提示
+ * 误解为「签到失败」的教训不再重演：
+ * - `Skipped.*` 系标题 = 「未能自动签到」；
+ * - `Failed.*` 系标题 = 「自动签到提交失败」。
+ */
+fun AutoCheckInResult.notificationTitle(): String = when (this) {
+    is AutoCheckInResult.Submitted -> "已自动签到"
+    is AutoCheckInResult.Skipped -> "未能自动签到"
+    is AutoCheckInResult.Failed -> "自动签到提交失败"
+}
+
+/** [v148] 用户可读原因（通知正文用；日志留痕仍用 code() 短码） */
+fun AutoCheckInResult.notificationReason(): String = when (this) {
+    is AutoCheckInResult.Submitted -> "已代提交成功"
+    is AutoCheckInResult.Skipped.SwitchOff -> "自动签到开关未开启"
+    is AutoCheckInResult.Skipped.BeaconNotSupported -> "签到类型为蓝牙雷达，纯软件无法自动完成"
+    is AutoCheckInResult.Skipped.NoLocation -> "没有可用的签到位置"
+    is AutoCheckInResult.Skipped.DebouncedBySession -> "同一签到近期已响应过"
+    is AutoCheckInResult.Skipped.AmbiguousLocation ->
+        "有 $candidates 个候选位置，无法确定使用哪个，请打开 App 选择"
+    is AutoCheckInResult.Failed.OutOfScope -> "提交的坐标不在签到范围内"
+    is AutoCheckInResult.Failed.Rejected -> "服务端拒绝（$code）"
+    is AutoCheckInResult.Failed.Network -> "网络异常或超时：${message.take(40)}"
+    is AutoCheckInResult.Failed.SessionExpired -> "畅课登录已失效，请重新连接"
+}

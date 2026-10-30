@@ -252,6 +252,29 @@ object AppLogger {
     // ================ 日志记录方法 ================
 
     /**
+     * [v148] v4 D1 响应原文行上限（grill W01 Q9：仅 logRaw 通道放宽至此；
+     * 常规行维持现状不设上限，防内存缓存与导出体积被无意义放大）
+     */
+    const val RAW_LINE_MAX = 4096
+
+    /**
+     * [v148] v4 D1 响应原文专用通道（探针/轮询响应全文落日志，R1 #2 前提）：
+     * 上限 [RAW_LINE_MAX] 并带截断标记；常规状态行继续用 d/i/w/e 不放宽。
+     */
+    fun raw(tag: String, message: String) {
+        val capped = capRawLine(message)
+        addLog("I", tag, capped)
+        Log.i(tag, capped)
+    }
+
+    /**
+     * 响应原文行截断：超上限截断并附原文长度标记（纯函数，JVM 可测）
+     */
+    fun capRawLine(message: String, max: Int = RAW_LINE_MAX): String =
+        if (message.length <= max) message
+        else message.take(max) + "…[RAW_TRUNCATED len=${message.length}]"
+
+    /**
      * 记录 DEBUG 日志
      */
     fun d(tag: String, message: String) {

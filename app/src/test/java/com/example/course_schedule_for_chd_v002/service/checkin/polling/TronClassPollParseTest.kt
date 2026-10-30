@@ -78,6 +78,67 @@ class TronClassPollParseTest {
         assertNull(found.rollcalls[0].rollcallId)
         assertEquals("5", found.rollcalls[0].courseId)
     }
+
+    // ================ [v148] v4 §2.2 类型解析（null 容忍，snake+camel 兼容） ================
+
+    @Test
+    fun `type radar and boolean flags parsed from camel keys`() {
+        val json = """{"rollcalls":[{"id":1,"type":"radar","isRadar":true,"isNumber":false,"courseTitle":"模式识别与机器学习 (一) (双语)"}]}"""
+        val found = TronClassPoller.parseOngoingRollcalls(json) as TronClassPollResult.FoundCheckIn
+        val r = found.rollcalls[0]
+        assertEquals("radar", r.type)
+        assertEquals(true, r.isRadar)
+        assertEquals(false, r.isNumber)
+        assertEquals("模式识别与机器学习 (一) (双语)", r.courseTitle)
+    }
+
+    @Test
+    fun `snake_case keys fallback for flags and title`() {
+        val json = """{"rollcalls":[{"id":1,"type":"number","is_radar":false,"is_number":true,"course_title":"数电和模电（二）"}]}"""
+        val found = TronClassPoller.parseOngoingRollcalls(json) as TronClassPollResult.FoundCheckIn
+        val r = found.rollcalls[0]
+        assertEquals("number", r.type)
+        assertEquals(false, r.isRadar)
+        assertEquals(true, r.isNumber)
+        assertEquals("数电和模电（二）", r.courseTitle)
+    }
+
+    @Test
+    fun `absent type fields all null - no guessing no defaults`() {
+        // v4 §2.2 硬契约：服务端不下发即 null，不猜测不默认（R1 实证截断响应未见这些键）
+        val json = """{"rollcalls":[{"id":9,"courseId":228709}]}"""
+        val found = TronClassPoller.parseOngoingRollcalls(json) as TronClassPollResult.FoundCheckIn
+        val r = found.rollcalls[0]
+        assertNull(r.type)
+        assertNull(r.isRadar)
+        assertNull(r.isNumber)
+        assertNull(r.courseTitle)
+    }
+
+    @Test
+    fun `non boolean flag value tolerated as null`() {
+        // 值形态异常（字符串数字/其它）→ null（保守侧），不抛异常不猜
+        val json = """{"rollcalls":[{"id":1,"is_radar":"1","is_number":0}]}"""
+        val found = TronClassPoller.parseOngoingRollcalls(json) as TronClassPollResult.FoundCheckIn
+        assertNull(found.rollcalls[0].isRadar)
+        assertNull(found.rollcalls[0].isNumber)
+    }
+
+    @Test
+    fun `explicit null literals stay null`() {
+        val json = """{"rollcalls":[{"id":1,"type":null,"is_radar":null}]}"""
+        val found = TronClassPoller.parseOngoingRollcalls(json) as TronClassPollResult.FoundCheckIn
+        assertNull(found.rollcalls[0].type)
+        assertNull(found.rollcalls[0].isRadar)
+    }
+
+    @Test
+    fun `bool value extraction helper covers quoted and bare forms`() {
+        assertEquals(true, JsonScan.boolValue("""{"k":"true"}""", listOf("k")))
+        assertEquals(false, JsonScan.boolValue("""{"k":false}""", listOf("k")))
+        assertNull(JsonScan.boolValue("""{"k":"yes"}""", listOf("k")))
+        assertNull(JsonScan.boolValue("""{"other":1}""", listOf("k")))
+    }
 }
 
 /**
@@ -142,6 +203,33 @@ class TronClassPollAuditTest {
         assertTrue(TronClassPollResult.NoActiveCheckIn.selfTestText().contains("自检通过"))
         assertTrue(TronClassPollResult.SessionExpired.selfTestText().contains("401/403"))
         assertTrue(TronClassPollResult.NetworkError("boom").selfTestText().contains("boom"))
+    }
+
+    // ================ [v148] v4 §2.7 自适应间隔两档 ================
+
+    @Test
+    fun `adaptive tick - found checkin speeds up to 15s`() {
+        val found = TronClassPoller.parseOngoingRollcalls("""{"rollcalls":[{"id":1}]}""")
+        assertEquals(TronClassPoller.ACTIVE_TICK_MS, TronClassPoller.adaptiveTickMs(found))
+    }
+
+    @Test
+    fun `adaptive tick - no active falls back to 30s`() {
+        assertEquals(TronClassPoller.BASE_TICK_MS, TronClassPoller.adaptiveTickMs(TronClassPollResult.NoActiveCheckIn))
+    }
+
+    @Test
+    fun `adaptive tick - uncertain outcomes conservative 30s`() {
+        // 判定不确定（网络错/解析错）保守回 30s（L1 §2.7）
+        assertEquals(TronClassPoller.BASE_TICK_MS, TronClassPoller.adaptiveTickMs(TronClassPollResult.NetworkError("x")))
+        assertEquals(TronClassPoller.BASE_TICK_MS, TronClassPoller.adaptiveTickMs(TronClassPollResult.ParseError("x", "raw")))
+        assertEquals(TronClassPoller.BASE_TICK_MS, TronClassPoller.adaptiveTickMs(null))
+    }
+
+    @Test
+    fun `adaptive tick - two tier values are 30s and 15s`() {
+        assertEquals(30_000L, TronClassPoller.BASE_TICK_MS)
+        assertEquals(15_000L, TronClassPoller.ACTIVE_TICK_MS)
     }
 }
 

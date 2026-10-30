@@ -24,7 +24,25 @@ sealed interface TronClassPollResult {
 }
 
 /** 进行中签到项（仅提取轮询所需的最小字段） */
-data class OngoingRollcall(val rollcallId: String?, val courseId: String?, val rawFields: String)
+data class OngoingRollcall(
+    val rollcallId: String?,
+    val courseId: String?,
+    val rawFields: String,
+    /**
+     * [v148] v4 §2.2 签到类型（number/radar/bluetooth/qr/manual/self_registration 枚举原文）。
+     * 服务端不下发即 null——**不猜测不默认**（分型分发由 D4 裁决假设 J/K 后实现，当前仅留痕）。
+     */
+    val type: String? = null,
+    /** [v148] v4 §2.2 is_radar 标志；不下发即 null */
+    val isRadar: Boolean? = null,
+    /** [v148] v4 §2.2 is_number 标志；不下发即 null */
+    val isNumber: Boolean? = null,
+    /**
+     * [v148] v4 §2.3 匹配桥输入：签到事件自带的权威课程名（R1 实证列表下发 course_title）。
+     * 不下发即 null（调用方落节次推断兜底，不劣化现状）。
+     */
+    val courseTitle: String? = null
+)
 
 /**
  * [v129] 畅课「进行中签到」轮询器（B5；端点与鉴权依据 B5-trpc-api-research.md）。
@@ -75,6 +93,20 @@ class TronClassPoller(
     }
 
     companion object {
+        /** [v148] v4 §2.7 自适应间隔两档：常态 30s（v138 契约值），点名进行中加密 15s */
+        const val BASE_TICK_MS = 30_000L
+        const val ACTIVE_TICK_MS = 15_000L
+
+        /**
+         * [v148] v4 §2.7 自适应间隔（L0 W01 Q1 定稿）：上一拍列表存在未结束 rollcall → 15s
+         * （点名进行中，1 分钟级窗口的响应时延减半）；无 → 30s；判定不确定（网络错/解析错/
+         * 未请求）保守回 30s。
+         */
+        fun adaptiveTickMs(lastResult: TronClassPollResult?): Long = when (lastResult) {
+            is TronClassPollResult.FoundCheckIn -> ACTIVE_TICK_MS
+            else -> BASE_TICK_MS
+        }
+
         /** [v137] 禁跟随重定向：API 端点 302 = 登录态失效，跟到 identity 会把形态污染成 400 */
         private fun defaultClient(): OkHttpClient =
             OkHttpClient.Builder()
@@ -108,7 +140,11 @@ class TronClassPoller(
                 OngoingRollcall(
                     rollcallId = JsonScan.stringValue(obj, listOf("id", "rollcallId", "rollcall_id")),
                     courseId = JsonScan.stringValue(obj, listOf("courseId", "course_id")),
-                    rawFields = obj
+                    rawFields = obj,
+                    type = JsonScan.stringValue(obj, listOf("type")),
+                    isRadar = JsonScan.boolValue(obj, listOf("isRadar", "is_radar")),
+                    isNumber = JsonScan.boolValue(obj, listOf("isNumber", "is_number")),
+                    courseTitle = JsonScan.stringValue(obj, listOf("courseTitle", "course_title"))
                 )
             }
             return if (items.isEmpty()) TronClassPollResult.NoActiveCheckIn
@@ -343,6 +379,17 @@ object JsonScan {
         val close = matchBracket(obj, i) ?: return null
         return obj.substring(i, close + 1)
     }
+
+    /**
+     * [v148] v4 §2.2 布尔值提取：JSON true/false 原文（带引号的 "true"/"false" 也容忍）；
+     * 键不存在或值非布尔返回 null（null 容忍契约——不下发不猜测不默认）
+     */
+    fun boolValue(obj: String, keys: List<String>): Boolean? =
+        when (stringValue(obj, keys)?.lowercase()) {
+            "true" -> true
+            "false" -> false
+            else -> null
+        }
 
     private inline fun String.indexOfFirst(from: Int, predicate: (Char) -> Boolean): Int {
         for (j in from until length) if (predicate(this[j])) return j

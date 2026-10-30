@@ -78,6 +78,16 @@ val appModule = module {
         )
     }
 
+    // [v148] v4 D1 监听探针（L1 §2.1：发现 rollcall 三连只读探针，fire-and-forget 纯观察；
+    // 单例 = 去重表随进程存活，服务重启不清零——「生命周期一轮」以进程为界）
+    single {
+        val prefs = get<com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences>()
+        com.example.course_schedule_for_chd_v002.service.checkin.polling.RollcallProbe(
+            baseUrl = { runBlocking { prefs.tronClassBaseUrl.firstOrNull() } },
+            token = { runBlocking { prefs.tronClassToken.firstOrNull() } }
+        )
+    }
+
     // [v139] C4 自动签到引擎（依赖函数注入组装 Android 侧；位置闸复用 Coordinator 单源逻辑）
     single {
         val prefs = get<com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences>()

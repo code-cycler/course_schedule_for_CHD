@@ -30,6 +30,18 @@ object LocationSelection {
     }
 
     /**
+     * [v148] v4 D1 选择轨迹（grill W01 Q10 链路可见性）：两级匹配各级命中的位置名 + 终态，
+     * 供位置闸留痕（R1 教训：只有 SKIP_AMBIGUOUS(n=3) 一行，断点定位靠事后拉库推测）。
+     */
+    data class TracedResult(
+        val result: Result,
+        /** 第一级（教室 tag）命中的位置名列表 */
+        val roomTierHits: List<String>,
+        /** 第二级（课程名）命中的位置名列表 */
+        val courseTierHits: List<String>
+    )
+
+    /**
      * @param locations 全部已保存位置
      * @param courseName 课程名提示（通知提取或课表推断；可空）
      * @param activeRooms 当前周活跃卡教室集合（空 = 无活跃卡）
@@ -42,9 +54,18 @@ object LocationSelection {
         activeRooms: Set<String>,
         fallbackRooms: Set<String>,
         rememberedLocationId: Long?
-    ): Result {
-        if (locations.isEmpty()) return Result.Empty
-        if (locations.size == 1) return Result.Auto(locations.first())
+    ): Result = selectTraced(locations, courseName, activeRooms, fallbackRooms, rememberedLocationId).result
+
+    /** [v148] 带轨迹版（select 的实现本体）：两级命中名单随终态一并返回（单一实现防口径漂移） */
+    fun selectTraced(
+        locations: List<CheckInLocation>,
+        courseName: String?,
+        activeRooms: Set<String> = emptySet(),
+        fallbackRooms: Set<String> = emptySet(),
+        rememberedLocationId: Long? = null
+    ): TracedResult {
+        if (locations.isEmpty()) return TracedResult(Result.Empty, emptyList(), emptyList())
+        if (locations.size == 1) return TracedResult(Result.Auto(locations.first()), emptyList(), emptyList())
 
         // 匹配教室集合：活跃卡优先，无活跃卡回退全并集
         val matchRooms = (if (activeRooms.isNotEmpty()) activeRooms else fallbackRooms)
@@ -54,20 +75,25 @@ object LocationSelection {
         val roomMatched = locations.filter { loc ->
             matchRooms.isNotEmpty() && loc.linkedRoomNames.any { normalizeRoom(it) in matchRooms }
         }
-        resolveTier(roomMatched, rememberedLocationId)?.let { return it }
 
         // [v144] 第二级：教室零命中 → 课程名匹配（多教室课在此兜底）
         val courseMatched = locations.filter { loc ->
             courseName != null && courseName in loc.linkedCourseIds
         }
-        resolveTier(courseMatched, rememberedLocationId)?.let { return it }
+        val trace = TracedResult(
+            result = Result.NeedManual(locations), // 兜底终态，下方各级命中时覆盖
+            roomTierHits = roomMatched.map { it.name },
+            courseTierHits = courseMatched.map { it.name }
+        )
+
+        resolveTier(roomMatched, rememberedLocationId)?.let { return trace.copy(result = it) }
+        resolveTier(courseMatched, rememberedLocationId)?.let { return trace.copy(result = it) }
 
         // 两级都零命中：记忆兜底 → 全部候选
         rememberedLocationId?.let { rid ->
-            locations.firstOrNull { it.id == rid }?.let { return Result.Auto(it) }
+            locations.firstOrNull { it.id == rid }?.let { return trace.copy(result = Result.Auto(it)) }
         }
-
-        return Result.NeedManual(locations)
+        return trace
     }
 
     /**

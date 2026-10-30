@@ -47,4 +47,32 @@ class CourseHintExtractorTest {
         assertNull(CourseHintExtractor.extract("", courses))
         assertNull(CourseHintExtractor.extract("   ", courses))
     }
+
+    // ================ [v148] v4 D1 收编后的 R1 回归锚 ================
+
+    @Test
+    fun `r1 regression - suffixed course name matched in notification text`() {
+        // R1 实证（2026-10-29 14:00:12）：通知正文含课名但旧「原文双向 contains」对带课程号
+        // 尾缀的教务名必然失配（courseHint=null）——收编 CourseTitleMatcher 后必命中
+        val suffixedCourses = setOf(
+            "模式识别与机器学习 (一) (双语)(24ZY1820.01)",
+            "数电和模电（二）(24ZY1108.01)"
+        )
+        assertEquals(
+            "模式识别与机器学习 (一) (双语)(24ZY1820.01)",
+            CourseHintExtractor.extract(
+                "雷达点名 课程 模式识别与机器学习 (一) (双语) 正在进行雷达点名",
+                suffixedCourses
+            )
+        )
+    }
+
+    @Test
+    fun `r1 regression - full width parens in course name matched`() {
+        val suffixedCourses = setOf("数电和模电（二）(24ZY1108.01)")
+        assertEquals(
+            "数电和模电（二）(24ZY1108.01)",
+            CourseHintExtractor.extract("数电和模电(二) 老师发起点名", suffixedCourses)
+        )
+    }
 }
