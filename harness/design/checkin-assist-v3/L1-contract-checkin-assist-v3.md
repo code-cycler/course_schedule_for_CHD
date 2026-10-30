@@ -51,6 +51,8 @@ class AutoCheckInEngine(/* poller 同源 http, prefs, locationRepo, deviceIdProv
 
 ### 2.4 轮询节奏（要素 5 + grill Q1/Q9）
 
+> **v4 修订注记（2026-10-29）**：checkin-assist-v4 W01 Q1 裁决「固定 30s」→「自适应：无签到时段 30s + 发现 rollcall 存续期间 15s」（1 分钟级签到窗口下发现时延余量过紧，W00 补充声明用户疑虑驱动）。见 [v4 L0 范围·甲](../checkin-assist-v4/L0-vision-checkin-assist-v4.md)。下文「固定 30s」按此理解。
+
 - 课时有窗内固定间隔 **30s**（60s→30s；配 10s 全链处理 = 签到发起后最坏 40s 内提交发出，L0 A3' 口径）；窗外 / 无课日零请求。
 - 窗口合并：同课程连堂合并；相邻课时有窗间隙 ≤ 20 分钟合并为一窗。
 - **窗口数据只认本地**（grill Q1）：课时有窗计算数据源 = Room 本地课表 + DataStore 学期/周次；`ensureScheduleCache` 的教务网络刷新从轮询链路剥离（同步归同步、轮询归轮询），教务 cookie 过期不影响窗口计算；本地课表为空（新学期未同步）时自停留痕，提示用户先完成一次课表同步。
