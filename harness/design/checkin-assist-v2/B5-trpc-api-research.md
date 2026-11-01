@@ -103,6 +103,11 @@ deviceId = Capacitor Device UUID（应用级明文字段，客户端可任意填
 - [v137] 轮询已改：`Cookie: <全串>` 头 + followRedirects(false)；真机自检 200 ✓。
   ⚠ 提交端点（PUT answer）鉴权尚未真机实证，C4 mockwebserver 之外需真机复验
   是否同 cookie 通道；SaaS 版接入（若有）需按拦截器行为分支。
+- **[v149] 补记（2026-10-30 首份真实数据）**：首次真机 answer（真实课堂 rollcall、他人可正常签）
+  返回 **HTTP 500**——cookie 通道本身无恙（同日发现端点 200），排除鉴权头形态问题；首要嫌疑 =
+  原实现 `toRequestBody()` **裸发无 Content-Type**（Web 端 axios 提交必带 `application/json`），
+  [v149] 已补头 + answer 非 2xx 响应体落日志。假设复验跟踪见 OPEN-DECISIONS「雷达自动签到
+  answer 提交 HTTP 500」。
 
 ### 6.4 结论
 

@@ -19,6 +19,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- [v129] B5 轮询通道前台服务（dataSync：课时有窗轮询畅课签到） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- [v149] ADR-0011：轮询前台服务 API 34+ 换 specialUse 类型（dataSync 6h/24h 配额触顶后
+         START_STICKY 自拉起即崩，10-30/11-01 崩溃循环实录；侧载应用无 Play 审核顾虑） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- [v126] 签到辅助 v2 B3：开机重绑 NLS + 电池优化白名单直申 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -77,11 +80,15 @@
             android:name=".service.mocklocation.MockLocationService"
             android:exported="false"
             android:foregroundServiceType="location" />
-        <!-- [v129] B5 轮询前台服务（dataSync；与 Mock 定位服务解耦） -->
+        <!-- [v129] B5 轮询前台服务；[v149] ADR-0011：API 34+ specialUse（无配额限制）/ 29–33 dataSync -->
         <service
             android:name=".service.checkin.polling.PollingService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="dataSync|specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="checkin_polling" />
+        </service>
 
         <!-- [v114] 签到辅助：畅课签到通知监听服务（需用户在「通知使用权」中授权本应用） -->
         <service

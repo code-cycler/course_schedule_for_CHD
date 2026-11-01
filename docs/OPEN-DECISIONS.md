@@ -81,3 +81,13 @@
 > ① 已完全满足——四类提交端点全参数明文（PUT，无签名/无设备指纹）；可行性结论：**GPS 雷达/自主/数字可自动化，蓝牙雷达不可行**（须物理 BLE 收包算 radarSignal）。同日用户裁决「暂不实现，只落报告」——② ③ 未动，本条维持悬置；重启时从 §6 直接取实现参数。
 >
 > **2026-10-27 解除留痕**：checkin-assist-v3 L0 W00 要点 9 显式勾选（条件②）+ ADR-0008 落盘（条件③）；数字签到自动提交维持不做（码值无法自动获取，「手输码代提交」另行裁决）。
+
+---
+
+## 雷达自动签到 answer 提交 HTTP 500 — 根因假设（缺 Content-Type）待真实点名复验
+
+**Status:** deferred（[v149] 修复已装机，假设待复验；action-questionnaire confirm-radar500-fgs-crash W00 要点 8 确认为「推断」）
+**Why deferred:** 2026-10-30 首次真机 answer（PUT `/api/rollcall/{id}/answer?api_version=1.76`）返回 HTTP 500（真实课堂 rollcall、他人可正常签、发现端点同日 200 正常），但整场 session_logs 已被 5 份轮转策略丢失——500 的响应体无据可查，根因只能是假设。
+**Current placeholder:** [v149] 已修首要嫌疑：原 `toRequestBody()` 裸发无 Content-Type 头（畅课 Web 端 axios 提交必带 `application/json`）→ 已补 `application/json`；并补观测缺口——answer 非 2xx 响应体前 200 字落 `AppLogger.raw`、session_logs 保留 5→20 份。即使假设不成立，下次 500 必有原文证据。
+**Reversibility:** 高——补头无害（Web 端本就带）；若复验仍 500，凭新日志（answer失败响应原文 + v148 探针三连 lite/detail/student 形态）再定位，无需回退。
+**Trigger — revisit when:** 下次真实课堂雷达点名自动触发——看结果通知（Submitted 即假设成立关闭本条；仍 500 则凭 `answer失败响应` 日志原文重新归因）。

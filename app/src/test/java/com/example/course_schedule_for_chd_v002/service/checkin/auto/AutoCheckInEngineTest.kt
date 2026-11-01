@@ -87,6 +87,12 @@ class AutoCheckInEngineTest {
         val put = server.takeRequest()
         assertEquals("PUT", put.method)
         assertEquals("/api/rollcall/999/answer?api_version=1.76", put.path)
+        // [v149] Content-Type 断言（真机 500 修复锚：裸 body 疑致服务端 500，见 B5 §6.3 补记；
+        // OkHttp String.toRequestBody 会自动补 "; charset=utf-8"，断言用前缀匹配）
+        assertTrue(
+            "Content-Type 应为 application/json，得 ${put.getHeader("Content-Type")}",
+            put.getHeader("Content-Type")?.startsWith("application/json") == true
+        )
         val body = put.body.readUtf8()
         assertTrue(body.contains("\"deviceId\":\"test-device-id\""))
         val (gcjLat, gcjLng) = CoordinateConverter.wgs84ToGcj02(34.3821, 108.9321)

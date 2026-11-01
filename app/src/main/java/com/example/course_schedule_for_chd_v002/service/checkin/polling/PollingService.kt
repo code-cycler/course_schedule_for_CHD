@@ -29,7 +29,9 @@ import org.koin.core.context.GlobalContext
 import java.time.LocalDateTime
 
 /**
- * [v129] B5 轮询通道载体：dataSync 前台服务（L2 选型，绕开 location 类型与 Mock 服务的权限耦合）。
+ * [v129] B5 轮询通道载体：前台服务（原 dataSync 选型；[v149] ADR-0011 修订为 API 34+ specialUse
+ * ——dataSync 6h/24h 配额触顶 + START_STICKY 自拉起 = 崩溃循环，绕开 location 类型与 Mock 服务
+ * 权限耦合的原选型理由不变）。
  *
  * 循环纪律（L0「克制约束」）：60 秒 tick；每 tick 先过 ClassWindowScheduler 课时有窗闸门，
  * 窗口外不请求畅课；学期/周次/课表缓存 30 分钟刷新一次（避免高频打教务）。
@@ -60,21 +62,53 @@ class PollingService : Service() {
     override fun onCreate() {
         super.onCreate()
         ensureChannel(this)
-        // [v136] lint 修复：三参 startForeground 与 FOREGROUND_SERVICE_TYPE_DATA_SYNC 均 API 29+；
-        // Android 9（minSdk 28）无 per-type 前台服务限制，走两参重载
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                buildNotification("轮询监听中：课时有窗时查询畅课签到"),
-                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        // [v149] ADR-0011：FGS 类型三段分支 + 启动容错（修 dataSync 配额耗尽崩溃循环）。
+        // API 34+ 走 specialUse（无 6h/24h 配额）；29–33 仍 dataSync（配额限制仅 targetSdk 35+
+        // 生效，此段无配额风险）；28 两参重载（[v136] 沿革：三参与 per-type 限制均 API 29+）。
+        // startForeground 失败（配额耗尽 ForegroundServiceStartNotAllowedException 等）留痕 +
+        // 自停，绝不冒泡——10-30 06:05 / 11-01 14:36 两份崩溃报告即此异常未捕获的进程崩。
+        val started = runCatching {
+            val notification = buildNotification("轮询监听中：课时有窗时查询畅课签到")
+            when {
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    )
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q ->
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                    )
+                else -> startForeground(NOTIFICATION_ID, notification)
+            }
+        }
+        if (started.isFailure) {
+            val t = started.exceptionOrNull()
+            AppLogger.e(
+                TAG,
+                "event=FGS_START_FAILED type=${t?.javaClass?.simpleName} reason=${t?.message} → 自停，等课前十分钟预热拉起"
             )
-        } else {
-            startForeground(NOTIFICATION_ID, buildNotification("轮询监听中：课时有窗时查询畅课签到"))
+            stopSelf()
+            return
         }
         serviceScope.launch { pollingLoop() }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int =
+        // [v149] STICKY→NOT_STICKY（ADR-0011）：配额被系统杀后 STICKY 自动重启会在配额未释放时
+        // 再撞 startForeground 异常（11-01 三份「启动 44ms 即崩」会话日志 = 系统重启实录）；
+        // 拉起职责交 KeepAlive 课前十分钟 OneTime 预热 + 15 分钟 Periodic 兜底
+        START_NOT_STICKY
+
+    /** [v149] dataSync 配额触顶回调（API 35+；specialUse 路径理论不触发，纯防御留痕）：
+     *  系统给数秒宽限自停，未停则强杀——留痕 + 主动自停，窗口滚动释放后由保活拉回 */
+    override fun onTimeout(startId: Int) {
+        AppLogger.w(TAG, "event=FGS_TIMEOUT（前台服务配额触顶，自停等窗口释放后保活拉回）")
+        stopSelf()
+    }
 
     private suspend fun pollingLoop() {
         val koin = GlobalContext.get()

@@ -9,6 +9,7 @@ import com.example.course_schedule_for_chd_v002.service.mocklocation.LocationSel
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import com.example.course_schedule_for_chd_v002.util.geo.CoordinateConverter
 import kotlinx.coroutines.withTimeout
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -165,7 +166,10 @@ class AutoCheckInEngine(
             .url("$base/api/rollcall/$rollcallId/answer?api_version=1.76")
             .header("Cookie", token)
             .header("X-Requested-With", "XMLHttpRequest")
-            .put(body.toRequestBody())
+            // [v149] 补 Content-Type：原 toRequestBody() 不带类型头（OkHttp 默认裸发），
+            // 而畅课 Web 端 axios 提交必带 application/json——2026-10-30 首次真机 answer 即
+            // HTTP 500（真实课堂、他人可签、发现端点同日 200 正常），裸 body 为首要嫌疑
+            .put(body.toRequestBody("application/json".toMediaType()))
             .build()
         return try {
             client.newCall(request).execute().use { resp ->
@@ -190,6 +194,9 @@ class AutoCheckInEngine(
                         )
                     }
                     else -> {
+                        // [v149] 非 2xx 响应原文落日志：Rejected 只留短码丢原文——周五真机 500
+                        // 整场证据随 session_logs 轮转丢失，下次再 500 必须当场有据可查
+                        AppLogger.raw(TAG, "answer失败响应: HTTP ${resp.code} ${respBody.take(200)}")
                         val errCode = extractErrorCode(respBody)
                         if (errCode == OUT_OF_SCOPE_CODE) {
                             log(AutoCheckInResult.Failed.OutOfScope, rollcallId)

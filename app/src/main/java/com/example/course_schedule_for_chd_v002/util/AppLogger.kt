@@ -18,7 +18,7 @@ import java.util.Locale
  * - 在内存中缓存应用启动后的所有日志
  * - 同时写入 Android logcat
  * - 持久化日志到磁盘（每 50 条刷写一次）
- * - 会话管理：保留最近 5 次使用日志
+ * - 会话管理：保留最近 20 次使用日志（[v149] 5→20：周五整场雷达实测证据被 5 份轮转丢光，调试吃了亏）
  * - 崩溃时可恢复上次会话日志
  *
  * 使用方式:
@@ -55,7 +55,8 @@ object AppLogger {
     // ================ 磁盘持久化相关 ================
 
     private const val SESSION_LOGS_DIR = "session_logs"
-    private const val MAX_SESSIONS = 5
+    // [v149] 5→20：只留 5 份把整场实测证据轮转掉了（周五 500 无日志可查）
+    private const val MAX_SESSIONS = 20
     private const val FLUSH_INTERVAL = 50 // 每 50 条日志刷写一次磁盘
 
     private var sessionLogsDir: File? = null
