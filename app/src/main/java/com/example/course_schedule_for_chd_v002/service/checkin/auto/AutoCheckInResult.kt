@@ -44,6 +44,14 @@ sealed interface AutoCheckInResult {
          * 的既有系统行为需要表示；下游与其它非静默 Skipped 同：回落旧管线交用户手选/引导）
          */
         data class AmbiguousLocation(val candidates: Int) : Skipped
+
+        /**
+         * [v151] F2 分型分发（ADR-0013 决策 3）：数字签到检出——number 类型无雷达 answer
+         * 端点（11-03 669759 误打 404 实录），不打 answer、不消耗 10 次提交额度，改发
+         * 「检测到」引导通知（F020 RemoteInput 直输 action 预留位）。属**引导族**文案，
+         * 非「未能自动签到」自责族（v148 两族纪律之外的第三族——检测到了、该用户上手）。
+         */
+        data object NumberDetected : Skipped
     }
 
     /** 提交失败（或预检阶段即失败），回落旧管线 + 强通知 */
@@ -69,6 +77,7 @@ sealed interface AutoCheckInResult {
         is Skipped.NoLocation -> "SKIP_NO_LOCATION"
         is Skipped.DebouncedBySession -> "SKIP_DEBOUNCED"
         is Skipped.AmbiguousLocation -> "SKIP_AMBIGUOUS(n=$candidates)"
+        is Skipped.NumberDetected -> "SKIP_NUMBER_DETECTED"
         is Failed.OutOfScope -> "FAIL_OUT_OF_SCOPE"
         is Failed.Rejected -> "FAIL_REJECTED($code)"
         is Failed.Network -> "FAIL_NET(${message.take(60)})"
@@ -85,6 +94,8 @@ sealed interface AutoCheckInResult {
  */
 fun AutoCheckInResult.notificationTitle(): String = when (this) {
     is AutoCheckInResult.Submitted -> "已自动签到"
+    // [v151] F2 引导族（须在 is Skipped 分支之前——sealed 子类先匹配）
+    is AutoCheckInResult.Skipped.NumberDetected -> "检测到数字签到"
     is AutoCheckInResult.Skipped -> "未能自动签到"
     is AutoCheckInResult.Failed -> "自动签到提交失败"
 }
@@ -98,6 +109,8 @@ fun AutoCheckInResult.notificationReason(): String = when (this) {
     is AutoCheckInResult.Skipped.DebouncedBySession -> "同一签到近期已响应过"
     is AutoCheckInResult.Skipped.AmbiguousLocation ->
         "有 $candidates 个候选位置，无法确定使用哪个，请打开 App 选择"
+    is AutoCheckInResult.Skipped.NumberDetected ->
+        "数字签到需输入老师现场公布的数字码，请打开畅课输入完成签到"
     is AutoCheckInResult.Failed.OutOfScope -> "提交的坐标不在签到范围内"
     is AutoCheckInResult.Failed.Rejected -> "服务端拒绝（$code）"
     is AutoCheckInResult.Failed.Network -> "网络异常或超时：${message.take(40)}"

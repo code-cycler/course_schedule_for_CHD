@@ -160,6 +160,54 @@ class TronClassPollParseTest {
         assertNull(JsonScan.boolValue("""{"k":"yes"}""", listOf("k")))
         assertNull(JsonScan.boolValue("""{"other":1}""", listOf("k")))
     }
+
+    // ================ [v151] F2 分型判据（ADR-0013 决策 3；B5 §6.3 ④ 实锤判据） ================
+
+    @Test
+    fun `source field parsed from v150 real payload shapes`() {
+        // 11-03 真机实录：source="radar"（669129 雷达）/ source="number"（669759 数字）
+        val radar = TronClassPoller.parseOngoingRollcalls(
+            """{"rollcalls":[{"id":669129,"source":"radar","is_radar":true,"is_number":false}]}"""
+        ) as TronClassPollResult.FoundCheckIn
+        assertEquals("radar", radar.rollcalls[0].source)
+        assertEquals(RollcallKind.RADAR, radar.rollcalls[0].kind)
+
+        val number = TronClassPoller.parseOngoingRollcalls(
+            """{"rollcalls":[{"id":669759,"source":"number","is_radar":false,"is_number":true}]}"""
+        ) as TronClassPollResult.FoundCheckIn
+        assertEquals("number", number.rollcalls[0].source)
+        assertEquals(RollcallKind.NUMBER, number.rollcalls[0].kind)
+    }
+
+    @Test
+    fun `kind matrix - reliable sources and flags`() {
+        // 判据矩阵：is_number/is_radar 布尔标志与 source 字符串（大小写容忍）；
+        // number 证据优先（误判 NUMBER=安全侧不提交，误判非 NUMBER=误打 answer 吃 404）
+        assertEquals(RollcallKind.NUMBER, TronClassPoller.rollcallKind("number", null, null))
+        assertEquals(RollcallKind.NUMBER, TronClassPoller.rollcallKind(null, true, null))
+        assertEquals(RollcallKind.NUMBER, TronClassPoller.rollcallKind("NUMBER", false, false))
+        assertEquals(RollcallKind.RADAR, TronClassPoller.rollcallKind("radar", null, null))
+        assertEquals(RollcallKind.RADAR, TronClassPoller.rollcallKind(null, null, true))
+        assertEquals(RollcallKind.RADAR, TronClassPoller.rollcallKind("Radar", false, false))
+        assertEquals(RollcallKind.UNKNOWN, TronClassPoller.rollcallKind(null, null, null))
+        assertEquals(RollcallKind.UNKNOWN, TronClassPoller.rollcallKind("bluetooth", false, false))
+        // 冲突取 NUMBER（安全侧）：明确 is_number=true 或 source=number 压过雷达证据
+        assertEquals(RollcallKind.NUMBER, TronClassPoller.rollcallKind("number", false, true))
+        assertEquals(RollcallKind.NUMBER, TronClassPoller.rollcallKind("radar", true, false))
+        // is_number=false 且 source 缺失 → 仅凭 is_radar=true 判雷达
+        assertEquals(RollcallKind.RADAR, TronClassPoller.rollcallKind(null, false, true))
+    }
+
+    @Test
+    fun `type another never participates in kind`() {
+        // B5 §6.3 ④：CHD 列表响应 type 恒为 "another"——它不得把判型带偏（无 source/flags
+        // 时仍 UNKNOWN 保守走雷达链，由 lite 的 useBeacon 兜底拦蓝牙）
+        assertEquals(RollcallKind.UNKNOWN, TronClassPoller.rollcallKind(null, null, null))
+        val json = """{"rollcalls":[{"id":1,"type":"another"}]}"""
+        val found = TronClassPoller.parseOngoingRollcalls(json) as TronClassPollResult.FoundCheckIn
+        assertEquals("another", found.rollcalls[0].type)
+        assertEquals(RollcallKind.UNKNOWN, found.rollcalls[0].kind)
+    }
 }
 
 /**

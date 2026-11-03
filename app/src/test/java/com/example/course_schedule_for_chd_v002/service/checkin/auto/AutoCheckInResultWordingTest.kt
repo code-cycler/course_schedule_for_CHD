@@ -65,4 +65,23 @@ class AutoCheckInResultWordingTest {
         val reason = AutoCheckInResult.Failed.Rejected("rollcall_device_already_in_use").notificationReason()
         assertTrue(reason.contains("rollcall_device_already_in_use"))
     }
+
+    // ================ [v151] F2 引导族（ADR-0013 决策 3）================
+
+    @Test
+    fun `number detected title is guidance family - detected not failed`() {
+        // 第三族：检测到了、该用户上手——既非自责族「未能自动签到」也非「失败」
+        // （11-03 痛点：number 检出被报成「自动签到提交失败」全屏横幅）
+        val title = AutoCheckInResult.Skipped.NumberDetected.notificationTitle()
+        assertEquals("检测到数字签到", title)
+        assertFalse(title.contains("失败"))
+        assertFalse(title.contains("未能"))
+    }
+
+    @Test
+    fun `number detected reason tells user to enter code in tronclass`() {
+        val reason = AutoCheckInResult.Skipped.NumberDetected.notificationReason()
+        assertTrue("原因应引导输码：$reason", reason.contains("数字码"))
+        assertTrue("原因不得暴露内部短码：$reason", !Regex("SKIP_|FAIL_").containsMatchIn(reason))
+    }
 }

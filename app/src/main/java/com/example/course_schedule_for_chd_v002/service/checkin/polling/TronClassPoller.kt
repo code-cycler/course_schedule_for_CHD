@@ -23,6 +23,13 @@ sealed interface TronClassPollResult {
     data class ParseError(val message: String, val rawJson: String) : TronClassPollResult
 }
 
+/**
+ * [v151] F2 分型（ADR-0013 决策 3）：签到类型判定结果。
+ * 判据单源 [TronClassPoller.rollcallKind]（B5 §6.3 v150 补记④实锤：`source`（"radar"/"number"）
+ * + `is_number`/`is_radar` 可靠；**`type` 字段恒为 "another" 弃用不参与判型**）。
+ */
+enum class RollcallKind { NUMBER, RADAR, UNKNOWN }
+
 /** 进行中签到项（仅提取轮询所需的最小字段） */
 data class OngoingRollcall(
     val rollcallId: String?,
@@ -31,8 +38,11 @@ data class OngoingRollcall(
     /**
      * [v148] v4 §2.2 签到类型（number/radar/bluetooth/qr/manual/self_registration 枚举原文）。
      * 服务端不下发即 null——**不猜测不默认**（分型分发由 D4 裁决假设 J/K 后实现，当前仅留痕）。
+     * [v151] F2 修订：CHD 实测 `type` 恒为 "another" 不可用（B5 §6.3 ④），仅留痕。
      */
     val type: String? = null,
+    /** [v151] F2 判据（B5 §6.3 ④：source 取值 "radar"/"number"）；不下发即 null */
+    val source: String? = null,
     /** [v148] v4 §2.2 is_radar 标志；不下发即 null */
     val isRadar: Boolean? = null,
     /** [v148] v4 §2.2 is_number 标志；不下发即 null */
@@ -42,7 +52,11 @@ data class OngoingRollcall(
      * 不下发即 null（调用方落节次推断兜底，不劣化现状）。
      */
     val courseTitle: String? = null
-)
+) {
+    /** [v151] F2 判型（单源 [TronClassPoller.rollcallKind]） */
+    val kind: RollcallKind
+        get() = TronClassPoller.rollcallKind(source, isNumber, isRadar)
+}
 
 /**
  * [v129] 畅课「进行中签到」轮询器（B5；端点与鉴权依据 B5-trpc-api-research.md）。
@@ -107,6 +121,20 @@ class TronClassPoller(
             else -> BASE_TICK_MS
         }
 
+        /**
+         * [v151] F2 分型判据单源（ADR-0013 决策 3；B5 §6.3 v150 补记④ 11-03 两场实测）：
+         * `source`（"radar"/"number"）与 `is_number`/`is_radar` 为可靠判据，`type` 恒
+         * "another" 弃用。优先级：**number 证据优先**——误判 NUMBER = 不提交（安全侧，
+         * 引导用户手输），误判非 NUMBER = 误打雷达 answer 端点吃 404（11-03 669759 实录）；
+         * 判据缺失 → UNKNOWN（调用方保守走雷达链，lite 的 useBeacon 兜底仍拦截蓝牙）。
+         */
+        fun rollcallKind(source: String?, isNumber: Boolean?, isRadar: Boolean?): RollcallKind =
+            when {
+                isNumber == true || source.equals("number", ignoreCase = true) -> RollcallKind.NUMBER
+                isRadar == true || source.equals("radar", ignoreCase = true) -> RollcallKind.RADAR
+                else -> RollcallKind.UNKNOWN
+            }
+
         /** [v137] 禁跟随重定向：API 端点 302 = 登录态失效，跟到 identity 会把形态污染成 400 */
         private fun defaultClient(): OkHttpClient =
             OkHttpClient.Builder()
@@ -142,6 +170,7 @@ class TronClassPoller(
                     courseId = JsonScan.stringValue(obj, listOf("courseId", "course_id")),
                     rawFields = obj,
                     type = JsonScan.stringValue(obj, listOf("type")),
+                    source = JsonScan.stringValue(obj, listOf("source")),
                     isRadar = JsonScan.boolValue(obj, listOf("isRadar", "is_radar")),
                     isNumber = JsonScan.boolValue(obj, listOf("isNumber", "is_number")),
                     courseTitle = JsonScan.stringValue(obj, listOf("courseTitle", "course_title"))

@@ -5,6 +5,7 @@ import com.example.course_schedule_for_chd_v002.service.checkin.CheckInDeduper
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerEvent
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerSource
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.JsonScan
+import com.example.course_schedule_for_chd_v002.service.checkin.polling.RollcallKind
 import com.example.course_schedule_for_chd_v002.service.mocklocation.LocationSelection
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import com.example.course_schedule_for_chd_v002.util.geo.CoordinateConverter
@@ -85,19 +86,25 @@ class AutoCheckInEngine(
     )
 
     /**
-     * 主入口（调用方放 IO 调度器）。rollcallId = 畅课签到会话 id；
-     * courseIdHint = 教务课程名提示（可空——v4 D1 起轮询源先过 CourseTitleMatcher 匹配
-     * course_title（权威信息优先），未命中才传 null 由位置闸节次推断兜底）；
-     * type = 签到类型（v4 §2.2 解析：number/radar/bluetooth/qr/...；不下发为 null）。
+     * 主入口（调用方放 IO 调度器）。rollcallId = 签到会话 id；courseIdHint = 教务课程名提示
+     * （可空——v4 D1 起轮询源先过 CourseTitleMatcher 匹配 course_title（权威信息优先），
+     * 未命中才传 null 由位置闸节次推断兜底）；
+     * kind = [v151] F2 分型判定（[RollcallKind]；判据 source/is_number/is_radar 单源见
+     * [TronClassPoller.rollcallKind]，type 字段恒 "another" 已弃用）。
      *
-     * [v148] v4 D1：type **仅留痕**——分型分发（number/qr 详情预检 + 码值闸）归 D4（F017，
-     * 前置 = A1'' 探针数据裁决假设 J/K）；当前一律走雷达链，type=null 保守行为与 v3 现状
-     * 完全一致（grill W01 Q4 裁决维持）。
+     * [v151] F2 分型分发（ADR-0013 决策 3）：NUMBER → 不打雷达 answer（number 类型无该
+     * 端点，11-03 669759 误打 404 实录）+ 不消耗 10 次提交额度，直接返回引导终态；
+     * RADAR/UNKNOWN → 现状链（UNKNOWN = 判据缺失保守侧，lite 的 useBeacon 兜底仍拦蓝牙，
+     * 假设 O 风险窗口注记沿用）。
      */
-    suspend fun handle(rollcallId: String, courseIdHint: String?, type: String? = null): AutoCheckInResult {
+    suspend fun handle(
+        rollcallId: String,
+        courseIdHint: String?,
+        kind: RollcallKind = RollcallKind.UNKNOWN
+    ): AutoCheckInResult {
         AppLogger.i(
             TAG,
-            "[v148] rollcall=$rollcallId type=${type ?: "未知"} hint=${courseIdHint ?: "无"} 开始处理"
+            "[v151] rollcall=$rollcallId kind=${kind.name} hint=${courseIdHint ?: "无"} 开始处理"
         )
         // ① 总开关（关时不消耗任何网络/位置资源，静默回落旧管线）
         if (!autoSubmitEnabled()) {
@@ -114,6 +121,15 @@ class AutoCheckInEngine(
         )
         if (CheckInDeduper.hasRecentSession(event)) {
             return log(AutoCheckInResult.Skipped.DebouncedBySession, rollcallId)
+        }
+
+        // ②' [v151] F2 number 分流（token 检查之前——引导不依赖网络凭据，token 过期也该提醒）：
+        // 不发任何请求（404 根除 + 额度零消耗）；markSession 防下一拍重发引导通知
+        // （点名窗口内 15s 一拍，不写则同一场点名重复打扰）——「已引导」与「已提交」
+        // 共用去重键语义（同签到已响应过）
+        if (kind == RollcallKind.NUMBER) {
+            CheckInDeduper.markSession(event)
+            return log(AutoCheckInResult.Skipped.NumberDetected, rollcallId)
         }
 
         val base = baseUrl()?.trimEnd('/')

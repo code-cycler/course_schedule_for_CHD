@@ -4,6 +4,7 @@ import com.example.course_schedule_for_chd_v002.domain.model.CheckInLocation
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInDeduper
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerEvent
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerSource
+import com.example.course_schedule_for_chd_v002.service.checkin.polling.RollcallKind
 import com.example.course_schedule_for_chd_v002.service.mocklocation.LocationSelection
 import com.example.course_schedule_for_chd_v002.util.geo.CoordinateConverter
 import kotlinx.coroutines.runBlocking
@@ -253,6 +254,86 @@ class AutoCheckInEngineTest {
         val second = engine().handle("997", null)
         assertTrue("得 ${second.code()}", second is AutoCheckInResult.Skipped.DebouncedBySession)
         assertEquals(2, server.requestCount)
+    }
+
+    // ================ [v151] F2 分型分发（ADR-0013 决策 3，F019 step 3）================
+
+    @Test
+    fun `number kind skips without any request - 404 eradicated`() = runBlocking {
+        // 11-03 669759 实录对照：number 类型误走雷达 answer → HTTP 404 + 误导横幅。
+        // F2 后 number 判型零请求（不打 answer、不消耗 10 次提交额度）
+        val result = engine().handle("999", null, RollcallKind.NUMBER)
+
+        assertTrue("得 ${result.code()}", result is AutoCheckInResult.Skipped.NumberDetected)
+        assertEquals("零请求（无 lite 无 PUT）", 0, server.requestCount)
+    }
+
+    @Test
+    fun `number kind guides before token check - expired session still guided`() = runBlocking {
+        // 分流在 base/token 检查之前：token 过期时数字引导仍应发出（用户去畅课输码，
+        // 届时畅课自己会要求重登）——引导不依赖本 App 网络凭据
+        val noToken = AutoCheckInEngine(
+            baseUrl = { server.url("/").toString().trimEnd('/') },
+            token = { null },
+            autoSubmitEnabled = { true },
+            deviceIdProvider = { "test-device-id" },
+            locationResolver = { hint ->
+                AutoCheckInEngine.LocationResolution(hint, LocationSelection.Result.Auto(testLocation), "唯一位置")
+            }
+        )
+        val result = noToken.handle("999", null, RollcallKind.NUMBER)
+
+        assertTrue(result is AutoCheckInResult.Skipped.NumberDetected)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `number detected marks session - next tick debounced without re-guiding`() = runBlocking {
+        // 点名窗口 5 分钟 × 15s 一拍 ≈ 20 拍——markSession 保证引导通知只发一次，
+        // 后续拍 DebouncedBySession 静默（与 Submitted 同去重键：同签到已响应过）
+        val first = engine().handle("994", null, RollcallKind.NUMBER)
+        assertTrue(first is AutoCheckInResult.Skipped.NumberDetected)
+
+        val second = engine().handle("994", null, RollcallKind.NUMBER)
+        assertTrue("得 ${second.code()}", second is AutoCheckInResult.Skipped.DebouncedBySession)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `switch off still wins before number dispatch`() = runBlocking {
+        // 开关检查在分型之前（现状语义保持）：关 = 用户明确不要自动链，回落旧管线
+        val result = engine(enabled = false).handle("999", null, RollcallKind.NUMBER)
+        assertTrue(result is AutoCheckInResult.Skipped.SwitchOff)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `explicit radar kind keeps radar chain unregressed`() = runBlocking {
+        // 显式 RADAR 判型 → 现状链零回归（lite + answer 全链照走）
+        server.enqueue(liteResponse(useBeacon = false))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+
+        val result = engine().handle("993", null, RollcallKind.RADAR)
+
+        assertTrue("得 ${result.code()}", result is AutoCheckInResult.Submitted)
+        assertEquals(2, server.requestCount)
+        assertEquals("/api/rollcall/993/lite", server.takeRequest().path)
+        assertEquals("PUT", server.takeRequest().method)
+    }
+
+    @Test
+    fun `unknown kind conservative radar chain same as default`() = runBlocking {
+        // 判据缺失（source/flags 全 null）→ UNKNOWN 保守走雷达链（F019 step 3：
+        // type=null 保守），lite 的 useBeacon 兜底仍拦蓝牙
+        server.enqueue(liteResponse(useBeacon = true))
+        server.enqueue(liteResponse(useBeacon = true))
+
+        val explicit = engine().handle("992", null, RollcallKind.UNKNOWN)
+        val defaulted = engine().handle("991", null)
+
+        assertTrue(explicit is AutoCheckInResult.Skipped.BeaconNotSupported)
+        assertTrue(defaulted is AutoCheckInResult.Skipped.BeaconNotSupported)
+        assertEquals(2, server.requestCount) // 各一次 lite，零 PUT
     }
 
     @Test

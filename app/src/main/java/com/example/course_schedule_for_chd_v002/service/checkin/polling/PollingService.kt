@@ -210,10 +210,14 @@ class PollingService : Service() {
                             // [v140] C5 提醒分层（L0 丁①）：引擎非静默 Skipped/Failed → 全屏强通知（S2'）；
                             // SwitchOff/Debounced 静默回落维持横幅语义；Submitted 结果通知 id 绑 rollcallId。
                             // [v148] v4 D1：传匹配 hint 与 type（引擎侧 type 暂仅留痕，分发归 D4）。
+                            // [v151] F2：type 弃用（恒 "another"），改传 kind 判型（B5 §6.3 ④）。
                             var handledByAuto = false
                             if (rollcallId != null) {
                                 val autoResult = withContext(Dispatchers.IO) {
-                                    autoEngine.handle(rollcallId, matchedHint, engineRollcall?.type)
+                                    autoEngine.handle(
+                                        rollcallId, matchedHint,
+                                        engineRollcall?.kind ?: RollcallKind.UNKNOWN
+                                    )
                                 }
                                 when (autoResult) {
                                     is AutoCheckInResult.Submitted -> {
@@ -226,6 +230,20 @@ class PollingService : Service() {
                                             ),
                                             notificationId = CheckInGuidance.notificationIdFor(rollcallId)
                                         )
+                                    }
+                                    is AutoCheckInResult.Skipped.NumberDetected -> {
+                                        // [v151] F2（ADR-0013 决策 3）：number 引导通知——不回落
+                                        // 旧管线（Mock 定位链对数字签到无意义，且防 11-03 误导横幅
+                                        // + 后台引导横幅叠加复发）；普通 HIGH 通知非全屏（数字窗口
+                                        // 5 分钟，F020 将在此通知上加 RemoteInput 直输 4 位码）
+                                        handledByAuto = true
+                                        CheckInGuidance.post(
+                                            this,
+                                            autoResult.notificationTitle() + (matchedHint?.let { "：$it" } ?: ""),
+                                            autoResult.notificationReason(),
+                                            notificationId = CheckInGuidance.notificationIdFor(rollcallId)
+                                        )
+                                        AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 数字引导通知（不回落旧管线）")
                                     }
                                     is AutoCheckInResult.Failed.SessionExpired -> {
                                         // L1 §2.2：自动链发现登录态失效 → 全屏提醒重连 + 停轮询
