@@ -135,10 +135,20 @@
 
 ---
 
-## 假设 K（二维码 data 学生端可见性）— 优先级上调（THU 情报）
+## 签到辅助页 Tab 化形态 — 记录在案备选（grill W01 Q10 裁决）
 
-**Status:** deferred（2026-11-03 优先级上调：THU 失效公告明示「纯学生端 QR 自助解法——已知有人做到、原理未明，因此不写成不可能」）
-**Why deferred:** 假设 K 本身 pending 探针数据（v4 L0 假设台账）；THU 情报表明该方向存在非零可能性，若成立则 QR 场景全自动可行（`answer_qr_rollcall` 仅需 `{data, deviceId}`，ADR-0010 决策 1 已条件解除）。
-**Current placeholder:** 现有 RollcallProbe 预案已覆盖（新 rollcall 发现即三连探针，QR 签到自然被采 lite/detail/student 形态）——无需改代码，仅认知与分析优先级上调：QR 场景探针数据导出后**优先分析**。
-**Reversibility:** 高——纯观测。
+**Status:** deferred（备选留痕，非当前方案）
+**Why deferred:** qr-checkin-export-ui 轮 L1 §6.1 已裁决单屏六分区滚动 + 折叠（小波 Q2）；grill W01 Q10 补上被否决项留痕——Tab 化（状态+历史留主页 / 位置 / 手册+开发者独立 tab）是真实存在的替代形态，当时未记录权衡。
+**Current placeholder:** 维持单屏 + 折叠；Tab 化作为备选记录，触发条件满足时再评估（需修 L0「不换导航结构」约束 + 深链/返回栈重设计）。
+**Reversibility:** 中——页面级重构，工作量约一个批次；不涉数据与服务层。
+**Trigger — revisit when:** E5 破坏式重组真机实测后页面仍超两屏（滚动疲劳可感）时。
+
+---
+
+## 假设 K（二维码 data 学生端可见性）— 优先级上调（THU 情报）— QR 链已启动（兜底链不等 K）
+
+**Status:** deferred（裁决项维持 pending；2026-11-03 晚 `feature-qr-checkin-export-ui` L0 W00 要点 2：THU 情报 = 预期管理不提前否决，QR 主体交付改为兜底链先行——**K 的裁决不再阻塞交付**，见 [ADR-0014](./adr/0014-qr-checkin-launch-export-governance.md)）
+**Why deferred:** 假设 K 本身 pending 探针数据（v4 L0 假设台账）。**2026-11-03 THU 源码精读补强否证信号**：QR data 由服务器端生成、学生端任何 API 不回传（金钥爆破/AES-HMAC 演算/IDOR/BOLA/340 租户普查全败）；但 CHD 租户未验证，探针数据免费，维持裁决。
+**Current placeholder:** 现有 RollcallProbe 预案已覆盖（新 rollcall 发现即三连探针，QR 签到自然被采 lite/detail/student 形态）——无需改代码。QR 兜底链（拍码/相册/粘贴）按 ADR-0014 决策 1 先行落地；K 过 → 自动链动工 + A2'' QR 计数起算，K 败 → 兜底链即终态（不缩水）。
+**Reversibility:** 高——纯观测 + 条件分支。
 **Trigger — revisit when:** 下次真实二维码签到（探针数据到手即裁决）。

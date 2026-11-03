@@ -56,6 +56,16 @@
 - [ ] **A4'' 必然失败场景测试**（W00 补充声明新增）：在场故意超范围错误坐标提交 → 验证 `radar_out_of_rollcall_scope` 真实路径 + 降级强通知 + 事后补签；错误尝试每场景 ≤ 1 次。——触发：探针批装机后，第一次在场的真实雷达点名。
 - [ ] **畅课版本漂移轻流程**：畅课升级（2.16.1 → 更新）后重拉 APK 静态校验四端点。——触发：探针/自动链异常排查时，或发现畅课版本号变化时。
 
+## QR 签到自动化 + 数据导出 + 页面优化（design 2026-11-03 进行中，feature-qr-checkin-export-ui，见 [L0](../harness/design/qr-checkin-export-ui/L0-qr-checkin-export-ui.md) + [ADR-0014](../docs/adr/0014-qr-checkin-launch-export-governance.md)）
+
+- [x] **L0 W00 处理**（2026-11-03，21/21 全采纳含单向门 3/11 显式勾选 + 小波 3 题：App 内手册屏 / 藏不删·开发者区折叠 / 手册集中+分区副文案）：L0 层文件 + ADR-0014（QR 链启动 + 脱敏红线 + AGPL 隔离）+ OD 假设 K 条目改写（兜底链不等 K）+ CONTEXT 两新术语（签到历史 / 脱敏导出）落盘。THU 调研证据（data 服务器生成 / 时效 1–4s / QR 内容 URL 两编码）与 CHD bundle 实证（source="qr" 静态证据）存归档问卷出题依据。
+- [x] **L1 契约层**（2026-11-03，W00 25/25 全采纳）：[L1 层文件](../harness/design/qr-checkin-export-ui/L1-qr-checkin-export-ui.md) 落盘——模块边界表 14 行 + §1–§8 契约（判型/解析器/提交器/UI/数据体系/页面六分区/手册/测试/选型复核 5×200）；层闸门通过。
+- [x] **L2 构建层**（2026-11-03，W00 20/20 全采纳）：[L2 层文件](../harness/design/qr-checkin-export-ui/L2-build-qr-checkin-export-ui.md) 落盘——六批 E1–E6（识别栈闸门→后端→UI 接线→导出→重组手册→统一验收）+ 横切纪律七条 + A2‴ 等待期挂起策略；层闸门通过。三层设计闭合。
+- [x] **收尾面板裁决**（2026-11-03）：**单线程开工** + **接受压测**（grill-questionnaire 对三层设计 8 维度压测，压测完成后再提议 long-running 规划段衔接——Q4 条件题误答已按规则忽略）。三波 W00 全采纳零取消（预勾退化边缘警告已提示）。
+- [x] **grill 压测完成**（2026-11-03，W01 10 题全作答：9 推荐采纳 + Q5 单向门用户勾 A「课程名/位置名/老师名/rollcallId 不脱敏」→ ADR-0014 决策 4 补款）：9 条工件修订经授权全部落地（L0 四处 / L1 五处 / L2 两处——含**执行主体定案：子代理写码全批 + 主 agent 审查门 + 任务包模板**）；OD 新增 Tab 化备选条目。问卷归档。
+- [x] **long-running 规划段完成**（2026-11-03，用户确认衔接）：feature_list 追加 **F021–F026**（= L2 E1–E6：识别栈闸门/后端先行/UI 接线合批/导出链/重组手册/统一验收；每 feature 详细验证 steps + 依赖注记 + 子代理任务包要点）；progress SESSION 22 落盘。**实现停点裁决 = 压缩后继续**——用户执行 /compact 后发「开始实现 F021」，实现期从落盘文件（feature_list + 三层文档 + ADR-0014）重建上下文（long-running §5.3 机制）。
+- [ ] **实现启动**（压测完成后再提议）：long-running-agent 规划段从 L2 E 批反推 feature_list（F021 起，单线程）——实现启动由用户显式发起。
+
 ## 数字签到链 v151 动工 + 边界探索收口（design 2026-11-03 feature-number-checkin-boundary，见 [B6](../harness/design/checkin-assist-v2/B6-number-checkin-boundary-research.md) + [ADR-0013](../docs/adr/0013-number-checkin-remoteinput.md)）
 
 - [ ] **F2 分型分发（feature_list F019）**：`source`/`is_number` 判型 → number 类型不打雷达 answer（404 根除）+ 横幅改「检测到数字签到」引导文案。——核验：数字签到场景日志无 404、无误导性「提交失败」横幅；单测覆盖判型分发。**[v151] 代码完成**（判型单源 `RollcallKind`（source+is_number+is_radar，type 恒 "another" 弃用）+ 引擎 number 分流（零请求 + markSession 防重拍重引导）+ 引导通知不回落旧管线；单测 335/335 全绿（+11）；装机 v2.4_20261103_193201，NLS Live 绑定正常）。余真机自然核验：下次真实数字签到日志无 404 + 引导通知一次不重发。
