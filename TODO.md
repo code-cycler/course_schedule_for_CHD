@@ -64,7 +64,8 @@
 - [x] **收尾面板裁决**（2026-11-03）：**单线程开工** + **接受压测**（grill-questionnaire 对三层设计 8 维度压测，压测完成后再提议 long-running 规划段衔接——Q4 条件题误答已按规则忽略）。三波 W00 全采纳零取消（预勾退化边缘警告已提示）。
 - [x] **grill 压测完成**（2026-11-03，W01 10 题全作答：9 推荐采纳 + Q5 单向门用户勾 A「课程名/位置名/老师名/rollcallId 不脱敏」→ ADR-0014 决策 4 补款）：9 条工件修订经授权全部落地（L0 四处 / L1 五处 / L2 两处——含**执行主体定案：子代理写码全批 + 主 agent 审查门 + 任务包模板**）；OD 新增 Tab 化备选条目。问卷归档。
 - [x] **long-running 规划段完成**（2026-11-03，用户确认衔接）：feature_list 追加 **F021–F026**（= L2 E1–E6：识别栈闸门/后端先行/UI 接线合批/导出链/重组手册/统一验收；每 feature 详细验证 steps + 依赖注记 + 子代理任务包要点）；progress SESSION 22 落盘。**实现停点裁决 = 压缩后继续**——用户执行 /compact 后发「开始实现 F021」，实现期从落盘文件（feature_list + 三层文档 + ADR-0014）重建上下文（long-running §5.3 机制）。
-- [ ] **实现启动**（压测完成后再提议）：long-running-agent 规划段从 L2 E 批反推 feature_list（F021 起，单线程）——实现启动由用户显式发起。
+- [x] **实现启动**（2026-11-03 压缩后继续，用户发「[$long-running-agent] 开始实现」）：设计轮工件治理 commit `b736579` 后按落盘文件重建上下文开工（单线程 E1→E6，子代理写码 + 主 agent 审查门）。
+- [x] **F021 识别栈闸门（E1）**：ML Kit 17.3.0 + CameraX 1.6.2 五依赖入 toml + QrAnalyzer（可复用识别件：流式帧 close 纪律 + 相册静态识别）+ QrScanTestScreen 闸门屏（CAMERA 运行时权限/denied 降级卡/检出即停 clearAnalyzer/重扫代际/生命周期解绑释放）+ 「测试与调试」区入口按钮。——**三步闸门全过**：①编译+dependencyInsight（CameraX 全族单一 1.6.2、compose 家族仍 BOM 1.7.0 无拉高）②真机拍码（Mac 屏大图 A1 → 回填 175 字符与造码原文逐字符一致，来源「拍码」）③相册识别（Photo Picker 选图 → A1 回填逐字符一致，来源「相册」）。clean+lint（Manifest 补 uses-feature camera required=false）+ verify_apk 三查（621 条目）+ 装机 v2.4_20261103_233234 + NLS Live 在列；350 单测零破坏。zxing 备选链未触发。E3 交接注记：闸门屏按钮叠亮背景对比度低（正式屏加底衬）；测试图存 `/sdcard/Pictures/qr_gate_test/`（6 形态）。
 
 ## 数字签到链 v151 动工 + 边界探索收口（design 2026-11-03 feature-number-checkin-boundary，见 [B6](../harness/design/checkin-assist-v2/B6-number-checkin-boundary-research.md) + [ADR-0013](../docs/adr/0013-number-checkin-remoteinput.md)）
 

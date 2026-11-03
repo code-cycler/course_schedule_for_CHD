@@ -41,4 +41,6 @@ sealed class Screen(val route: String) {
     object CheckInAssist : Screen("checkin_assist")
     // [v129] B5 畅课连接页（WebView 登录捕获 token）
     object TronClassConnect : Screen("tronclass_connect")
+    // [v152] E1 识别栈实测闸门：QR 拍码/相册识别回填原文（验证屏，非最终 QrSubmitScreen）
+    object QrScanTest : Screen("qr_scan_test")
 }

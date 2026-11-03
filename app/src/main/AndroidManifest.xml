@@ -28,6 +28,10 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- [v140] 签到辅助 v3 C5：全屏强通知（息屏点亮全屏提醒签到；Android 14+ 用户可撤销→代码降级回退横幅） -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- [v152] E1 识别栈实测闸门：QR 拍码识别（CameraX 预览/分析帧采集） -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- 相机为可选能力（无相机设备仍可用相册/粘贴入口），不作为安装过滤条件 -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
         android:name=".CourseApplication"

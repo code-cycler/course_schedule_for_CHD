@@ -76,6 +76,7 @@ import org.koin.androidx.compose.koinViewModel
 fun CheckInAssistScreen(
     onBack: () -> Unit,
     onNavigateToConnect: () -> Unit = {},
+    onNavigateToQrScanTest: () -> Unit = {},
     viewModel: CheckInAssistViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -670,6 +671,12 @@ fun CheckInAssistScreen(
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("导出日志（含触发管线事件）") }
+            Spacer(Modifier.height(8.dp))
+            // [v152] E1 识别栈实测闸门入口
+            OutlinedButton(
+                onClick = onNavigateToQrScanTest,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("QR 识别测试") }
 
             Spacer(Modifier.height(20.dp))
 

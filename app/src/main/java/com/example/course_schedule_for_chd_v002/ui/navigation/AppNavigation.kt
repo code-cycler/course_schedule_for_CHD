@@ -26,6 +26,7 @@ import com.example.course_schedule_for_chd_v002.domain.repository.ICourseReposit
 import com.example.course_schedule_for_chd_v002.ui.components.CrashReportDialog
 import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.TronClassConnectScreen
+import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrScanTestScreen
 import com.example.course_schedule_for_chd_v002.util.LogExporter
 import com.example.course_schedule_for_chd_v002.util.LogExporter.CrashLogSummary
 import com.example.course_schedule_for_chd_v002.ui.screens.login.LoginViewModel
@@ -132,13 +133,19 @@ fun AppNavigation(
         composable(Screen.CheckInAssist.route) {
             CheckInAssistScreen(
                 onBack = { navController.popBackStack() },
-                onNavigateToConnect = { navController.navigate(Screen.TronClassConnect.route) }
+                onNavigateToConnect = { navController.navigate(Screen.TronClassConnect.route) },
+                onNavigateToQrScanTest = { navController.navigate(Screen.QrScanTest.route) }
             )
         }
 
         // [v129] B5 畅课连接页（登录捕获 token 供轮询）
         composable(Screen.TronClassConnect.route) {
             TronClassConnectScreen(onBack = { navController.popBackStack() })
+        }
+
+        // [v152] E1 识别栈实测闸门：QR 拍码/相册识别回填原文
+        composable(Screen.QrScanTest.route) {
+            QrScanTestScreen(onBack = { navController.popBackStack() })
         }
 
         // 登录界面
