@@ -86,8 +86,29 @@
 
 ## 雷达自动签到 answer 提交 HTTP 500 — 根因假设（缺 Content-Type）待真实点名复验
 
-**Status:** deferred（[v149] 修复已装机，假设待复验；action-questionnaire confirm-radar500-fgs-crash W00 要点 8 确认为「推断」）
+**Status:** resolved（2026-11-03 关闭：雷达签到 669129 真机自动提交成功——发现后 2 秒 `SUBMITTED(loc=wh basis=教室tag匹配)`，补 Content-Type 后 answer 端点 200。假设「500 = 缺 Content-Type」验证成立；v149 同时落地的 answer 失败响应体日志在 11-03 数字签到 404 定位中立功。）
+**Status（历史）:** deferred（[v149] 修复已装机，假设待复验；action-questionnaire confirm-radar500-fgs-crash W00 要点 8 确认为「推断」）
 **Why deferred:** 2026-10-30 首次真机 answer（PUT `/api/rollcall/{id}/answer?api_version=1.76`）返回 HTTP 500（真实课堂 rollcall、他人可正常签、发现端点同日 200 正常），但整场 session_logs 已被 5 份轮转策略丢失——500 的响应体无据可查，根因只能是假设。
 **Current placeholder:** [v149] 已修首要嫌疑：原 `toRequestBody()` 裸发无 Content-Type 头（畅课 Web 端 axios 提交必带 `application/json`）→ 已补 `application/json`；并补观测缺口——answer 非 2xx 响应体前 200 字落 `AppLogger.raw`、session_logs 保留 5→20 份。即使假设不成立，下次 500 必有原文证据。
 **Reversibility:** 高——补头无害（Web 端本就带）；若复验仍 500，凭新日志（answer失败响应原文 + v148 探针三连 lite/detail/student 形态）再定位，无需回退。
 **Trigger — revisit when:** 下次真实课堂雷达点名自动触发——看结果通知（Submitted 即假设成立关闭本条；仍 500 则凭 `answer失败响应` 日志原文重新归因）。
+
+---
+
+## 数字签到链路处置（分型防 404 + 手输码代提交兜底链）— 用户悬置待决策
+
+**Status:** deferred（2026-11-03 用户裁决「关于数字点名，稍后做决策」——confirm-number-checkin-v150 W00 要点 14 留空）
+**Why deferred:** 11-03 真机实录：数字签到（669759）被引擎误走雷达 answer 端点 → `HTTP 404 {"message":"Not Found"}` + 误导性「自动签到提交失败」横幅 + 后台引导横幅叠加；窗口仅 5 分钟（15:33:58–15:38:58），用户手动未及签上。修复方向已由 ADR-0010 决策 2/3 预设（假设 J 不成立 → 手输码代提交兜底链，RemoteInput 通知直输形态亦经 2026-11-03 小波裁决），未动工仅因用户推迟决策。
+**Current placeholder:** 维持现状（数字类型仍走雷达链 404 + 两横幅）；待决策项 = ① 分型分发（`source` 字段判型，number 不再打雷达 answer）② 手输兜底链（RemoteInput 直输 4 位码 → `PUT answer_number_rollcall {deviceId, numberCode}`，首次使用一次性风险确认——ADR-0010 决策 3）。假设 J 数据已裁决留痕：`student_rollcalls` 端点对 number 签到 `"number_code":null`、detail 无该键 → **学生端拿不到数字码，全自动不可行**（B5 §6.3 补记）。
+**Reversibility:** 高——纯增量功能，不做不影响雷达链（11-03 已实证成功）。
+**Trigger — revisit when:** 用户发起「做数字链」决策；届时直接按 ADR-0010 决策 2/3 + 本条 Current placeholder 的实现要点动工。
+
+---
+
+## A2' 观察期计数（ADR-0008/0010：连续两次真实课堂成功）— 雷达 1/2
+
+**Status:** deferred（计数跟踪）
+**Why deferred:** ADR-0010 决策 6 要求数字/雷达链各需连续两次真实课堂成功；2026-11-03 雷达首验通过（669129 SUBMITTED，v150 匹配桥修复前靠节次推断兜底命中）。
+**Current placeholder:** 雷达 1/2；数字 0/2（链路悬置）。下次真实课堂雷达点名自动提交成功即满 2；失败则重计并按日志归因。
+**Reversibility:** 观察期计数本身无回退语义。
+**Trigger — revisit when:** 每次真实课堂自动签到结果落日志时更新计数；雷达满 2 后在 ADR-0008 补验收留痕。

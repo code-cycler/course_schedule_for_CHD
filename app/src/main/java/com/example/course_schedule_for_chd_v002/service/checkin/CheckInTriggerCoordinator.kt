@@ -101,7 +101,12 @@ class CheckInTriggerCoordinator(
         AppLogger.i(
             TAG,
             "[v148] 位置闸匹配: 教室级=${traced.roomTierHits.size}个${traced.roomTierHits} " +
-                "课程级=${traced.courseTierHits.size}个${traced.courseTierHits} 终态=${selection::class.simpleName}"
+                "课程级=${traced.courseTierHits.size}个${traced.courseTierHits} " +
+                // [v150] 多候选自动选留痕（ADR-0012）：Auto 带 N 候选时终态显式标注，错配可追溯
+                "终态=${(selection as? LocationSelection.Result.Auto)?.let {
+                    if (it.chosenFromCandidates > 1) "Auto(${it.chosenFromCandidates}候选按优先级自动选用『${it.location.name}』)"
+                    else "Auto"
+                } ?: selection::class.simpleName}"
         )
         // [v144] 匹配教室集合单源：选择与依据推导用同一份归一化结果（教室优先两级匹配口径一致）
         val matchRooms = (if (activeRooms.isNotEmpty()) activeRooms else fallbackRooms)
@@ -109,7 +114,9 @@ class CheckInTriggerCoordinator(
             .filter { it.isNotEmpty() }
             .toSet()
         val basis = (selection as? LocationSelection.Result.Auto)?.let {
-            locationMatchBasis(locations, it.location, effectiveHint, remembered, matchRooms)
+            val b = locationMatchBasis(locations, it.location, effectiveHint, remembered, matchRooms)
+            // [v150] 多候选自动选（ADR-0012）：提交成功通知的匹配依据带上候选数，签错位置事后可查
+            if (it.chosenFromCandidates > 1) "$b（${it.chosenFromCandidates}个候选按优先级自动选用）" else b
         } ?: ""
         return LocationResolutionOutcome(effectiveHint, selection, basis)
     }

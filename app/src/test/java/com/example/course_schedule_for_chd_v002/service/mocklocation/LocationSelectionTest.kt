@@ -67,12 +67,39 @@ class LocationSelectionTest {
     }
 
     @Test
-    fun `multiple matches without remembered returns NeedManual with candidates`() {
+    fun `v150 multiple course matches without remembered auto-picks first with count`() {
+        // ADR-0012：级内多命中且无记忆 → 按列表序自动选第一个，Auto 携候选数供追溯
         val a = loc(1, "A", course = "高等数学")
         val b = loc(2, "B", course = "高等数学")
         val result = select(listOf(a, b), "高等数学")
-        assertTrue(result is LocationSelection.Result.NeedManual)
-        assertEquals(2, (result as LocationSelection.Result.NeedManual).candidates.size)
+        assertTrue("得 $result", result is LocationSelection.Result.Auto)
+        result as LocationSelection.Result.Auto
+        assertEquals(1L, result.location.id)
+        assertEquals(2, result.chosenFromCandidates)
+    }
+
+    @Test
+    fun `v150 multiple room tier hits auto-picks first with count`() {
+        // 教室级多命中同语义：自动选第一个 + chosenFromCandidates=2
+        val a = loc(1, "A", rooms = listOf("WM1403"))
+        val b = loc(2, "B", rooms = listOf("WM1403"))
+        val result = select(listOf(a, b), null, activeRooms = setOf("WM1403"))
+        assertTrue("得 $result", result is LocationSelection.Result.Auto)
+        result as LocationSelection.Result.Auto
+        assertEquals(1L, result.location.id)
+        assertEquals(2, result.chosenFromCandidates)
+    }
+
+    @Test
+    fun `v150 remembered still wins over multi-candidate auto-pick`() {
+        // 多命中 + 记忆在其中 → 记忆优先（chosenFromCandidates 维持默认 1）
+        val a = loc(1, "A", rooms = listOf("WM1403"))
+        val b = loc(2, "B", rooms = listOf("WM1403"))
+        val result = select(listOf(a, b), null, activeRooms = setOf("WM1403"), rememberedLocationId = 2)
+        assertTrue(result is LocationSelection.Result.Auto)
+        result as LocationSelection.Result.Auto
+        assertEquals(2L, result.location.id)
+        assertEquals(1, result.chosenFromCandidates)
     }
 
     @Test
@@ -182,14 +209,17 @@ class LocationSelectionTest {
 
     @Test
     fun `v144 room tier multiple candidates not diluted by course tier`() {
-        // 教室 tag 撞车（A/B 都挂 WM3201）→ 教室级 2 条：记忆消歧，否则本级手选
-        // 不回落课程级（课程关联唯一也不能稀释真实同教室候选）
+        // 教室 tag 撞车（A/B 都挂 WM3201）→ 教室级 2 条：记忆消歧；
+        // [v150] 无记忆时按列表序自动选第一个（ADR-0012，不再本级手选），
+        // 候选仍限于本级（课程级唯一也不能稀释真实同教室候选）
         val a = loc(1, "A", course = "高等数学", rooms = listOf("WM3201"))
         val b = loc(2, "B", course = "高等数学", rooms = listOf("WM3201"))
         val c = loc(3, "C", course = "高等数学")
-        val manual = select(listOf(a, b, c), "高等数学", activeRooms = setOf("WM3201"))
-        assertTrue(manual is LocationSelection.Result.NeedManual)
-        assertEquals(2, (manual as LocationSelection.Result.NeedManual).candidates.size)
+        val picked = select(listOf(a, b, c), "高等数学", activeRooms = setOf("WM3201"))
+        assertTrue("得 $picked", picked is LocationSelection.Result.Auto)
+        picked as LocationSelection.Result.Auto
+        assertEquals(1L, picked.location.id)
+        assertEquals(2, picked.chosenFromCandidates)
 
         val remembered = select(listOf(a, b, c), "高等数学", activeRooms = setOf("WM3201"), rememberedLocationId = 2)
         assertTrue(remembered is LocationSelection.Result.Auto)
@@ -198,12 +228,15 @@ class LocationSelectionTest {
 
     @Test
     fun `v144 room zero hit falls back to course tier`() {
-        // 当前节次教室不在任何位置 tag 上 → 教室级零命中，课程级接管
+        // 当前节次教室不在任何位置 tag 上 → 教室级零命中，课程级接管；
+        // [v150] 课程级多命中 → 自动选第一个（ADR-0012）
         val a = loc(1, "A", course = "高等数学", rooms = listOf("WM3201"))
         val b = loc(2, "B", course = "高等数学")
         val result = select(listOf(a, b), "高等数学", activeRooms = setOf("WM9999"))
-        assertTrue(result is LocationSelection.Result.NeedManual)
-        assertEquals(2, (result as LocationSelection.Result.NeedManual).candidates.size)
+        assertTrue("得 $result", result is LocationSelection.Result.Auto)
+        result as LocationSelection.Result.Auto
+        assertEquals(1L, result.location.id)
+        assertEquals(2, result.chosenFromCandidates)
     }
 
     // ================ [v148] v4 D1 selectTraced（grill Q10 链路可见性） ================

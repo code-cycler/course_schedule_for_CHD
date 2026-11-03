@@ -14,7 +14,11 @@ import com.example.course_schedule_for_chd_v002.domain.model.CheckInLocation
  * 第一级用「匹配教室集合」（当前节次活跃卡教室，无活跃卡回退全并集）精确圈定，
  * 教室级零命中才走第二级课程名匹配——当前节次教室是课表确定值，歧义最小。
  *
- * 各级内：唯一命中 → 直接用；多条命中且记忆在其中 → 用记忆；仍无法唯一 → 交用户手选。
+ * 各级内：唯一命中 → 直接用；多条命中且记忆在其中 → 用记忆。
+ * [v150] 多候选自动选（ADR-0012，修订 ADR-0003 手选语义；2026-11-03 用户裁决）：
+ * 级内多条命中且无记忆 → **按列表序自动选第一个**（Auto 携 chosenFromCandidates 供通知/日志
+ * 留痕「N 个候选按优先级自动选用」）；**两级都零命中仍交手选**——无任何匹配信号时盲选
+ * 风险不可接受（与「宁可降级不可乱试」纪律一致）。
  *
  * 纯函数，便于单元测试。
  */
@@ -23,9 +27,12 @@ object LocationSelection {
     sealed class Result {
         /** 无可用位置 */
         object Empty : Result()
-        /** 唯一确定使用某位置 */
-        data class Auto(val location: CheckInLocation) : Result()
-        /** 需用户手动选择，给出候选列表 */
+        /**
+         * 自动选用某位置。[v150] chosenFromCandidates = 该级命中候选总数（默认 1），
+         * >1 时即「多候选按优先级自动选用」，消费方据此在通知中留错配追溯痕迹
+         */
+        data class Auto(val location: CheckInLocation, val chosenFromCandidates: Int = 1) : Result()
+        /** 需用户手动选择，给出候选列表（[v150] 起仅两级零命中时出现） */
         data class NeedManual(val candidates: List<CheckInLocation>) : Result()
     }
 
@@ -97,8 +104,9 @@ object LocationSelection {
     }
 
     /**
-     * [v144] 单级消解：空集 → null（交给下一级）；唯一 → Auto；
-     * 多条 → 记忆在其中用记忆，否则本级 NeedManual（不再跨级稀释候选）。
+     * [v144] 单级消解：空集 → null（交给下一级）；唯一 → Auto；多条 → 记忆在其中用记忆。
+     * [v150] 多条且无记忆 → 按列表序自动选第一个（ADR-0012），Auto 携候选数供追溯；
+     * 不再返回本级 NeedManual（手选仅保留给两级零命中的全量兜底）。
      */
     private fun resolveTier(
         matched: List<CheckInLocation>,
@@ -109,7 +117,7 @@ object LocationSelection {
         rememberedLocationId?.let { rid ->
             matched.firstOrNull { it.id == rid }?.let { return Result.Auto(it) }
         }
-        return Result.NeedManual(matched)
+        return Result.Auto(matched.first(), matched.size)
     }
 
     /** [v126] 教室名归一化：去教务主教室标记 `*` 前缀与空白（课表 "*WM2301机房" 与手输 tag "WM2301机房" 等价匹配）。

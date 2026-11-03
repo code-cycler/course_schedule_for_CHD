@@ -353,10 +353,23 @@ object JsonScan {
                     val c = obj[i]
                     if (c == '\\' && i + 1 < obj.length) {
                         when (val next = obj[i + 1]) {
-                            'n' -> sb.append('\n'); 't' -> sb.append('\t'); 'r' -> sb.append('\r')
-                            else -> sb.append(next)
+                            'n' -> { sb.append('\n'); i += 2 }
+                            't' -> { sb.append('\t'); i += 2 }
+                            'r' -> { sb.append('\r'); i += 2 }
+                            // [v150] \uXXXX 解码：畅课列表响应的中文值（course_title/source 等）全转义，
+                            // 原实现丢 '\' 保留十六进制 → 匹配桥拿到 "u6a21u5f0f…" 必然未命中
+                            // （11-03 两场日志实锤，全靠节次推断兜底救回）。代理对（emoji 等）由
+                            // 连续两个 \uXXXX 各自 append 原生拼出；非法/截断转义按原样保留。
+                            // 注意：成功解码须推进 6（\u+4hex），否则十六进制位会被再当正文追加
+                            'u' -> {
+                                val code = if (i + 6 <= obj.length) {
+                                    obj.substring(i + 2, i + 6).toIntOrNull(16)
+                                } else null
+                                if (code != null) { sb.append(code.toChar()); i += 6 }
+                                else { sb.append(next); i += 2 }
+                            }
+                            else -> { sb.append(next); i += 2 }
                         }
-                        i += 2
                     } else if (c == '"') break
                     else { sb.append(c); i++ }
                 }

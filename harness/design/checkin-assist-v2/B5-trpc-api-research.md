@@ -108,6 +108,16 @@ deviceId = Capacitor Device UUID（应用级明文字段，客户端可任意填
   原实现 `toRequestBody()` **裸发无 Content-Type**（Web 端 axios 提交必带 `application/json`），
   [v149] 已补头 + answer 非 2xx 响应体落日志。假设复验跟踪见 OPEN-DECISIONS「雷达自动签到
   answer 提交 HTTP 500」。
+- **[v150] 补记（2026-11-03 端到端实证 + 假设 J 裁决）**：
+  ① **雷达链验证成功**——669129（模式识别与机器学习）发现后 2 秒 `SUBMITTED(loc=wh basis=教室tag匹配)`，
+  500 = 缺 Content-Type 假设就此关闭；
+  ② **数字签到（669759）走雷达 answer → `HTTP 404 {"message":"Not Found"}`**（number 类型无该端点，
+  正确端点 = `PUT /api/rollcall/{id}/answer_number_rollcall`，body `{deviceId, numberCode}`）；
+  ③ **假设 J 裁决**：`student_rollcalls` 端点对 number 签到返回 `"number_code":null`、detail 响应无该键
+  → **学生端拿不到数字码，全自动不可行**，按 ADR-0010 决策 2 走手输码代提交兜底链（链路处置用户悬置，
+  见 OPEN-DECISIONS）；
+  ④ 列表响应中文值全 `\uXXXX` 转义（JsonScan 已补解码，匹配桥自此真正生效）；类型判据实锤 =
+  `source` 字段（"radar"/"number"）与 `is_number`/`is_radar`，`type` 字段恒为 "another" 不可用。
 
 ### 6.4 结论
 

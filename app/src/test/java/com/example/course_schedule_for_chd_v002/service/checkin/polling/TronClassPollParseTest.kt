@@ -104,6 +104,27 @@ class TronClassPollParseTest {
     }
 
     @Test
+    fun `v150 unicode escaped course_title decoded to plain text`() {
+        // 11-03 真机响应实录形态：中文值全 \uXXXX 转义。原实现丢 '\' 留十六进制 →
+        // 匹配桥拿到 "u6a21u5f0f…" 必然未命中（当日两场日志实锤）
+        val json = """{"rollcalls":[{"rollcall_id":669129,"course_title":"\u6a21\u5f0f\u8bc6\u522b\u4e0e\u673a\u5668\u5b66\u4e60 (\u4e00) (\u53cc\u8bed)","is_radar":true,"is_number":false,"source":"radar"}]}"""
+        val found = TronClassPoller.parseOngoingRollcalls(json) as TronClassPollResult.FoundCheckIn
+        val r = found.rollcalls[0]
+        assertEquals("模式识别与机器学习 (一) (双语)", r.courseTitle)
+    }
+
+    @Test
+    fun `v150 surrogate pair and malformed escape tolerated in string value`() {
+        // 代理对（两个 \uXXXX 连续）原生拼出；非法十六进制与截断转义按原样保留不崩
+        val emoji = JsonScan.stringValue("""{"k":"\ud83d\ude00"}""", listOf("k"))
+        assertEquals("😀", emoji)
+        val bad = JsonScan.stringValue("""{"k":"\uzzzz"}""", listOf("k"))
+        assertEquals("uzzzz", bad)
+        val truncated = JsonScan.stringValue("""{"k":"\u41"}""", listOf("k"))
+        assertEquals("u41", truncated)
+    }
+
+    @Test
     fun `absent type fields all null - no guessing no defaults`() {
         // v4 §2.2 硬契约：服务端不下发即 null，不猜测不默认（R1 实证截断响应未见这些键）
         val json = """{"rollcalls":[{"id":9,"courseId":228709}]}"""
