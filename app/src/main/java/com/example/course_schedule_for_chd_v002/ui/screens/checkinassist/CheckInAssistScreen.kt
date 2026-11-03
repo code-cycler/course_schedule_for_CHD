@@ -6,10 +6,13 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,9 +21,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -28,6 +34,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -43,6 +51,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,6 +65,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -69,7 +80,13 @@ import com.example.course_schedule_for_chd_v002.util.AppLogger
 import org.koin.androidx.compose.koinViewModel
 
 /**
- * [v114] 签到辅助主界面：位置列表 + 设置区 + 权限状态 + 模拟触发
+ * [v114] 签到辅助主界面
+ * [v152] E5 六分区信息架构重组（L1 §6.1，破坏式更新）：
+ * 顶部 NLS 警示条之下依次为——
+ * ① 状态总览（四芯片只读汇总）→ 手动提交（二维码）→ ② 签到历史 → ③ 使用手册入口 →
+ * ④ 畅课连接与轮询（原「设置」+「轮询通道」+「权限状态」三区合并）→ ⑤ 签到位置 →
+ * ⑥ 开发者选项（默认折叠，开发向按钮藏不删）。
+ * 共 7 个可见分组（手动提交算常用功能独立分区，不计入六分区）。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -79,6 +96,8 @@ fun CheckInAssistScreen(
     onNavigateToQrScanTest: () -> Unit = {},
     // [v152] E3 手动提交入口组：条目点击 → qr_submit 深链（rollcallId + courseHint）
     onNavigateToQrSubmit: (String, String?) -> Unit = { _, _ -> },
+    // [v152] E5 分区 3：使用手册入口 → ManualScreen
+    onNavigateToManual: () -> Unit = {},
     viewModel: CheckInAssistViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -326,7 +345,7 @@ fun CheckInAssistScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
         ) {
-            // ===== [v126] NLS 疑似未绑定警示条（>24h 无心跳） =====
+            // ===== [v126] NLS 疑似未绑定警示条（>24h 无心跳；E5 重组后维持页面顶部） =====
             if (state.nlsSuspectUnbound) {
                 Card(
                     modifier = Modifier
@@ -362,18 +381,323 @@ fun CheckInAssistScreen(
                 }
             }
 
-            // ===== 权限状态区 =====
+            // ===== [v152] E5 分区 1 · 状态总览（L1 §6.1：四状态芯片只读汇总，一屏看健康度）=====
+            SectionHeader("状态总览", "四项核心状态与健康度一览")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                StatusOverviewChip(
+                    label = "畅课连接",
+                    ok = state.tronClassConnected,
+                    okText = "已连接",
+                    badText = "未连接",
+                    modifier = Modifier.weight(1f)
+                )
+                StatusOverviewChip(
+                    label = "轮询通道",
+                    ok = state.pollingEnabled,
+                    okText = "开",
+                    badText = "关",
+                    modifier = Modifier.weight(1f)
+                )
+                StatusOverviewChip(
+                    label = "自动签到",
+                    ok = state.autoSubmitEnabled,
+                    okText = "开",
+                    badText = "关",
+                    modifier = Modifier.weight(1f)
+                )
+                StatusOverviewChip(
+                    label = "通知监听",
+                    ok = state.notificationListenerEnabled,
+                    okText = "正常",
+                    badText = "未授权",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // ===== [v152] E3 手动提交（二维码代提交入口组；E5 重组为独立分区，置于历史之前）=====
+            SectionHeader("手动提交（二维码）", "检出未自动处理的签到，点按拍码补交")
+            if (state.manualSubmitEntries.isEmpty()) {
+                Text(
+                    "暂无可提交的签到——先连接畅课并保持轮询开启，检出签到后会出现在这里",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                state.manualSubmitEntries.forEach { entry ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .clickable {
+                                onNavigateToQrSubmit(entry.rollcallId, entry.courseHint)
+                            }
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                entry.courseHint ?: "签到 ${entry.rollcallId}",
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                buildString {
+                                    append("签到号 ${entry.rollcallId} · ${entry.kind.name}")
+                                    append(" · ").append(
+                                        java.text.SimpleDateFormat(
+                                            "HH:mm", java.util.Locale.getDefault()
+                                        ).format(java.util.Date(entry.detectedAt))
+                                    )
+                                    append(" 检出")
+                                    if (entry.statusUnknown) append(" · 状态未知，可能已关闭")
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (entry.statusUnknown) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                "点条目进入拍码/相册/粘贴提交页；二维码有时效（秒级），检出后尽快提交",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(Modifier.height(16.dp))
+
+            // ===== [v152] E5 分区 2 · 签到历史卡片（E4 建区迁位至状态总览/手动提交之后）=====
+            var historyExpandedUi by remember { mutableStateOf(false) }
+            SectionHeader("签到历史", "自动/手动签到记录与数据导出（已脱敏）")
+            if (state.history.isEmpty()) {
+                Text(
+                    "暂无签到记录",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                state.history.forEach { row -> CheckInHistoryRow(row) }
+                TextButton(onClick = {
+                    historyExpandedUi = !historyExpandedUi
+                    if (historyExpandedUi) viewModel.expandHistory() else viewModel.collapseHistory()
+                }) {
+                    Text(if (historyExpandedUi) "收起" else "查看全部")
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val ts = java.text.SimpleDateFormat(
+                            "yyyyMMdd_HHmmss", java.util.Locale.getDefault()
+                        ).format(java.util.Date())
+                        exportCheckInLauncher.launch("chd_checkin_export_$ts.json")
+                    },
+                    enabled = !state.exportInProgress,
+                    modifier = Modifier.weight(1f)
+                ) { Text(if (state.exportInProgress) "导出中…" else "导出（另存）") }
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            val intent = viewModel.prepareShareIntent()
+                            intent?.let {
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent.createChooser(it, "分享签到数据")
+                                    )
+                                }.onFailure { viewModel.notifyMessage("无法启动分享：${it.message}") }
+                            }
+                        }
+                    },
+                    enabled = !state.exportInProgress,
+                    modifier = Modifier.weight(1f)
+                ) { Text("分享") }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            // ===== [v152] E5 分区 3 · 使用手册入口（L1 §6.1：顶部显眼按钮 → ManualScreen）=====
+            SectionHeader("使用手册", "控件用法与时机速查")
+            Button(
+                onClick = onNavigateToManual,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("打开使用手册") }
+
+            Spacer(Modifier.height(16.dp))
+
+            // ===== [v152] E5 分区 4 · 畅课连接与轮询（原「设置」+「轮询通道」合并，权限状态归并于此）=====
+            SectionHeader("畅课连接与轮询", "连接畅课、轮询与触发行为配置")
+            if (!state.tronClassConnected) {
+                OutlinedButton(
+                    onClick = onNavigateToConnect,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("连接畅课账号（轮询前置）") }
+                Text(
+                    "畅课通知被吞/文案不命中时的兜底通道：登录一次畅课，上课时段自动查询签到状态",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("畅课已连接")
+                    Row {
+                        // [v136] C1：连接活性随时可验（token 失效/域名不可达不再等课时窗口才暴露）
+                        TextButton(onClick = viewModel::testTronClassConnection) { Text("测试连接") }
+                        TextButton(onClick = viewModel::disconnectTronClass) { Text("断开") }
+                    }
+                }
+                state.connectionTestResult?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("课时有窗轮询畅课签到")
+                        Text(
+                            // [v152] E5 真删过时文案「每 30 秒查一次」，对齐 v148 自适应两档
+                            // （TronClassPoller.adaptiveTickMs：常态 30s，检出进行中签到 15s）
+                            "课前 5 分钟至课后 10 分钟自动查询；常态约 30 秒一次，" +
+                                "检出进行中签到加密至 15 秒；无课时段不请求",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.pollingEnabled,
+                        onCheckedChange = viewModel::setPollingEnabled
+                    )
+                }
+                // [v139] C4 自动签到开关（GPS 雷达自动提交；依赖轮询通道发现签到）
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("自动签到（GPS 雷达）")
+                        Text(
+                            "轮询发现 GPS 雷达签到后，用已保存位置自动提交（坐标转 GCJ-02，附匹配依据通知）；" +
+                                "蓝牙雷达、超出范围或位置不唯一时不盲试，改为提醒你手动处理",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.autoSubmitEnabled,
+                        onCheckedChange = viewModel::setAutoSubmitEnabled
+                    )
+                }
+                // [v138] C2 停滞警示条（grill Q6：窗内心跳缺失超两拍——服务死了可见可定位）
+                if (state.pollingEnabled && state.pollingStalled) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "⚠ 课时窗口内轮询心跳缺失——服务可能已被系统终止，尝试重新开启轮询开关",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+            // [v143] C5 全屏渠道降级警示（A5' step3；假设 G 实证 MagicOS 自动降 HIGH→DEFAULT，
+            // 降级后强通知自动回退横幅不静默，但息屏点亮全屏的触达保底需要用户手动开「紧急」）
+            if (state.fullscreenChannelDegraded) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "⚠ 全屏强提醒被系统降级为普通通知（息屏无法点亮全屏）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = viewModel::openFullscreenChannelSettings) {
+                        Text("去开启")
+                    }
+                }
+            }
+
+            // —— 触发行为（原「设置区」内容并入本分区）——
+            Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("权限状态", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text("收到签到触发后自动打开畅课")
+                Switch(
+                    checked = state.settings.autoOpenChaoqing,
+                    onCheckedChange = { viewModel.updateSettings(autoOpenChaoqing = it) }
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            // [v133] 拖动过程只改内存 state、松手 onValueChangeFinished 才落盘一次
+            // （此前每 tick 写一次 DataStore，实测拖一下 1.4 秒约 40 次写盘）
+            var durationInput by remember { mutableStateOf<Float?>(null) }
+            Text("虚拟定位保持时长：${(durationInput?.toInt()) ?: state.settings.mockDurationMinutes} 分钟")
+            Slider(
+                value = durationInput ?: state.settings.mockDurationMinutes.toFloat(),
+                onValueChange = { durationInput = it },
+                onValueChangeFinished = {
+                    durationInput?.let { viewModel.updateSettings(mockDurationMinutes = it.toInt()) }
+                    durationInput = null
+                },
+                valueRange = 1f..10f,
+                steps = 8
+            )
+
+            Spacer(Modifier.height(8.dp))
+            // 签到通知关键字（可配置）：本地 state 避免 DataStore 往返导致光标跳动
+            var keywordsInput by remember { mutableStateOf<String?>(null) }
+            OutlinedTextField(
+                value = keywordsInput ?: state.keywordsText,
+                onValueChange = {
+                    keywordsInput = it
+                    viewModel.updateKeywords(it)
+                },
+                label = { Text("签到通知关键字（逗号分隔）") },
+                placeholder = { Text("签到,考勤,点名") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                "命中任一关键字即视为签到通知；开学收到真实签到后可按实际文案调整",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            // —— 前置权限（原「权限状态」六行归并进本分区：轮询/触发链路的前提，点击行可修复）——
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("前置权限", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.titleSmall)
                 IconButton(onClick = { viewModel.refreshPermissions() }) {
                     Icon(Icons.Filled.Refresh, contentDescription = "刷新权限状态")
                 }
             }
-            Spacer(Modifier.height(8.dp))
             PermissionStatusRow(
                 ok = state.mockAppEnabled,
                 label = "模拟位置应用",
@@ -444,371 +768,14 @@ fun CheckInAssistScreen(
 
             Spacer(Modifier.height(16.dp))
 
-            // ===== 设置区 =====
-            Text("设置", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
+            // ===== [v152] E5 分区 5 · 签到位置（现状保留迁位）=====
+            SectionHeader("签到位置（${state.locations.size}）", "保存常用位置并一键选用触发")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("收到签到触发后自动打开畅课")
-                Switch(
-                    checked = state.settings.autoOpenChaoqing,
-                    onCheckedChange = { viewModel.updateSettings(autoOpenChaoqing = it) }
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            // [v133] 拖动过程只改内存 state、松手 onValueChangeFinished 才落盘一次
-            // （此前每 tick 写一次 DataStore，实测拖一下 1.4 秒约 40 次写盘）
-            var durationInput by remember { mutableStateOf<Float?>(null) }
-            Text("虚拟定位保持时长：${(durationInput?.toInt()) ?: state.settings.mockDurationMinutes} 分钟")
-            Slider(
-                value = durationInput ?: state.settings.mockDurationMinutes.toFloat(),
-                onValueChange = { durationInput = it },
-                onValueChangeFinished = {
-                    durationInput?.let { viewModel.updateSettings(mockDurationMinutes = it.toInt()) }
-                    durationInput = null
-                },
-                valueRange = 1f..10f,
-                steps = 8
-            )
-
-            Spacer(Modifier.height(8.dp))
-            // 签到通知关键字（可配置）：本地 state 避免 DataStore 往返导致光标跳动
-            var keywordsInput by remember { mutableStateOf<String?>(null) }
-            OutlinedTextField(
-                value = keywordsInput ?: state.keywordsText,
-                onValueChange = {
-                    keywordsInput = it
-                    viewModel.updateKeywords(it)
-                },
-                label = { Text("签到通知关键字（逗号分隔）") },
-                placeholder = { Text("签到,考勤,点名") },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Text(
-                "命中任一关键字即视为签到通知；开学收到真实签到后可按实际文案调整",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(Modifier.height(16.dp))
-
-            // ===== [v129] 轮询通道（B5 第二监听：课时有窗时主动查畅课签到）=====
-            Text("轮询通道（第二监听）", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            if (!state.tronClassConnected) {
-                OutlinedButton(
-                    onClick = onNavigateToConnect,
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("连接畅课账号（轮询前置）") }
-                Text(
-                    "畅课通知被吞/文案不命中时的兜底通道：登录一次畅课，上课时段自动查询签到状态",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("畅课已连接")
-                    Row {
-                        // [v136] C1：连接活性随时可验（token 失效/域名不可达不再等课时窗口才暴露）
-                        TextButton(onClick = viewModel::testTronClassConnection) { Text("测试连接") }
-                        TextButton(onClick = viewModel::disconnectTronClass) { Text("断开") }
-                    }
-                }
-                state.connectionTestResult?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("课时有窗轮询畅课签到")
-                        Text(
-                            "课前 5 分钟至课后 10 分钟，每 30 秒查一次；无课时段不请求",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = state.pollingEnabled,
-                        onCheckedChange = viewModel::setPollingEnabled
-                    )
-                }
-                // [v139] C4 自动签到开关（GPS 雷达自动提交；依赖轮询通道发现签到）
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("自动签到（GPS 雷达）")
-                        Text(
-                            "轮询发现 GPS 雷达签到后，用已保存位置自动提交（坐标转 GCJ-02，附匹配依据通知）；" +
-                                "蓝牙雷达、超出范围或位置不唯一时不盲试，改为提醒你手动处理",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = state.autoSubmitEnabled,
-                        onCheckedChange = viewModel::setAutoSubmitEnabled
-                    )
-                }
-                // [v138] C2 停滞警示条（grill Q6：窗内心跳缺失超两拍——服务死了可见可定位）
-                if (state.pollingEnabled && state.pollingStalled) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "⚠ 课时窗口内轮询心跳缺失——服务可能已被系统终止，尝试重新开启轮询开关",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-
-            // [v143] C5 全屏渠道降级警示（A5' step3；假设 G 实证 MagicOS 自动降 HIGH→DEFAULT，
-            // 降级后强通知自动回退横幅不静默，但息屏点亮全屏的触达保底需要用户手动开「紧急」）
-            if (state.fullscreenChannelDegraded) {
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "⚠ 全屏强提醒被系统降级为普通通知（息屏无法点亮全屏）",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = viewModel::openFullscreenChannelSettings) {
-                        Text("去开启")
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            // ===== [v152] E3 手动提交（二维码代提交入口组，L1 §4 双兜底数据源）=====
-            Text("手动提交（二维码）", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            if (state.manualSubmitEntries.isEmpty()) {
-                Text(
-                    "暂无可提交的签到——先连接畅课并保持轮询开启，检出签到后会出现在这里",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                state.manualSubmitEntries.forEach { entry ->
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                            .clickable {
-                                onNavigateToQrSubmit(entry.rollcallId, entry.courseHint)
-                            }
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                entry.courseHint ?: "签到 ${entry.rollcallId}",
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                buildString {
-                                    append("签到号 ${entry.rollcallId} · ${entry.kind.name}")
-                                    append(" · ").append(
-                                        java.text.SimpleDateFormat(
-                                            "HH:mm", java.util.Locale.getDefault()
-                                        ).format(java.util.Date(entry.detectedAt))
-                                    )
-                                    append(" 检出")
-                                    if (entry.statusUnknown) append(" · 状态未知，可能已关闭")
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (entry.statusUnknown) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-            Text(
-                "点条目进入拍码/相册/粘贴提交页；二维码有时效（秒级），检出后尽快提交",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(Modifier.height(16.dp))
-
-            // ===== [v152] E4 签到历史卡片（L1 §6.1 分区 2：最近 10 条 + 查看全部 + 导出/分享；
-            //      本批临时挂载于手动提交区之后，E5 六分区重组时统一移位） =====
-            var historyExpandedUi by remember { mutableStateOf(false) }
-            Text("签到历史", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-            Text(
-                "自动/手动签到记录与数据导出（已脱敏）",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(8.dp))
-            if (state.history.isEmpty()) {
-                Text(
-                    "暂无签到记录",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                state.history.forEach { row -> CheckInHistoryRow(row) }
-                TextButton(onClick = {
-                    historyExpandedUi = !historyExpandedUi
-                    if (historyExpandedUi) viewModel.expandHistory() else viewModel.collapseHistory()
-                }) {
-                    Text(if (historyExpandedUi) "收起" else "查看全部")
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        val ts = java.text.SimpleDateFormat(
-                            "yyyyMMdd_HHmmss", java.util.Locale.getDefault()
-                        ).format(java.util.Date())
-                        exportCheckInLauncher.launch("chd_checkin_export_$ts.json")
-                    },
-                    enabled = !state.exportInProgress,
-                    modifier = Modifier.weight(1f)
-                ) { Text(if (state.exportInProgress) "导出中…" else "导出（另存）") }
-                OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            val intent = viewModel.prepareShareIntent()
-                            intent?.let {
-                                runCatching {
-                                    context.startActivity(
-                                        android.content.Intent.createChooser(it, "分享签到数据")
-                                    )
-                                }.onFailure { viewModel.notifyMessage("无法启动分享：${it.message}") }
-                            }
-                        }
-                    },
-                    enabled = !state.exportInProgress,
-                    modifier = Modifier.weight(1f)
-                ) { Text("分享") }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            // ===== 模拟触发 =====
-            Button(
-                onClick = {
-                    viewModel.refreshPermissions()
-                    viewModel.triggerMock()
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Filled.LocationOn, contentDescription = null)
-                Spacer(Modifier.size(8.dp))
-                Text("模拟签到触发")
-            }
-            // [v114] 手动停止虚拟定位（会话激活时可用）
-            if (state.mockLocationActive) {
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = viewModel::stopMock,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("■  停止虚拟定位", color = MaterialTheme.colorScheme.error)
-                }
-            }
-
-            Spacer(Modifier.height(20.dp))
-
-            // ===== [v126] 测试与调试（全部手机端自助，不依赖电脑） =====
-            Text("测试与调试", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = viewModel::sendTestNotification,
-                    modifier = Modifier.weight(1f)
-                ) { Text("端到端测试通知") }
-                OutlinedButton(
-                    onClick = viewModel::verifyNlsBinding,
-                    modifier = Modifier.weight(1f)
-                ) { Text("验证监听绑定") }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = viewModel::openNotificationLog,
-                    modifier = Modifier.weight(1f)
-                ) { Text("畅课通知记录（${state.notificationLog.size}）") }
-                OutlinedButton(
-                    onClick = {
-                        val ts = java.text.SimpleDateFormat(
-                            "yyyyMMdd_HHmmss", java.util.Locale.getDefault()
-                        ).format(java.util.Date())
-                        exportLauncher.launch("checkin_locations_$ts.json")
-                    },
-                    modifier = Modifier.weight(1f)
-                ) { Text("位置导出") }
-            }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = { importLauncher.launch(arrayOf("application/json")) },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("位置导入（换机迁移）") }
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = {
-                    scope.launch {
-                        val result = com.example.course_schedule_for_chd_v002.util.LogExporter.exportLogs(context)
-                        if (result.success) {
-                            viewModel.notifyMessage("日志已导出：${result.file?.name}（${result.formattedSize}）")
-                        } else {
-                            viewModel.notifyMessage("日志导出失败：${result.error ?: "未知错误"}")
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("导出日志（含触发管线事件）") }
-            Spacer(Modifier.height(8.dp))
-            // [v152] E1 识别栈实测闸门入口
-            OutlinedButton(
-                onClick = onNavigateToQrScanTest,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("QR 识别测试") }
-
-            Spacer(Modifier.height(20.dp))
-
-            // ===== 位置列表 =====
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("签到位置（${state.locations.size}）", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Text("位置列表", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.titleSmall)
                 IconButton(onClick = { viewModel.openEditor(null) }) {
                     Icon(Icons.Filled.Add, contentDescription = "新增")
                 }
@@ -875,7 +842,182 @@ fun CheckInAssistScreen(
             } else {
                 state.locations.forEach { loc -> LocationCard(loc, viewModel) }
             }
+
+            Spacer(Modifier.height(16.dp))
+
+            // ===== [v152] E5 分区 6 · 开发者选项（默认折叠；L1 §6.1 开发向按钮藏不删）=====
+            var devExpanded by remember { mutableStateOf(false) }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { devExpanded = !devExpanded },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("开发者选项", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "装机核验与故障排查工具",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    if (devExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                    contentDescription = if (devExpanded) "收起开发者选项" else "展开开发者选项"
+                )
+            }
+            AnimatedVisibility(visible = devExpanded) {
+                Column {
+                    Spacer(Modifier.height(8.dp))
+                    // [v126] 测试与调试（全部手机端自助，不依赖电脑）
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = viewModel::sendTestNotification,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("端到端测试通知") }
+                        OutlinedButton(
+                            onClick = viewModel::verifyNlsBinding,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("验证监听绑定") }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    // 模拟触发（E5 由页面主区迁入折叠区）
+                    Button(
+                        onClick = {
+                            viewModel.refreshPermissions()
+                            viewModel.triggerMock()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.LocationOn, contentDescription = null)
+                        Spacer(Modifier.size(8.dp))
+                        Text("模拟签到触发")
+                    }
+                    // [v114] 手动停止虚拟定位（会话激活时可用）
+                    if (state.mockLocationActive) {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = viewModel::stopMock,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("■  停止虚拟定位", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = viewModel::openNotificationLog,
+                            modifier = Modifier.weight(1f)
+                        ) { Text("畅课通知记录（${state.notificationLog.size}）") }
+                        OutlinedButton(
+                            onClick = {
+                                val ts = java.text.SimpleDateFormat(
+                                    "yyyyMMdd_HHmmss", java.util.Locale.getDefault()
+                                ).format(java.util.Date())
+                                exportLauncher.launch("checkin_locations_$ts.json")
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("位置导出") }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { importLauncher.launch(arrayOf("application/json")) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("位置导入（换机迁移）") }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                val result = com.example.course_schedule_for_chd_v002.util.LogExporter.exportLogs(context)
+                                if (result.success) {
+                                    viewModel.notifyMessage("日志已导出：${result.file?.name}（${result.formattedSize}）")
+                                } else {
+                                    viewModel.notifyMessage("日志导出失败：${result.error ?: "未知错误"}")
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("导出日志（含触发管线事件）") }
+                    Spacer(Modifier.height(8.dp))
+                    // [v152] E1 识别栈实测闸门入口
+                    OutlinedButton(
+                        onClick = onNavigateToQrScanTest,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("QR 识别测试") }
+                }
+            }
+
             Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+/**
+ * [v152] E5 分区标题 + 副文案（L1 §6.2：每分区标题下一句 ≤20 字，手册集中原则的页面侧轻提示）。
+ */
+@Composable
+private fun SectionHeader(title: String, subtitle: String) {
+    Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+    Text(
+        subtitle,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(Modifier.height(8.dp))
+}
+
+/**
+ * [v152] E5 分区 1 状态芯片：只读汇总，不承载操作（操作入口在对应分区）。
+ */
+@Composable
+private fun StatusOverviewChip(
+    label: String,
+    ok: Boolean,
+    okText: String,
+    badText: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = if (ok) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        }
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (ok) Color(0xFF4CAF50) else MaterialTheme.colorScheme.error
+                        )
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    if (ok) okText else badText,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium
+                )
+            }
         }
     }
 }

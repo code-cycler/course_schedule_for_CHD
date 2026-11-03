@@ -45,6 +45,11 @@ sealed class Screen(val route: String) {
     object QrScanTest : Screen("qr_scan_test")
 
     /**
+     * [v152] E5 使用手册屏（L1 §6.3：静态数据结构，独立路由不进 UiState）。
+     */
+    object Manual : Screen("manual")
+
+    /**
      * [v152] E3 二维码代提交屏（L1 §4 深链契约：`qr_submit/{rollcallId}?courseHint=`，
      * 通知与手动入口共用）。rollcallId 为路径参数必填——无深链 id 场景用 [NONE] 占位，
      * 屏内按 null 处理（一致性警示只对深链 id 生效）；courseHint 为 query 参数可选

@@ -25,6 +25,7 @@ import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPrefe
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
 import com.example.course_schedule_for_chd_v002.ui.components.CrashReportDialog
 import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreen
+import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.ManualScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.TronClassConnectScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrScanTestScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitScreen
@@ -153,8 +154,15 @@ fun AppNavigation(
                 // [v152] E3 手动提交入口：条目点击 → qr_submit 深链（带 rollcallId + courseHint）
                 onNavigateToQrSubmit = { rollcallId, courseHint ->
                     navController.navigate(Screen.QrSubmit.createRoute(rollcallId, courseHint))
-                }
+                },
+                // [v152] E5 分区 3 使用手册入口
+                onNavigateToManual = { navController.navigate(Screen.Manual.route) }
             )
+        }
+
+        // [v152] E5 使用手册屏（静态分节列表，不进 UiState）
+        composable(Screen.Manual.route) {
+            ManualScreen(onBack = { navController.popBackStack() })
         }
 
         // [v129] B5 畅课连接页（登录捕获 token 供轮询）

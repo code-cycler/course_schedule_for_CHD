@@ -215,21 +215,44 @@ fun QrSubmitScreen(
                 .padding(16.dp)
                 .verticalScroll(rememberScrollState())
         ) {
-            state.courseHint?.let {
-                Text(
-                    "本场签到：$it",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
+            // ===== [v152] E5 视觉修复①：屏头签到上下文条（courseHint + rollcallId，
+            //      深链或手动入口带入时展示；原来只显示 courseHint 漏了签到号）=====
+            if (state.courseHint != null || state.deepLinkRollcallId != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        state.courseHint?.let {
+                            Text(
+                                "本场签到：$it",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        state.deepLinkRollcallId?.let {
+                            Text(
+                                "签到号 $it",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
             }
 
             // ===== ① 拍码区（视觉优先；denied → 降级卡）=====
+            // [v152] E5 视觉修复②：预览高度 240→220 + 下方间距 12→16，消除相册按钮/
+            // 粘贴输入框对预览区的压边侵入
             if (hasCameraPermission) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(240.dp)
+                        .height(220.dp)
                 ) {
                     AndroidView(
                         factory = { ctx ->
@@ -289,7 +312,7 @@ fun QrSubmitScreen(
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
 
             // ===== ② 相册入口 =====
             OutlinedButton(
@@ -302,7 +325,7 @@ fun QrSubmitScreen(
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (galleryBusy) "相册识别中…" else "从相册选二维码图识别") }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
 
             // ===== ③ 粘贴入口：输入即时解析反馈 =====
             OutlinedTextField(
@@ -319,7 +342,7 @@ fun QrSubmitScreen(
                 ParseFeedbackText(state)
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
 
             // ===== 解析预览卡（三入口共用单源；拍码/相册来源也在此反馈）=====
             if (state.rawSource != QrSubmitViewModel.SOURCE_PASTE) {
