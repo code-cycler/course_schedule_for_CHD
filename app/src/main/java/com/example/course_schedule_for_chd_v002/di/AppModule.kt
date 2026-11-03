@@ -106,6 +106,16 @@ val appModule = module {
         )
     }
 
+    // [v151] F3 数字码代提交器（通知直输链用；deviceId 与三类签到同身份——ADR-0010 决策 5）
+    single {
+        val prefs = get<com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences>()
+        com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter(
+            baseUrl = { runBlocking { prefs.tronClassBaseUrl.firstOrNull() } },
+            token = { runBlocking { prefs.tronClassToken.firstOrNull() } },
+            deviceIdProvider = { prefs.getOrCreateCheckInDeviceId() }
+        )
+    }
+
     // ViewModels
     viewModel { LoginViewModel(get(), get()) }
     // [v129] B5 畅课连接页

@@ -13,6 +13,7 @@ import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerEv
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerSource
 import com.example.course_schedule_for_chd_v002.service.checkin.CourseTitleMatcher
 import com.example.course_schedule_for_chd_v002.service.checkin.auto.AutoCheckInResult
+import com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeNotifications
 import com.example.course_schedule_for_chd_v002.service.checkin.auto.notificationReason
 import com.example.course_schedule_for_chd_v002.service.checkin.auto.notificationTitle
 import com.example.course_schedule_for_chd_v002.util.AppLogger
@@ -232,18 +233,18 @@ class PollingService : Service() {
                                         )
                                     }
                                     is AutoCheckInResult.Skipped.NumberDetected -> {
-                                        // [v151] F2（ADR-0013 决策 3）：number 引导通知——不回落
-                                        // 旧管线（Mock 定位链对数字签到无意义，且防 11-03 误导横幅
-                                        // + 后台引导横幅叠加复发）；普通 HIGH 通知非全屏（数字窗口
-                                        // 5 分钟，F020 将在此通知上加 RemoteInput 直输 4 位码）
+                                        // [v151] F2+F3（ADR-0013 决策 3）：number 引导通知（带
+                                        // RemoteInput 直输 4 位码 action，F020）——不回落旧管线
+                                        // （Mock 定位链对数字签到无意义，且防 11-03 误导横幅 +
+                                        // 后台引导横幅叠加复发）；普通 HIGH 通知非全屏（数字窗口
+                                        // 5 分钟，直输回执压到 ~10 秒级）
                                         handledByAuto = true
-                                        CheckInGuidance.post(
-                                            this,
+                                        NumberCodeNotifications.postGuidanceWithRemoteInput(
+                                            this, rollcallId, matchedHint,
                                             autoResult.notificationTitle() + (matchedHint?.let { "：$it" } ?: ""),
-                                            autoResult.notificationReason(),
-                                            notificationId = CheckInGuidance.notificationIdFor(rollcallId)
+                                            "${autoResult.notificationReason()}。点下方「输入数字码」可直接代提交"
                                         )
-                                        AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 数字引导通知（不回落旧管线）")
+                                        AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 数字直输引导通知（不回落旧管线）")
                                     }
                                     is AutoCheckInResult.Failed.SessionExpired -> {
                                         // L1 §2.2：自动链发现登录态失效 → 全屏提醒重连 + 停轮询

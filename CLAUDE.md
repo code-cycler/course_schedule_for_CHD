@@ -48,9 +48,9 @@ util/      ScriptInjector / TimeUtils / JsonUtils / Constants / WebViewLogger ..
 
 ## ⚠ 荣耀真机坑速查（SER-AN00 / MagicOS，连真机前先看）
 
-1. **重装/更新 APK 后 NLS 不自动重绑**：装机/更新后系统不给 `CheckInNotificationListener` 建绑定（`onNotificationPosted` 完全不触发），即使它在授权列表里。恢复 = 重启手机，或在「通知使用权」里关掉再重开本应用。验证 = `adb shell dumpsys notification | grep CheckInNotificationListener`，看它在不在 "Live notification listeners"。轮询通道不受影响。
-2. **新建 HIGH 渠道被自动降级**：MagicOS 把新渠道 importance 从 4 降到 3（mOriginalImp=4→mImportance=3），full-screen intent 静默失效。应用层对策已内建（importance 检测 + 回退横幅 + 渠道设置深链，[v143]）。核查 = `adb shell dumpsys notification | grep -A3 fullscreen`。
-3. **requestRebind() 程序化重绑无效**：调用成功但不触发系统重绑（2026-10-14 实证），只能引导用户手动。代码保留无害。
+1. **重装/更新 APK 后 NLS 不自动重绑**：装机/更新后系统不给 `CheckInNotificationListener` 建绑定（`onNotificationPosted` 完全不触发），即使它在授权列表里。恢复 = 重启手机，或在「通知使用权」里关掉再重开本应用；**adb 快速恢复（2026-11-03 实证）**：`adb shell cmd notification disallow_listener <pkg>/<cls>` 再 `allow_listener <pkg>/<cls>`（异步生效，等 2–5s），免重启免手动。验证 = `adb shell dumpsys notification | grep CheckInNotificationListener`，看它在不在 "Live notification listeners"。轮询通道不受影响。
+2. **新建 HIGH 渠道被自动降级**：MagicOS 把新渠道 importance 从 4 降到 3（mOriginalImp=4→mImportance=3），full-screen intent 静默失效。应用层对策已内建（importance 检测 + 回退横幅 + 渠道设置深链，[v143]）。核查 = `adb shell dumpsys notification | grep -A3 fullscreen`。新通知族**优先挂老渠道**（[v151] RemoteInput 通知即挂 checkin_assist_alert_channel）。
+3. **requestRebind() 程序化重绑无效**：调用成功但不触发系统重绑（2026-10-14 实证），只能引导用户手动或 adb（见坑 1）。代码保留无害。
 4. **BOOT_COMPLETED 被荣耀 BootProxy 扣留**：需用户开「自启动」权限后才放行（"don't meet cpuload" 日志可见）。
 5. **增量构建残包装不上**：非 clean 构建偶发 `INSTALL_PARSE_FAILED`（残包无 manifest/缺 dex）——必须 `--stop && clean assembleDebug` + `verify_apk.sh`（见上节坑 5）。
 6. **uiautomator dump 对 Compose 树不稳**：偶发元素 bounds 只有 6px 高（假坐标）、dump 时机漂移漏元素——对策 = 重新 dump 再定位，别信单次 dump 的可疑坐标。

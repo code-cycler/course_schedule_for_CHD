@@ -68,6 +68,9 @@ class UserPreferences(private val context: Context) {
         private val KEY_POLLING_ENABLED = booleanPreferencesKey("checkin_polling_enabled")
         // [v139] C4 自动签到：提交开关 + 设备标识（L1 §2.3：UUID v4 首次生成永不变更，不采集真实设备标识）
         private val KEY_AUTO_SUBMIT_ENABLED = booleanPreferencesKey("checkin_auto_submit_enabled")
+
+        /** [v151] F3 数字码代提交首次确认态（ADR-0013 决策 5） */
+        private val KEY_NUMBER_SUBMIT_CONFIRMED = booleanPreferencesKey("checkin_number_submit_confirmed")
         private val KEY_CHECKIN_DEVICE_ID = stringPreferencesKey("checkin_device_id")
         // 默认签到关键字（与 CheckInNotificationMatcher.DEFAULT_KEYWORDS_TEXT 保持一致）
         private const val DEFAULT_CHECKIN_KEYWORDS = "签到,考勤,点名"
@@ -913,6 +916,16 @@ class UserPreferences(private val context: Context) {
 
     suspend fun saveAutoSubmitEnabled(enabled: Boolean) {
         context.dataStore.edit { it[KEY_AUTO_SUBMIT_ENABLED] = enabled }
+    }
+
+    // ================ [v151] F3 数字码代提交（首次确认态，ADR-0013 决策 5）================
+
+    /** [v151] 数字码代提交首次风险确认态（一次性：确认后不再提示） */
+    val numberSubmitConfirmed: Flow<Boolean> =
+        context.dataStore.data.map { it[KEY_NUMBER_SUBMIT_CONFIRMED] ?: false }
+
+    suspend fun saveNumberSubmitConfirmed() {
+        context.dataStore.edit { it[KEY_NUMBER_SUBMIT_CONFIRMED] = true }
     }
 
     /**
