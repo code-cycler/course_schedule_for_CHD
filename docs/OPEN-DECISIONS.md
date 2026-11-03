@@ -95,13 +95,13 @@
 
 ---
 
-## 数字签到链路处置（分型防 404 + 手输码代提交兜底链）— 用户悬置待决策
+## 数字签到链路处置（分型防 404 + 手输码代提交兜底链）— 已解决（边界探索裁决）
 
-**Status:** deferred（2026-11-03 用户裁决「关于数字点名，稍后做决策」——confirm-number-checkin-v150 W00 要点 14 留空）
-**Why deferred:** 11-03 真机实录：数字签到（669759）被引擎误走雷达 answer 端点 → `HTTP 404 {"message":"Not Found"}` + 误导性「自动签到提交失败」横幅 + 后台引导横幅叠加；窗口仅 5 分钟（15:33:58–15:38:58），用户手动未及签上。修复方向已由 ADR-0010 决策 2/3 预设（假设 J 不成立 → 手输码代提交兜底链，RemoteInput 通知直输形态亦经 2026-11-03 小波裁决），未动工仅因用户推迟决策。
-**Current placeholder:** 维持现状（数字类型仍走雷达链 404 + 两横幅）；待决策项 = ① 分型分发（`source` 字段判型，number 不再打雷达 answer）② 手输兜底链（RemoteInput 直输 4 位码 → `PUT answer_number_rollcall {deviceId, numberCode}`，首次使用一次性风险确认——ADR-0010 决策 3）。假设 J 数据已裁决留痕：`student_rollcalls` 端点对 number 签到 `"number_code":null`、detail 无该键 → **学生端拿不到数字码，全自动不可行**（B5 §6.3 补记）。
+**Status:** resolved（2026-11-03 design-questionnaire `feature-number-checkin-boundary` W00 要点 4/5/6/7 勾选：F2 分型分发 + F3 RemoteInput 代提交链即行动工，边界定案见 [ADR-0013](../docs/adr/0013-number-checkin-remoteinput.md)。探索证据 [B6](../harness/design/checkin-assist-v2/B6-number-checkin-boundary-research.md)：厂商 2026-06-16 补丁（`student_rollcalls` → null + 同账号同场 10 次提交上限）关闭全部「无信息」路径，与 CHD 假设 J 观测交叉吻合。开放性由三条后继条目承接：广播机制 / api_version 观测 / 假设 K 上调。）
+**Why deferred（历史）:** 11-03 真机实录：数字签到（669759）被引擎误走雷达 answer 端点 → `HTTP 404 {"message":"Not Found"}` + 误导性「自动签到提交失败」横幅 + 后台引导横幅叠加；窗口仅 5 分钟（15:33:58–15:38:58），用户手动未及签上。修复方向已由 ADR-0010 决策 2/3 预设，未动工仅因用户推迟决策（「关于数字点名，稍后做决策」）。
+**Current placeholder:** 已解除——F2/F3 动工（v151）：①分型分发（`source` 判型，number 不打雷达 answer，横幅改引导）②RemoteInput 直输 4 位码 → `PUT answer_number_rollcall {deviceId, numberCode}` + 结果通知 + **10 次额度保护**（wrong_number_code 绝不自动重试）+ 首次使用一次性风险确认（ADR-0010 决策 3）。A2' 数字链计数 0/2 起算。
 **Reversibility:** 高——纯增量功能，不做不影响雷达链（11-03 已实证成功）。
-**Trigger — revisit when:** 用户发起「做数字链」决策；届时直接按 ADR-0010 决策 2/3 + 本条 Current placeholder 的实现要点动工。
+**Trigger — revisit when:** F2/F3 实现验收时回填结果；广播机制 / api_version / 假设 K 见各自条目。
 
 ---
 
@@ -112,3 +112,33 @@
 **Current placeholder:** 雷达 1/2；数字 0/2（链路悬置）。下次真实课堂雷达点名自动提交成功即满 2；失败则重计并按日志归因。
 **Reversibility:** 观察期计数本身无回退语义。
 **Trigger — revisit when:** 每次真实课堂自动签到结果落日志时更新计数；雷达满 2 后在 ADR-0008 补验收留痕。
+
+---
+
+## 同学间数字码共享广播机制 — 用户悬置（构想已记录）
+
+**Status:** deferred（2026-11-03 feature-number-checkin-boundary W00 补充声明：用户构想，「具体方案后续再考虑」）
+**Why deferred:** 设计要素全未定——通信载体（服务器中转 / P2P）、隐私边界（谁可见谁的码）、滥用防线（外班蹭签、假码污染）、可靠性；且属多用户协作功能，与现有纯单机架构差异大。
+**Current placeholder:** 仅构想留痕：在场同学经本 App 上报本课数字码 → 通信同步到其他 App 实例 → 代提交。TODO.md 已记设计连接项；不动工、不预先设计，等用户发起。
+**Reversibility:** 高——纯新方向，零现有代码依赖。
+**Trigger — revisit when:** 用户发起广播机制设计（说一声即启动）。
+
+---
+
+## api_version 降级旁路观测 — student_rollcalls 旧版本参数（数字码泄漏残留检查）
+
+**Status:** deferred（观测项；2026-11-03 feature-number-checkin-boundary W00 补充声明指令加入）
+**Why deferred:** 只能在真实数字签到窗口内观测（平时无进行中签到可读）；THU 情报提示厂商级修补通常覆盖版本面，预期大概率仍 null——价值 = 低成本排除「版本共存期旧接口漏修」这一最常见遗留旁路形态。
+**Current placeholder:** 下次真实数字签到时，探针对 `student_rollcalls` 附旧 `api_version` 参数 GET 一次（只读 GET、每 rollcall ≤3 次纪律内、cookie 不入日志）；结果落 [B6](../harness/design/checkin-assist-v2/B6-number-checkin-boundary-research.md) 补记。人工情报源并行：[THU repo Issues](https://github.com/hot-YUser/auto-rollcall-thu-tronclass/issues)（公告明示「重大发现欢迎开 Issue」；不做自动监控，人工偶发查看）。
+**Reversibility:** 观测项无回退语义。
+**Trigger — revisit when:** 下次真实数字签到窗口；或 THU Issues 出现新旁路报告时。
+
+---
+
+## 假设 K（二维码 data 学生端可见性）— 优先级上调（THU 情报）
+
+**Status:** deferred（2026-11-03 优先级上调：THU 失效公告明示「纯学生端 QR 自助解法——已知有人做到、原理未明，因此不写成不可能」）
+**Why deferred:** 假设 K 本身 pending 探针数据（v4 L0 假设台账）；THU 情报表明该方向存在非零可能性，若成立则 QR 场景全自动可行（`answer_qr_rollcall` 仅需 `{data, deviceId}`，ADR-0010 决策 1 已条件解除）。
+**Current placeholder:** 现有 RollcallProbe 预案已覆盖（新 rollcall 发现即三连探针，QR 签到自然被采 lite/detail/student 形态）——无需改代码，仅认知与分析优先级上调：QR 场景探针数据导出后**优先分析**。
+**Reversibility:** 高——纯观测。
+**Trigger — revisit when:** 下次真实二维码签到（探针数据到手即裁决）。

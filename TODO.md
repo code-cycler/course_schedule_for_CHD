@@ -56,6 +56,13 @@
 - [ ] **A4'' 必然失败场景测试**（W00 补充声明新增）：在场故意超范围错误坐标提交 → 验证 `radar_out_of_rollcall_scope` 真实路径 + 降级强通知 + 事后补签；错误尝试每场景 ≤ 1 次。——触发：探针批装机后，第一次在场的真实雷达点名。
 - [ ] **畅课版本漂移轻流程**：畅课升级（2.16.1 → 更新）后重拉 APK 静态校验四端点。——触发：探针/自动链异常排查时，或发现畅课版本号变化时。
 
+## 数字签到链 v151 动工 + 边界探索收口（design 2026-11-03 feature-number-checkin-boundary，见 [B6](../harness/design/checkin-assist-v2/B6-number-checkin-boundary-research.md) + [ADR-0013](../docs/adr/0013-number-checkin-remoteinput.md)）
+
+- [ ] **F2 分型分发（feature_list F019）**：`source`/`is_number` 判型 → number 类型不打雷达 answer（404 根除）+ 横幅改「检测到数字签到」引导文案。——核验：数字签到场景日志无 404、无误导性「提交失败」横幅；单测覆盖判型分发。
+- [ ] **F3 RemoteInput 代提交链（feature_list F020，依赖 F019）**：通知 RemoteInput 直输 4 位码 → `PUT answer_number_rollcall {deviceId, numberCode}`（cookie 通道 + Content-Type，v149 教训沿用）→ 结果通知；`wrong_number_code` 绝不自动重试（**10 次额度保护**，ADR-0013 决策 4）+ 首错附额度提示；首次使用一次性风险确认（ADR-0010 决策 3，文案补额度机制）。——核验：mockwebserver 全错误族单测 + 真机 RemoteInput 交互（荣耀 MagicOS 通知直输回执）。
+- [ ] **广播机制设计连接**（用户构想，悬置——OD 同源条目）：在场同学经本 App 上报本课数字码 → 通信同步到其他 App 实例代提交；**具体方案后续再考虑**（通信载体/隐私/滥用/可靠性全未设计）。——触发：用户发起设计时。
+- [ ] **api_version 降级旁路观测**：下次真实数字签到窗口内，探针对 `student_rollcalls` 附旧 `api_version` 参数 GET 一次（只读、≤3 次纪律内）；预期大概率仍 null，结果回填 B6。——触发：下次数字签到。
+
 ## 签到辅助 v3（design 2026-10-27 进行中，见 [harness/design/checkin-assist-v3/L0-vision-checkin-assist-v3.md](../harness/design/checkin-assist-v3/L0-vision-checkin-assist-v3.md))
 
 - [x] **L0 W00 处理 + 假设 F 裁决**（2026-10-27）：17:02 漏检双断点实证（通知零推送 + token 未落库轮询未运行）；ADR-0008（自动签到启动）、ADR-0009（地图选点回归）落盘；OPEN-DECISIONS 自动签订单向门解除；CONTEXT 签到辅助 / 畅课 / 签到位置 / 虚拟定位四节修订。
