@@ -150,6 +150,11 @@ fun CheckInAssistScreen(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri -> uri?.let(viewModel::exportLocationsTo) }
 
+    // [v152] E4 签到数据导出（SAF 另存 CreateDocument；对齐位置导出范式，ViewModel 写 Uri）
+    val exportCheckInLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> uri?.let(viewModel::exportCheckInData) }
+
     // 编辑器
     // [v141] C3 地图选点状态（Dialog 叠加在 sheet 上；选完回填 pendingMapPick）
     var mapPickerOpen by remember { mutableStateOf(false) }
@@ -649,6 +654,66 @@ fun CheckInAssistScreen(
 
             Spacer(Modifier.height(16.dp))
 
+            // ===== [v152] E4 签到历史卡片（L1 §6.1 分区 2：最近 10 条 + 查看全部 + 导出/分享；
+            //      本批临时挂载于手动提交区之后，E5 六分区重组时统一移位） =====
+            var historyExpandedUi by remember { mutableStateOf(false) }
+            Text("签到历史", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            Text(
+                "自动/手动签到记录与数据导出（已脱敏）",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            if (state.history.isEmpty()) {
+                Text(
+                    "暂无签到记录",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                state.history.forEach { row -> CheckInHistoryRow(row) }
+                TextButton(onClick = {
+                    historyExpandedUi = !historyExpandedUi
+                    if (historyExpandedUi) viewModel.expandHistory() else viewModel.collapseHistory()
+                }) {
+                    Text(if (historyExpandedUi) "收起" else "查看全部")
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val ts = java.text.SimpleDateFormat(
+                            "yyyyMMdd_HHmmss", java.util.Locale.getDefault()
+                        ).format(java.util.Date())
+                        exportCheckInLauncher.launch("chd_checkin_export_$ts.json")
+                    },
+                    enabled = !state.exportInProgress,
+                    modifier = Modifier.weight(1f)
+                ) { Text(if (state.exportInProgress) "导出中…" else "导出（另存）") }
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            val intent = viewModel.prepareShareIntent()
+                            intent?.let {
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent.createChooser(it, "分享签到数据")
+                                    )
+                                }.onFailure { viewModel.notifyMessage("无法启动分享：${it.message}") }
+                            }
+                        }
+                    },
+                    enabled = !state.exportInProgress,
+                    modifier = Modifier.weight(1f)
+                ) { Text("分享") }
+            }
+
+            Spacer(Modifier.height(16.dp))
+
             // ===== 模拟触发 =====
             Button(
                 onClick = {
@@ -811,6 +876,50 @@ fun CheckInAssistScreen(
                 state.locations.forEach { loc -> LocationCard(loc, viewModel) }
             }
             Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+/**
+ * [v152] E4 历史卡片单条：kind / outcome（含 errorCode）/ 时间 / channel / courseHint。
+ */
+@Composable
+private fun CheckInHistoryRow(
+    row: com.example.course_schedule_for_chd_v002.data.local.database.entity.CheckInHistoryEntity
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(
+                buildString {
+                    append("[${row.kind}] ")
+                    append(row.outcome)
+                    if (!row.errorCode.isNullOrBlank()) append(" · ${row.errorCode}")
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = if (row.outcome == "SUBMITTED") {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+            Text(
+                buildString {
+                    append(
+                        java.text.SimpleDateFormat(
+                            "MM-dd HH:mm", java.util.Locale.getDefault()
+                        ).format(java.util.Date(row.occurredAt))
+                    )
+                    append(" · ").append(row.channel)
+                    row.courseHint?.takeIf { it.isNotBlank() }?.let { append(" · ").append(it) }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

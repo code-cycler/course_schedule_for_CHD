@@ -153,8 +153,8 @@ val appModule = module {
         )
     }
 
-    // [v114] 签到辅助 ViewModel（[v152] E3 + 历史仓库：手动提交入口组双兜底源 2）
-    viewModel { CheckInAssistViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
+    // [v114] 签到辅助 ViewModel（[v152] E3 历史仓库 + [v152] E4 探针样本 store：导出链 probeSamples 节）
+    viewModel { CheckInAssistViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
 
     // [v152] E3 二维码代提交 ViewModel（三入口 + 首次确认 + Manual 历史；深链参数按位注入）
     viewModel { params ->

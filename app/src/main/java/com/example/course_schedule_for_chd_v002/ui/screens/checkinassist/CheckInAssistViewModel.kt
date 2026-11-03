@@ -17,7 +17,9 @@ import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerCo
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.selfTestText
 import com.example.course_schedule_for_chd_v002.service.mocklocation.MockLocationController
 import com.example.course_schedule_for_chd_v002.service.mocklocation.MockLocationService
+import com.example.course_schedule_for_chd_v002.util.CheckInDataExporter
 import com.example.course_schedule_for_chd_v002.util.PowerSaveWhitelist
+import com.example.course_schedule_for_chd_v002.util.AppLogger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,8 +42,16 @@ class CheckInAssistViewModel(
     private val nlsHealth: com.example.course_schedule_for_chd_v002.service.checkin.NlsHealthMonitor,
     private val tronClassPoller: com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassPoller,
     // [v152] E3 手动提交入口组双兜底源 2（历史表近 2h 检出查询）
-    private val checkInHistoryRepository: com.example.course_schedule_for_chd_v002.data.repository.CheckInHistoryRepository
+    private val checkInHistoryRepository: com.example.course_schedule_for_chd_v002.data.repository.CheckInHistoryRepository,
+    // [v152] E4 导出链 probeSamples 节数据源（JSONL 环形样本读取）
+    private val probeSampleStore: com.example.course_schedule_for_chd_v002.service.checkin.polling.ProbeSampleStore
 ) : ViewModel() {
+
+    /** [v152] E4 历史卡片默认展示条数（L1 §6.1 分区 2：最近 10 条） */
+    private companion object {
+        const val HISTORY_RECENT_LIMIT = 10
+        const val TAG = "CheckInDataExporter"
+    }
 
     private val _uiState = MutableStateFlow(CheckInAssistUiState())
     val uiState: StateFlow<CheckInAssistUiState> = _uiState.asStateFlow()
@@ -58,6 +68,117 @@ class CheckInAssistViewModel(
         checkPollingHealth() // [v138] C2 轮询停滞警示（进页即查一次）
         checkFullscreenChannel() // [v143] C5 全屏渠道降级警示（A5' step3）
         refreshManualSubmitEntries() // [v152] E3 手动提交入口组（进页即派生一次，回前台再刷）
+        observeHistory() // [v152] E4 签到历史摘要订阅（历史卡片）
+    }
+
+    /**
+     * [v152] E4 签到历史摘要订阅（L1 §6.1 分区 2：默认最近 [HISTORY_RECENT_LIMIT] 条）。
+     * 「查看全部」展开态（[historyExpanded]）时 Flow 发射不覆盖全量列表——避免持续发射
+     * 把 all() 结果冲回 10 条。
+     */
+    private var historyExpanded = false
+
+    private fun observeHistory() {
+        viewModelScope.launch {
+            checkInHistoryRepository.recent(HISTORY_RECENT_LIMIT).collect { list ->
+                if (!historyExpanded) {
+                    _uiState.update { it.copy(history = list) }
+                }
+            }
+        }
+    }
+
+    /** [v152] E4 「查看全部」：切全量（历史表无容量上限，一次性拉取；E5 重组时统一） */
+    fun expandHistory() {
+        historyExpanded = true
+        viewModelScope.launch {
+            val all = runCatching { checkInHistoryRepository.all() }
+                .onFailure { AppLogger.w(TAG, "拉取全部历史失败: ${it.message}") }
+                .getOrDefault(emptyList())
+            _uiState.update { it.copy(history = all) }
+        }
+    }
+
+    /** [v152] E4 「收起」：回到最近 [HISTORY_RECENT_LIMIT] 条（Flow 订阅恢复接管） */
+    fun collapseHistory() {
+        historyExpanded = false
+        viewModelScope.launch {
+            val recent = runCatching { checkInHistoryRepository.recent(HISTORY_RECENT_LIMIT).firstOrNull() }
+                .onFailure { AppLogger.w(TAG, "拉取最近历史失败: ${it.message}") }
+                .getOrNull().orEmpty()
+            _uiState.update { it.copy(history = recent) }
+        }
+    }
+
+    /**
+     * [v152] E4 三源组装导出 JSON（IO；脱敏在 [CheckInDataExporter.buildExportJson]
+     * 组装层结构性生效——L1 §5.4 五规则 + ADR-0014 决策 4 单向门）。
+     * 失败返回 null（message 通道提示）。
+     */
+    private suspend fun buildExportJsonOrNull(): String? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                CheckInDataExporter.buildExportJson(
+                    history = checkInHistoryRepository.all(),
+                    probeSamples = probeSampleStore.readAll(),
+                    notificationLog = _uiState.value.notificationLog,
+                    appVersion = CheckInDataExporter.readAppVersion(app),
+                    now = System.currentTimeMillis()
+                )
+            }.onFailure {
+                AppLogger.w(TAG, "组装导出 JSON 失败: ${it.message}")
+            }.getOrNull()
+        }
+
+    /**
+     * [v152] E4 SAF 另存通道（L1 §5.3）：UI 侧持 `CreateDocument("application/json")`
+     * launcher，用户选好位置回传 Uri 在此写入（对齐 exportLocationsTo 范式）。
+     */
+    fun exportCheckInData(uri: android.net.Uri) {
+        if (_uiState.value.exportInProgress) return
+        _uiState.update { it.copy(exportInProgress = true) }
+        viewModelScope.launch {
+            val json = buildExportJsonOrNull()
+            if (json == null) {
+                _uiState.update { it.copy(exportInProgress = false, message = "导出失败：数据组装出错") }
+                return@launch
+            }
+            val written = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                CheckInDataExporter.writeToUri(app, uri, json)
+            }
+            written.fold(
+                onSuccess = {
+                    _uiState.update { s ->
+                        s.copy(exportInProgress = false, message = "签到数据已导出：${queryDisplayName(uri)}")
+                    }
+                },
+                onFailure = { e ->
+                    _uiState.update { s ->
+                        s.copy(exportInProgress = false, message = "导出失败：${e.message}")
+                    }
+                }
+            )
+        }
+    }
+
+    /**
+     * [v152] E4 分享通道准备（L1 §5.3）：IO 组装 + cacheDir 临时文件 + FileProvider
+     * ACTION_SEND Intent。返回 null = 组装或建临时文件失败（message 通道提示）。
+     * startActivity 由 UI 侧执行（Intent.createChooser）。
+     */
+    suspend fun prepareShareIntent(): android.content.Intent? {
+        if (_uiState.value.exportInProgress) return null
+        _uiState.update { it.copy(exportInProgress = true) }
+        val intent = buildExportJsonOrNull()?.let { json ->
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                CheckInDataExporter.buildShareIntent(app, json)
+            }
+        }
+        _uiState.update { it.copy(exportInProgress = false) }
+        if (intent == null) {
+            _uiState.update { it.copy(message = "分享失败：数据组装出错") }
+        }
+        return intent
     }
 
     /**
