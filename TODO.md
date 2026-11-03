@@ -56,7 +56,7 @@
 - [ ] **A4'' 必然失败场景测试**（W00 补充声明新增）：在场故意超范围错误坐标提交 → 验证 `radar_out_of_rollcall_scope` 真实路径 + 降级强通知 + 事后补签；错误尝试每场景 ≤ 1 次。——触发：探针批装机后，第一次在场的真实雷达点名。
 - [ ] **畅课版本漂移轻流程**：畅课升级（2.16.1 → 更新）后重拉 APK 静态校验四端点。——触发：探针/自动链异常排查时，或发现畅课版本号变化时。
 
-## QR 签到自动化 + 数据导出 + 页面优化（design 2026-11-03 进行中，feature-qr-checkin-export-ui，见 [L0](../harness/design/qr-checkin-export-ui/L0-qr-checkin-export-ui.md) + [ADR-0014](../docs/adr/0014-qr-checkin-launch-export-governance.md)）
+## QR 签到自动化 + 数据导出 + 页面优化（实现完成 2026-11-04 [v152–v157]，feature-qr-checkin-export-ui，见 [L0](../harness/design/qr-checkin-export-ui/L0-qr-checkin-export-ui.md) + [ADR-0014](../docs/adr/0014-qr-checkin-launch-export-governance.md)）
 
 - [x] **L0 W00 处理**（2026-11-03，21/21 全采纳含单向门 3/11 显式勾选 + 小波 3 题：App 内手册屏 / 藏不删·开发者区折叠 / 手册集中+分区副文案）：L0 层文件 + ADR-0014（QR 链启动 + 脱敏红线 + AGPL 隔离）+ OD 假设 K 条目改写（兜底链不等 K）+ CONTEXT 两新术语（签到历史 / 脱敏导出）落盘。THU 调研证据（data 服务器生成 / 时效 1–4s / QR 内容 URL 两编码）与 CHD bundle 实证（source="qr" 静态证据）存归档问卷出题依据。
 - [x] **L1 契约层**（2026-11-03，W00 25/25 全采纳）：[L1 层文件](../harness/design/qr-checkin-export-ui/L1-qr-checkin-export-ui.md) 落盘——模块边界表 14 行 + §1–§8 契约（判型/解析器/提交器/UI/数据体系/页面六分区/手册/测试/选型复核 5×200）；层闸门通过。
@@ -70,6 +70,7 @@
 - [x] **F023 UI 与接线合批（E3）**：QrSubmitScreen 三区（拍码复用 QrAnalyzer/相册/粘贴即时解析）+ 深链 `qr_submit/{id}?courseHint=`（MainActivity extras 归一）+ 首次确认 AlertDialog（**确认即提交** grill Q1）+ 手动入口组双兜底（RecentRollcall 进程缓存 cap10 → 历史近 2h 无 Submitted 兜底「状态未知」红字）+ 引擎 QR 分流（number 同位零请求 markSession）+ PollingService QrDetected 引导通知（老渠道/同 id 覆盖/不回落 Mock）+ 历史写入四处接线（recordOnce 去重）+ Probe 采集点。——455/455 单测（+34）；**真机验收全段**：迁移 4→5 实证（v4 备份文件生成）；A2‴ 可控段全链（深链→相册识别→预览卡（脱敏+时效）→确认框四要素→真实提交→**404 拒绝态**「服务端拒绝（HTTP_404），本次未签上」+ 按错误类型重试）；一致性警示红卡（警示但允许提交）；手动入口历史兜底数据流闭环。装机 v2.4_20261104_004740 + NLS Live 在列。A1‴ 端到端模拟挂 E5 冒烟⑥；视觉两记录项留 E5（courseHint 屏头/布局轻微侵入）。
 - [x] **F024 导出链（E4）**：CheckInDataExporter（`chd-checkin-export/1` 三节 schema 纯函数组装 + 脱敏函数族——坐标 >3 位小数一律截断至 3 位【审查门修正，原 ≥5 位触发漏 4 位 ≈11m】/deviceId 前 8 位/凭据形态串 REDACTED/digest 256 上限；组装层零凭据接触红线 grep 自查过）+ SAF 另存与 FileProvider 分享（对齐 LogExporter 范式）+ 「签到历史」卡片区（最近 10 条 + 查看全部同页展开 + 导出/分享 + 导出中禁用态）。——474/474 单测（+19：脱敏矩阵 + schema 序列化 MiniJson 取舍）；**A5‴ 真机闭环全过**：SAF 另存落盘 `Download/chd_checkin_export_20261104_012658.json`（3.3KB）+ 分享 Sheet 文件附件形态 + 导出文件核验（凭据 7 项零命中/坐标零残留/rollcallId 与课程名原样/三节齐全）。装机 012526 + NLS 荣耀坑 1 触发已 adb 恢复。
 - [x] **F025 页面重组 + 手册（E5，一批两步）**：六分区破坏式重组（状态总览四只读芯片/手动提交/签到历史/使用手册/畅课连接与轮询合并/签到位置/开发者选项**默认折叠** 9 工具藏不删）+ 分区副文案 + 权限行归并 + 真删清单（自适应间隔文案对齐 adaptiveTickMs 两档/旧三分区标题合并/无死入口）；ManualScreen 6 节 49 条四字段手册 + 独立路由；E3 两视觉记录项修复（上下文卡/间距）。——474/474 全绿；**A3‴ 视觉时点 2 十项 10/10**；**A4‴ 手册 49 条代码级核对全对应**；冒烟⑤测试连接 PASS + ②位置立即触发 PASS（FGS logcat 实锤+条件渲染反证+副作用清零）；①链路等价/③④留 E6/⑥裁决不加注入钩子（A1‴ 端到端维持自然观察）。审查门 viewModel 双重调用点守恒。装机 014446。
+- [x] **F026 统一验收（E6）**：A1‴–A6‴ 全表核对完成（A3‴/A4‴/A5‴/A6‴ 即过；A1‴ 终验/A2‴ 自然段挂起自然观察=假设 K/Q/R 裁决窗口）；冒烟收口（②⑤③④真机 PASS，①链路等价，⑥维持自然观察不加注入钩子）；**行为零改动终审过**（引擎 +9 零删行、NumberCode* 服务层零 diff、雷达链纯增量）；DESIGN.md 补记 §7⅞。挂起项清单：A2‴ 自然段/假设 K 探针/A1‴ 终验（=假设 R）/假设 Q——下次真实 QR 签到一次收齐。
 
 ## 数字签到链 v151 动工 + 边界探索收口（design 2026-11-03 feature-number-checkin-boundary，见 [B6](../harness/design/checkin-assist-v2/B6-number-checkin-boundary-research.md) + [ADR-0013](../docs/adr/0013-number-checkin-remoteinput.md)）
 

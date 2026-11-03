@@ -278,6 +278,17 @@ util/                      AppForegroundTracker
 
 ---
 
+## 7⅞. 签到辅助 v6：QR 链 + 数据体系 + 页面重组（v152–v156，2026-11-04）
+
+治理与决策全量见 [ADR-0014](docs/adr/0014-qr-checkin-launch-export-governance.md)；三层设计见 `harness/design/qr-checkin-export-ui/`。要点备忘：
+
+- **QR 分型**：`RollcallKind` 增 QR（判据 `source=="qr"`，number 安全侧优先不变——v151 B5 §6.3 ④ 实锤判源）；引擎 QR 分流在 number 同位（去重后、base/token 前）：markSession + `Skipped.QrDetected` 零请求（THU 逆向实锤 data 服务器生成学生端不回传 → 引导不押注网络）。
+- **兜底链主体**：QrSubmitScreen 三入口（拍码 ML Kit 17.3.0 + CameraX 1.6.2 / 相册 / 粘贴即时解析）→ `QrPayloadParser` 四形态容错（URL `_p`/`p` 紧凑自研解码「先分段后转义还原」/裸 JSON/percent-JSON，data 42 字符正则前置闸）→ 预览卡 + rollcallId 一致性警示（允许提交）→ 首次确认 AlertDialog **确认即提交**（data 秒级时效，grill Q1）→ `QrCodeSubmitter` 单发全错误族。深链 `qr_submit/{id}?courseHint=`（通知/手动入口共用，MainActivity extras 归一）。
+- **数据体系**：`checkin_history` 表（Room v5，九列双索引，迁移前备份纪律）+ 四写入口（PollingService recordOnce 去重/RemoteInput 白名单/Manual/Guidance）+ `ProbeSampleStore`（JSONL 环形 cap 100 完整响应——假设 K/O/P 裁决材料）+ `CheckInDataExporter`（`chd-checkin-export/1` 三节 schema；脱敏：坐标 >3 位小数一律截断、deviceId 8 位、凭据形态 REDACTED、组装层零凭据接触；**不脱敏**：课程名/位置名/老师名/rollcallId——ADR-0014 决策 4 补款用户裁决）。
+- **页面重组**（E5 破坏式）：六分区 + 手动提交区共 7 分组；四状态只读芯片；开发者选项默认折叠（9 工具藏不删）；ManualScreen 手册 6 节 49 条（controlName/what/whenToUse/result）；真删清单以自适应间隔文案对齐 `adaptiveTickMs` 两档为首。
+- **坑**：`am start --es` 值含空格会被远端 shell 拆参（courseHint 用无空格词）；「导出日志」产物在 `Download/CHD课程表/logs/` 子目录（查顶层 Download 会漏）；uiautomator 滚动方向 = swipe 起点→终点（起点下终点上才是向下滚）。
+- **挂起项**（自然观察）：A2‴ 三入口真实窗口（= 假设 Q 时效裁决）、假设 K 探针（ProbeSampleStore 已接线）、A1‴ 终验（真实 QR 签到 source 运行时取值 = 假设 R）。
+
 ## 7. 心智模型（改代码时的地图）
 
 | 我想… | 去哪改 |
