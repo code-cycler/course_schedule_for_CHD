@@ -25,6 +25,10 @@ interface CheckInHistoryDao {
     @Query("SELECT * FROM checkin_history ORDER BY occurredAt DESC")
     suspend fun all(): List<CheckInHistoryEntity>
 
+    /** [v152] E3 时间窗查询（occurredAt ≥ since，倒序；手动提交入口双兜底源 2 用） */
+    @Query("SELECT * FROM checkin_history WHERE occurredAt >= :since ORDER BY occurredAt DESC")
+    suspend fun since(since: Long): List<CheckInHistoryEntity>
+
     /** 清空（用户可清空，L1 §5.1「无容量上限 + 用户可清空」） */
     @Query("DELETE FROM checkin_history")
     suspend fun clear()

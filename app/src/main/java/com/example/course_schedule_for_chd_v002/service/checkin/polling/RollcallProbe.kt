@@ -29,7 +29,10 @@ import java.io.IOException
 class RollcallProbe(
     private val client: OkHttpClient = defaultClient(),
     private val baseUrl: () -> String?,
-    private val token: () -> String?
+    private val token: () -> String?,
+    // [v152] E3 白名单接线（构造签名纯增量，默认 null 保持既有调用兼容）：
+    // ProbeSampleStore 采集点（L1 §5.5——各请求完成处同步 append；E2 留的活）
+    private val sampleStore: ProbeSampleStore? = null
 ) {
 
     companion object {
@@ -88,16 +91,32 @@ class RollcallProbe(
             .header("X-Requested-With", "XMLHttpRequest")
             .get()
             .build()
+        var httpStatus = -1
+        var responseFull = ""
         try {
             client.newCall(request).execute().use { resp ->
-                val body = runCatching { resp.body?.string() }.getOrNull().orEmpty()
+                httpStatus = resp.code
+                responseFull = runCatching { resp.body?.string() }.getOrNull().orEmpty()
                 val ms = System.currentTimeMillis() - start
                 AppLogger.i(TAG, "[$label] rollcall=$rollcallId GET $path → HTTP ${resp.code} ${ms}ms")
-                AppLogger.raw(TAG, "[$label] rollcall=$rollcallId 响应: ${body.ifEmpty { "<空body>" }}")
+                AppLogger.raw(TAG, "[$label] rollcall=$rollcallId 响应: ${responseFull.ifEmpty { "<空body>" }}")
             }
         } catch (e: IOException) {
             // 纯留痕不分类：探针失败永不触发状态迁移（SessionExpired 判定唯一来源 = 轮询主端点）
+            responseFull = "IO_ERROR: ${e.message ?: e.javaClass.simpleName}"
             AppLogger.w(TAG, "[$label] rollcall=$rollcallId 探针失败（纯留痕）: ${e.message ?: e.javaClass.simpleName}")
         }
+        // [v152] E3 采集点接线（L1 §5.5）：请求完成处同步 append（成功/失败都记，
+        // 失败 httpStatus=-1 且 responseFull=异常摘要；截断/digest 上限在 store 侧纪律内）
+        sampleStore?.append(
+            ProbeSampleStore.ProbeSample(
+                rollcallId = rollcallId,
+                endpoint = label,
+                httpStatus = httpStatus,
+                responseFull = responseFull,
+                responseDigest = responseFull.take(ProbeSampleStore.DIGEST_MAX_CHARS),
+                occurredAt = System.currentTimeMillis()
+            )
+        )
     }
 }

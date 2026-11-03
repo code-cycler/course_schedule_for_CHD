@@ -52,6 +52,9 @@ class CheckInHistoryRepository(private val dao: CheckInHistoryDao) {
     /** 全量（导出用，occurredAt 倒序） */
     suspend fun all(): List<CheckInHistoryEntity> = dao.all()
 
+    /** [v152] E3 时间窗查询（occurredAt ≥ since，倒序；手动提交入口双兜底源 2 用） */
+    suspend fun since(sinceMillis: Long): List<CheckInHistoryEntity> = dao.since(sinceMillis)
+
     /** 清空（用户可清空） */
     suspend fun clear() = dao.clear()
 

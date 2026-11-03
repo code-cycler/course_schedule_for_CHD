@@ -11,6 +11,7 @@ import com.example.course_schedule_for_chd_v002.service.checkin.CheckInDeduper
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInGuidance
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerEvent
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerSource
+import com.example.course_schedule_for_chd_v002.service.checkin.historyOutcome
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -90,6 +91,24 @@ class NumberCodeActionReceiver : BroadcastReceiver() {
             val submitter = GlobalContext.get().get<NumberCodeSubmitter>()
             val result = submitter.submit(rollcallId, numberCode)
             AppLogger.i(TAG, "[v151] ManualSubmit rollcall=$rollcallId code=$numberCode ${result.logCode()}")
+            // [v152] E3 白名单接线（L1 §5.2 写入点②；本文件唯一改动 = 此段纯增量 record，
+            // 数字链行为零改动）：提交终态记 channel=RemoteInput，runCatching 隔离不阻断通知分发
+            runCatching {
+                GlobalContext.get().get<com.example.course_schedule_for_chd_v002.data.repository.CheckInHistoryRepository>()
+                    .record(
+                        com.example.course_schedule_for_chd_v002.data.repository.CheckInHistoryEvent(
+                            rollcallId = rollcallId,
+                            kind = com.example.course_schedule_for_chd_v002.service.checkin.polling.RollcallKind.NUMBER,
+                            outcome = result.historyOutcome(),
+                            channel = com.example.course_schedule_for_chd_v002.data.repository.CheckInChannel.REMOTE_INPUT,
+                            sourceRaw = "number",
+                            courseHint = courseHint,
+                            errorCode = (result as? NumberCodeSubmitter.Result.Rejected)?.code
+                        )
+                    )
+            }.onFailure {
+                AppLogger.w(TAG, "[v152] 历史写入失败（纯留痕）: ${it.message}")
+            }
             when (result) {
                 is NumberCodeSubmitter.Result.Submitted ->
                     CheckInDeduper.markSession(

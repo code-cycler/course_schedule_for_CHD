@@ -132,6 +132,15 @@ class AutoCheckInEngine(
             return log(AutoCheckInResult.Skipped.NumberDetected, rollcallId)
         }
 
+        // ②'' [v152] E3 QR 分流（L1 §1：与 number 分流同位——会话去重后、baseUrl/token 检查前，
+        // 引导不依赖网络凭据）：QR data 是服务器生成的秒级时效 token，学生端 API 不回传，
+        // 纯软件无法自动获取——零请求（不打 lite/answer，根除 404 误打），markSession 防下一拍
+        // 重复引导，返回 Skipped.QrDetected 交 PollingService 发拍码引导通知（E3 接线）
+        if (kind == RollcallKind.QR) {
+            CheckInDeduper.markSession(event)
+            return log(AutoCheckInResult.Skipped.QrDetected, rollcallId)
+        }
+
         val base = baseUrl()?.trimEnd('/')
             ?: return log(AutoCheckInResult.Failed.Network("未配置畅课域名"), rollcallId)
         val tok = token()?.takeIf { it.isNotBlank() }

@@ -50,5 +50,7 @@ data class CheckInAssistUiState(
     /** [v139] C4 自动提交开关（GPS 雷达签到自动提交；蓝牙雷达/超范围/无位置仍回落提醒） */
     val autoSubmitEnabled: Boolean = false,
     /** [v143] C5 全屏渠道被系统降级（A5' step3：警示条 + 设置引导；假设 G 已实证 MagicOS 会降） */
-    val fullscreenChannelDegraded: Boolean = false
+    val fullscreenChannelDegraded: Boolean = false,
+    /** [v152] E3 手动提交入口组（L1 §4 双兜底数据源派生；UiState 扩展最小化纪律下的新增摘要字段） */
+    val manualSubmitEntries: List<com.example.course_schedule_for_chd_v002.service.checkin.qr.ManualSubmitEntry> = emptyList()
 )

@@ -77,6 +77,8 @@ fun CheckInAssistScreen(
     onBack: () -> Unit,
     onNavigateToConnect: () -> Unit = {},
     onNavigateToQrScanTest: () -> Unit = {},
+    // [v152] E3 手动提交入口组：条目点击 → qr_submit 深链（rollcallId + courseHint）
+    onNavigateToQrSubmit: (String, String?) -> Unit = { _, _ -> },
     viewModel: CheckInAssistViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -129,6 +131,7 @@ fun CheckInAssistScreen(
                 viewModel.refreshPermissions()
                 viewModel.checkNlsHealth()
                 viewModel.checkFullscreenChannel() // [v143] 从系统设置回来后降级警示自动消解
+                viewModel.refreshManualSubmitEntries() // [v152] E3 手动提交入口组随回前台刷新
                 // [v128] 刚从自启动设置页回来 → 弹回报确认框（无 API 可查，只能问用户）
                 if (viewModel.uiState.value.autoStartConfirmPending) showAutoStartConfirm = true
             }
@@ -589,6 +592,60 @@ fun CheckInAssistScreen(
                     }
                 }
             }
+
+            Spacer(Modifier.height(16.dp))
+
+            // ===== [v152] E3 手动提交（二维码代提交入口组，L1 §4 双兜底数据源）=====
+            Text("手动提交（二维码）", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
+            if (state.manualSubmitEntries.isEmpty()) {
+                Text(
+                    "暂无可提交的签到——先连接畅课并保持轮询开启，检出签到后会出现在这里",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                state.manualSubmitEntries.forEach { entry ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .clickable {
+                                onNavigateToQrSubmit(entry.rollcallId, entry.courseHint)
+                            }
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                entry.courseHint ?: "签到 ${entry.rollcallId}",
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                buildString {
+                                    append("签到号 ${entry.rollcallId} · ${entry.kind.name}")
+                                    append(" · ").append(
+                                        java.text.SimpleDateFormat(
+                                            "HH:mm", java.util.Locale.getDefault()
+                                        ).format(java.util.Date(entry.detectedAt))
+                                    )
+                                    append(" 检出")
+                                    if (entry.statusUnknown) append(" · 状态未知，可能已关闭")
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (entry.statusUnknown) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            Text(
+                "点条目进入拍码/相册/粘贴提交页；二维码有时效（秒级），检出后尽快提交",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             Spacer(Modifier.height(16.dp))
 

@@ -16,6 +16,8 @@ import com.example.course_schedule_for_chd_v002.service.checkin.auto.AutoCheckIn
 import com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeNotifications
 import com.example.course_schedule_for_chd_v002.service.checkin.auto.notificationReason
 import com.example.course_schedule_for_chd_v002.service.checkin.auto.notificationTitle
+import com.example.course_schedule_for_chd_v002.service.checkin.historyOutcome
+import com.example.course_schedule_for_chd_v002.service.checkin.qr.QrGuidanceNotifications
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +55,32 @@ class PollingService : Service() {
 
         fun stop(context: Context) {
             context.stopService(Intent(context, PollingService::class.java))
+        }
+
+        // ================ [v152] E3 进程内最近发现列表（手动提交入口双兜底源 1） ================
+
+        /** companion 持有 = 进程级缓存（服务重建不清零，进程存活期有效）；cap 10 环形 */
+        private val recentRollcalls = ArrayList<RecentRollcall>()
+        private const val RECENT_ROLLCALL_CAP = 10
+
+        /** 只读快照（手动提交入口组读取） */
+        fun recentDiscoveries(): List<RecentRollcall> =
+            synchronized(recentRollcalls) { recentRollcalls.toList() }
+
+        /** 记录一次发现（同 id 去重取最新检出时刻；纯增量调用，异常不影响轮询主链） */
+        fun recordRecentRollcall(
+            rollcallId: String,
+            courseHint: String?,
+            kind: RollcallKind,
+            now: Long = System.currentTimeMillis()
+        ) {
+            runCatching {
+                synchronized(recentRollcalls) {
+                    recentRollcalls.removeAll { it.rollcallId == rollcallId }
+                    recentRollcalls.add(RecentRollcall(rollcallId, courseHint, kind, now))
+                    while (recentRollcalls.size > RECENT_ROLLCALL_CAP) recentRollcalls.removeAt(0)
+                }
+            }
         }
     }
 
@@ -120,6 +148,12 @@ class PollingService : Service() {
         val autoEngine = koin.get<com.example.course_schedule_for_chd_v002.service.checkin.auto.AutoCheckInEngine>()
         // [v148] v4 D1 监听探针（单例：去重表随进程存活，服务重启不清零）
         val probe = koin.get<RollcallProbe>()
+        // [v152] E3 历史写入（L1 §5.2 写入点①/④）：自动链终态 + 引导检出统一经单一写入口；
+        // 会话级去重记录器（同 rollcall 同终态只记首行，防逐拍刷屏）
+        val historyRecorder = com.example.course_schedule_for_chd_v002.service.checkin
+            .RollcallHistoryRecorder(
+                koin.get<com.example.course_schedule_for_chd_v002.data.repository.CheckInHistoryRepository>()
+            )
 
         // [v136] C1 每拍留痕（L1 §2.9）：每 tick 一行结构化日志（tick#N win=.. code=..），
         // 自停事件统一 event=SELF_STOP reason=..——「服务死了」与「活着但没发现」从此可区分
@@ -214,11 +248,49 @@ class PollingService : Service() {
                             // [v151] F2：type 弃用（恒 "another"），改传 kind 判型（B5 §6.3 ④）。
                             var handledByAuto = false
                             if (rollcallId != null) {
+                                // [v152] E3 进程内最近发现列表（纯增量记录，不参与判定/分发）：
+                                // 手动提交入口双兜底源 1，cap 10 同 id 去重
+                                PollingService.recordRecentRollcall(
+                                    rollcallId, matchedHint,
+                                    engineRollcall?.kind ?: RollcallKind.UNKNOWN
+                                )
                                 val autoResult = withContext(Dispatchers.IO) {
                                     autoEngine.handle(
                                         rollcallId, matchedHint,
                                         engineRollcall?.kind ?: RollcallKind.UNKNOWN
                                     )
+                                }
+                                // [v152] E3 历史写入（L1 §5.2 写入点①自动链终态 / ④引导检出）：
+                                // 三链检出族（NumberDetected/QrDetected）记 Guidance、其余终态记
+                                // Auto；DebouncedBySession 静默跳过（同会话已记过首行）；SessionExpired
+                                // 在下方分支 stopSelf+return，故记录须在 when 之前。runCatching 隔离：
+                                // 历史失败绝不阻断引导/回落主链
+                                if (autoResult !is AutoCheckInResult.Skipped.DebouncedBySession) {
+                                    runCatching {
+                                        historyRecorder.recordOnce(
+                                            com.example.course_schedule_for_chd_v002.data.repository
+                                                .CheckInHistoryEvent(
+                                                    rollcallId = rollcallId,
+                                                    kind = engineRollcall?.kind ?: RollcallKind.UNKNOWN,
+                                                    outcome = autoResult.historyOutcome(),
+                                                    channel = when (autoResult) {
+                                                        is AutoCheckInResult.Skipped.NumberDetected,
+                                                        is AutoCheckInResult.Skipped.QrDetected ->
+                                                            com.example.course_schedule_for_chd_v002
+                                                                .data.repository.CheckInChannel.GUIDANCE
+                                                        else ->
+                                                            com.example.course_schedule_for_chd_v002
+                                                                .data.repository.CheckInChannel.AUTO
+                                                    },
+                                                    sourceRaw = engineRollcall?.source,
+                                                    courseHint = matchedHint,
+                                                    errorCode = (autoResult as?
+                                                        AutoCheckInResult.Failed.Rejected)?.code
+                                                )
+                                        )
+                                    }.onFailure {
+                                        AppLogger.w(TAG, "tick#$tick 历史写入失败（纯留痕）: ${it.message}")
+                                    }
                                 }
                                 when (autoResult) {
                                     is AutoCheckInResult.Submitted -> {
@@ -245,6 +317,16 @@ class PollingService : Service() {
                                             "${autoResult.notificationReason()}。点下方「输入数字码」可直接代提交"
                                         )
                                         AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 数字直输引导通知（不回落旧管线）")
+                                    }
+                                    is AutoCheckInResult.Skipped.QrDetected -> {
+                                        // [v152] E3（ADR-0014 决策 1 / L1 §4）：二维码拍码引导通知——
+                                        // 挂老渠道 checkin_assist_alert_channel（荣耀坑 2：不开新 HIGH
+                                        // 渠道）+ notificationIdFor(rollcallId) 同签到覆盖；标题
+                                        // 「检测到二维码签到：{courseHint}」；handledByAuto=true 不回落
+                                        // 旧管线（Mock 定位链对二维码签到无意义，NumberDetected 同构）
+                                        handledByAuto = true
+                                        QrGuidanceNotifications.postGuidance(this, rollcallId, matchedHint)
+                                        AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 二维码拍码引导通知（不回落旧管线）")
                                     }
                                     is AutoCheckInResult.Failed.SessionExpired -> {
                                         // L1 §2.2：自动链发现登录态失效 → 全屏提醒重连 + 停轮询
@@ -345,3 +427,15 @@ class PollingService : Service() {
             .build()
     }
 }
+
+/**
+ * [v152] E3 最近发现的进行中签到轻量缓存条目（L1 §4 手动入口组数据源；文件级顶层类——
+ * companion 内嵌类无法经外部类名引用。纯增量记录，不参与任何判定/分发——只供
+ * CheckInAssistScreen「手动提交」入口组读取）。
+ */
+data class RecentRollcall(
+    val rollcallId: String,
+    val courseHint: String?,
+    val kind: RollcallKind,
+    val detectedAt: Long
+)

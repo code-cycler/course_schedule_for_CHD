@@ -80,11 +80,13 @@ val appModule = module {
 
     // [v148] v4 D1 监听探针（L1 §2.1：发现 rollcall 三连只读探针，fire-and-forget 纯观察；
     // 单例 = 去重表随进程存活，服务重启不清零——「生命周期一轮」以进程为界）
+    // [v152] E3 接线：ProbeSampleStore 采集点注入（各请求完成处 append，L1 §5.5）
     single {
         val prefs = get<com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences>()
         com.example.course_schedule_for_chd_v002.service.checkin.polling.RollcallProbe(
             baseUrl = { runBlocking { prefs.tronClassBaseUrl.firstOrNull() } },
-            token = { runBlocking { prefs.tronClassToken.firstOrNull() } }
+            token = { runBlocking { prefs.tronClassToken.firstOrNull() } },
+            sampleStore = get()
         )
     }
 
@@ -151,6 +153,17 @@ val appModule = module {
         )
     }
 
-    // [v114] 签到辅助 ViewModel
-    viewModel { CheckInAssistViewModel(get(), get(), get(), get(), get(), get(), get()) }
+    // [v114] 签到辅助 ViewModel（[v152] E3 + 历史仓库：手动提交入口组双兜底源 2）
+    viewModel { CheckInAssistViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
+
+    // [v152] E3 二维码代提交 ViewModel（三入口 + 首次确认 + Manual 历史；深链参数按位注入）
+    viewModel { params ->
+        com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitViewModel(
+            submitter = get(),
+            userPreferences = get(),
+            historyRepository = get(),
+            deepLinkRollcallIdArg = params.get(),
+            courseHintArg = params.get()
+        )
+    }
 }
