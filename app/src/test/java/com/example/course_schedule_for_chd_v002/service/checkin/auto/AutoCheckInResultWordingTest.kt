@@ -84,4 +84,27 @@ class AutoCheckInResultWordingTest {
         assertTrue("原因应引导输码：$reason", reason.contains("数字码"))
         assertTrue("原因不得暴露内部短码：$reason", !Regex("SKIP_|FAIL_").containsMatchIn(reason))
     }
+
+    // ================ [v152] E2 QR 引导族（NumberDetected 同构，ADR-0014 决策 1）================
+
+    @Test
+    fun `qr detected title is guidance family - detected not failed`() {
+        // 同第三族纪律：检测到了、该用户上手——既非「未能自动签到」也非「失败」
+        val title = AutoCheckInResult.Skipped.QrDetected.notificationTitle()
+        assertEquals("检测到二维码签到", title)
+        assertFalse(title.contains("失败"))
+        assertFalse(title.contains("未能"))
+    }
+
+    @Test
+    fun `qr detected reason guides scan or paste`() {
+        val reason = AutoCheckInResult.Skipped.QrDetected.notificationReason()
+        assertTrue("原因应引导拍码/粘贴：$reason", reason.contains("拍码") || reason.contains("粘贴"))
+        assertTrue("原因不得暴露内部短码：$reason", !Regex("SKIP_|FAIL_").containsMatchIn(reason))
+    }
+
+    @Test
+    fun `qr detected code is short and traceable`() {
+        assertEquals("SKIP_QR_DETECTED", AutoCheckInResult.Skipped.QrDetected.code())
+    }
 }

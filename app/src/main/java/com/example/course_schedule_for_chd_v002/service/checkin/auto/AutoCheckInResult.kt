@@ -52,6 +52,15 @@ sealed interface AutoCheckInResult {
          * 非「未能自动签到」自责族（v148 两族纪律之外的第三族——检测到了、该用户上手）。
          */
         data object NumberDetected : Skipped
+
+        /**
+         * [v152] E2（ADR-0014 决策 1 / L1 §1）：二维码签到检出——QR 的 data 是服务器生成
+         * 的秒级时效 token，学生端任何 API 不回传（THU 逆向全败强否证），纯软件无法自动
+         * 获取——不打 answer、零请求，改发拍码/粘贴引导通知（E3 接线：引擎分流在
+         * markSession 后发此终态；本批仅终态与文案就位）。属**引导族**文案（NumberDetected
+         * 同构位置：通知标题分支须在 `is Skipped` 自责族之前）。
+         */
+        data object QrDetected : Skipped
     }
 
     /** 提交失败（或预检阶段即失败），回落旧管线 + 强通知 */
@@ -78,6 +87,7 @@ sealed interface AutoCheckInResult {
         is Skipped.DebouncedBySession -> "SKIP_DEBOUNCED"
         is Skipped.AmbiguousLocation -> "SKIP_AMBIGUOUS(n=$candidates)"
         is Skipped.NumberDetected -> "SKIP_NUMBER_DETECTED"
+        is Skipped.QrDetected -> "SKIP_QR_DETECTED"
         is Failed.OutOfScope -> "FAIL_OUT_OF_SCOPE"
         is Failed.Rejected -> "FAIL_REJECTED($code)"
         is Failed.Network -> "FAIL_NET(${message.take(60)})"
@@ -96,6 +106,8 @@ fun AutoCheckInResult.notificationTitle(): String = when (this) {
     is AutoCheckInResult.Submitted -> "已自动签到"
     // [v151] F2 引导族（须在 is Skipped 分支之前——sealed 子类先匹配）
     is AutoCheckInResult.Skipped.NumberDetected -> "检测到数字签到"
+    // [v152] E2 QR 引导族（NumberDetected 同构位置）
+    is AutoCheckInResult.Skipped.QrDetected -> "检测到二维码签到"
     is AutoCheckInResult.Skipped -> "未能自动签到"
     is AutoCheckInResult.Failed -> "自动签到提交失败"
 }
@@ -111,6 +123,8 @@ fun AutoCheckInResult.notificationReason(): String = when (this) {
         "有 $candidates 个候选位置，无法确定使用哪个，请打开 App 选择"
     is AutoCheckInResult.Skipped.NumberDetected ->
         "数字签到需输入老师现场公布的数字码，请打开畅课输入完成签到"
+    is AutoCheckInResult.Skipped.QrDetected ->
+        "二维码签到需拍摄现场二维码获取动态口令，请打开 App 拍码/粘贴二维码内容代提交"
     is AutoCheckInResult.Failed.OutOfScope -> "提交的坐标不在签到范围内"
     is AutoCheckInResult.Failed.Rejected -> "服务端拒绝（$code）"
     is AutoCheckInResult.Failed.Network -> "网络异常或超时：${message.take(40)}"

@@ -1,6 +1,7 @@
 package com.example.course_schedule_for_chd_v002.di
 
 import com.example.course_schedule_for_chd_v002.data.local.database.AppDatabase
+import com.example.course_schedule_for_chd_v002.data.local.database.CheckInHistoryDao
 import com.example.course_schedule_for_chd_v002.data.local.database.CheckInLocationDao
 import com.example.course_schedule_for_chd_v002.data.local.database.CourseDao
 import org.koin.android.ext.koin.androidContext
@@ -19,4 +20,7 @@ val databaseModule = module {
 
     // [v114] 签到位置 DAO
     single<CheckInLocationDao> { get<AppDatabase>().checkInLocationDao() }
+
+    // [v152] E2 签到历史 DAO
+    single<CheckInHistoryDao> { get<AppDatabase>().checkInHistoryDao() }
 }

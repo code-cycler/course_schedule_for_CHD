@@ -7,6 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.course_schedule_for_chd_v002.data.local.database.entity.CheckInHistoryEntity
 import com.example.course_schedule_for_chd_v002.data.local.database.entity.CheckInLocationEntity
 import com.example.course_schedule_for_chd_v002.data.local.database.entity.CourseEntity
 import com.example.course_schedule_for_chd_v002.domain.model.CheckInLocation
@@ -20,8 +21,8 @@ import java.io.File
  * 使用 Room 持久化库
  */
 @Database(
-    entities = [CourseEntity::class, CheckInLocationEntity::class],
-    version = 4,
+    entities = [CourseEntity::class, CheckInLocationEntity::class, CheckInHistoryEntity::class],
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(Converters::class)
@@ -35,6 +36,11 @@ abstract class AppDatabase : RoomDatabase() {
      * [v114] 获取签到位置数据访问对象
      */
     abstract fun checkInLocationDao(): CheckInLocationDao
+
+    /**
+     * [v152] E2 获取签到历史数据访问对象
+     */
+    abstract fun checkInHistoryDao(): CheckInHistoryDao
 
     companion object {
         @Volatile
@@ -247,13 +253,104 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * [v152] E2 4 → 5：新增签到历史表 checkin_history（L1 §5.1，纯建表不搬数据）。
+         *
+         * 步骤（对齐既有迁移纪律）：
+         * 1. **迁移前备份**：本迁移为纯建表（checkin_history 为新表、无旧行可搬），
+         *    用户数据风险面 = checkin_locations——按 MIGRATION_2_3/3_4 同范式先将其
+         *    全部行备份为带时间戳 JSON（filesDir/backup/，CheckInLocationBackup 序列化）。
+         * 2. 建表 + 两个索引（rollcallId / occurredAt，与 Room 生成 schema 对齐——
+         *    默认索引名 `index_<table>_<column>`，运行时 Room 会校验）。
+         *
+         * SQL 常量内聚 [MIGRATION_4_5_CREATE_TABLE_SQL]/[MIGRATION_4_5_CREATE_INDEX_SQLS]，
+         * 供 JVM 单测做 SQL 形态锚定（项目无 room-testing/MigrationTestHelper 先例，
+         * 无法起内存库执行迁移——取舍见测试文件注释）。
+         */
+        fun createMigration45(appContext: Context): Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // ① 迁移前备份（既有纪律：用户标定数据零损失兜底；纯建表迁移的等价保险）
+                runCatching {
+                    data class BackupRow(
+                        val id: Long, val name: String, val lat: Double, val lng: Double,
+                        val accuracy: Float?, val note: String?, val courseIdsJson: String,
+                        val roomsJson: String, val createdAt: Long
+                    )
+                    val rows = mutableListOf<BackupRow>()
+                    db.query("SELECT id, name, latitude, longitude, accuracyRadiusMeters, note, linkedCourseIds, linkedRoomNames, createdAt FROM checkin_locations").use { cursor ->
+                        while (cursor.moveToNext()) {
+                            rows.add(
+                                BackupRow(
+                                    id = cursor.getLong(0),
+                                    name = cursor.getString(1),
+                                    lat = cursor.getDouble(2),
+                                    lng = cursor.getDouble(3),
+                                    accuracy = if (cursor.isNull(4)) null else cursor.getFloat(4),
+                                    note = if (cursor.isNull(5)) null else cursor.getString(5),
+                                    courseIdsJson = cursor.getString(6) ?: "[]",
+                                    roomsJson = cursor.getString(7) ?: "[]",
+                                    createdAt = cursor.getLong(8)
+                                )
+                            )
+                        }
+                    }
+                    val backup = CheckInLocationBackup.serialize(
+                        rows.map {
+                            CheckInLocation(
+                                id = it.id, name = it.name, latitude = it.lat, longitude = it.lng,
+                                accuracyRadiusMeters = it.accuracy, note = it.note,
+                                linkedCourseIds = RoomsJson.decode(it.courseIdsJson),
+                                linkedRoomNames = RoomsJson.decode(it.roomsJson),
+                                createdAt = it.createdAt
+                            )
+                        }
+                    )
+                    val file = File(
+                        File(appContext.filesDir, "backup").apply { mkdirs() },
+                        "checkin_locations_v4_${System.currentTimeMillis()}.json"
+                    )
+                    file.writeText(backup)
+                    AppLogger.i(TAG, "[v152] 迁移前备份完成: ${file.name}（${rows.size} 条）")
+                }.onFailure {
+                    AppLogger.e(TAG, "[v152] 迁移前备份失败（继续迁移，纯建表无数据风险）: ${it.message}")
+                }
+
+                // ② 建表 + 索引（新表零旧数据，无搬数步骤）
+                db.execSQL(MIGRATION_4_5_CREATE_TABLE_SQL)
+                MIGRATION_4_5_CREATE_INDEX_SQLS.forEach { db.execSQL(it) }
+            }
+        }
+
+        /** [v152] checkin_history 建表 SQL（与 CheckInHistoryEntity 生成 schema 对齐） */
+        internal val MIGRATION_4_5_CREATE_TABLE_SQL =
+            """
+            CREATE TABLE IF NOT EXISTS checkin_history (
+                id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                rollcallId TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                sourceRaw TEXT,
+                outcome TEXT NOT NULL,
+                courseHint TEXT,
+                channel TEXT NOT NULL,
+                errorCode TEXT,
+                occurredAt INTEGER NOT NULL
+            )
+            """.trimIndent()
+
+        /** [v152] 索引 SQL（默认命名 index_<table>_<column>，Room 运行时校验依据） */
+        internal val MIGRATION_4_5_CREATE_INDEX_SQLS = listOf(
+            "CREATE INDEX IF NOT EXISTS `index_checkin_history_rollcallId` ON `checkin_history` (`rollcallId`)",
+            "CREATE INDEX IF NOT EXISTS `index_checkin_history_occurredAt` ON `checkin_history` (`occurredAt`)"
+        )
+
+        /**
          * [优化] 数据库 Migration 列表
          * 当 schema 变更时，在此添加正式 Migration 而非销毁数据
          */
         private fun buildMigrations(context: Context): Array<Migration> = arrayOf(
             MIGRATION_1_2,
             createMigration23(context.applicationContext),
-            createMigration34(context.applicationContext)
+            createMigration34(context.applicationContext),
+            createMigration45(context.applicationContext)
         )
 
         /**

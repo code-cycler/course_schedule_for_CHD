@@ -116,6 +116,26 @@ val appModule = module {
         )
     }
 
+    // [v152] E2 二维码代提交器（E3 QrSubmitScreen 消费；deviceId 与数字/雷达同身份）
+    single {
+        val prefs = get<com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences>()
+        com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter(
+            baseUrl = { runBlocking { prefs.tronClassBaseUrl.firstOrNull() } },
+            token = { runBlocking { prefs.tronClassToken.firstOrNull() } },
+            deviceIdProvider = { prefs.getOrCreateCheckInDeviceId() }
+        )
+    }
+
+    // [v152] E2 探针结构化样本存储（JSONL 环形 cap 100；采集点接线留 E3）
+    single {
+        com.example.course_schedule_for_chd_v002.service.checkin.polling.ProbeSampleStore(
+            file = java.io.File(androidContext().filesDir, "probe_samples.jsonl")
+        )
+    }
+
+    // [v152] E2 签到历史仓库（单一写入口 record()；四处写入点接线留 E3/E4）
+    single { com.example.course_schedule_for_chd_v002.data.repository.CheckInHistoryRepository(get()) }
+
     // ViewModels
     viewModel { LoginViewModel(get(), get()) }
     // [v129] B5 畅课连接页

@@ -25,10 +25,11 @@ sealed interface TronClassPollResult {
 
 /**
  * [v151] F2 分型（ADR-0013 决策 3）：签到类型判定结果。
- * 判据单源 [TronClassPoller.rollcallKind]（B5 §6.3 v150 补记④实锤：`source`（"radar"/"number"）
+ * [v152] E2 增 QR（ADR-0014 决策 1：分型分发先行，根除 QR 场景 404 误打雷达 answer）。
+ * 判据单源 [TronClassPoller.rollcallKind]（B5 §6.3 v150 补记④实锤：`source`（"radar"/"number"/"qr"）
  * + `is_number`/`is_radar` 可靠；**`type` 字段恒为 "another" 弃用不参与判型**）。
  */
-enum class RollcallKind { NUMBER, RADAR, UNKNOWN }
+enum class RollcallKind { NUMBER, RADAR, QR, UNKNOWN }
 
 /** 进行中签到项（仅提取轮询所需的最小字段） */
 data class OngoingRollcall(
@@ -126,11 +127,14 @@ class TronClassPoller(
          * `source`（"radar"/"number"）与 `is_number`/`is_radar` 为可靠判据，`type` 恒
          * "another" 弃用。优先级：**number 证据优先**——误判 NUMBER = 不提交（安全侧，
          * 引导用户手输），误判非 NUMBER = 误打雷达 answer 端点吃 404（11-03 669759 实录）；
+         * [v152] E2（ADR-0014 决策 1 / L1 §1）：QR 分支插第二位（number 安全侧不变），
+         * 判据 `source=="qr"`（ignoreCase，CHD bundle qrCode→"qr" source 映射静态证据）；
          * 判据缺失 → UNKNOWN（调用方保守走雷达链，lite 的 useBeacon 兜底仍拦截蓝牙）。
          */
         fun rollcallKind(source: String?, isNumber: Boolean?, isRadar: Boolean?): RollcallKind =
             when {
                 isNumber == true || source.equals("number", ignoreCase = true) -> RollcallKind.NUMBER
+                source.equals("qr", ignoreCase = true) -> RollcallKind.QR // [v152] E2 纯增量分支
                 isRadar == true || source.equals("radar", ignoreCase = true) -> RollcallKind.RADAR
                 else -> RollcallKind.UNKNOWN
             }
