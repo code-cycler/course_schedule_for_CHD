@@ -1,10 +1,12 @@
 package com.example.course_schedule_for_chd_v002.di
 
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
+import com.example.course_schedule_for_chd_v002.data.local.security.CredentialStore
 import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
 import com.example.course_schedule_for_chd_v002.data.repository.CheckInLocationRepositoryImpl
 import com.example.course_schedule_for_chd_v002.data.repository.CourseRepositoryImpl
+import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginEnrollment
 import com.example.course_schedule_for_chd_v002.domain.repository.ICheckInLocationRepository
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
 import com.example.course_schedule_for_chd_v002.service.calendar.CalendarSyncService
@@ -142,8 +144,14 @@ val appModule = module {
     // [v159] 静默同步命中率留痕（契约层 §2.2）：应用私有目录 silent_sync_trace/，每行五个固定字段
     single { SyncTraceStore(dir = java.io.File(androidContext().filesDir, SyncTraceStore.DIR_NAME)) }
 
+    // [v162] 静默重登采集（构建层 S1 乙）：凭据存储（系统密钥库加解密）与「校验通过才保存」的采集流程
+    single { CredentialStore(preferences = get<UserPreferences>()) }
+    single {
+        SilentReloginEnrollment(loginFlow = get(), credentialStore = get(), preferences = get())
+    }
+
     // ViewModels
-    viewModel { LoginViewModel(get(), get()) }
+    viewModel { LoginViewModel(get(), get(), get()) }
     // [v129] B5 畅课连接页
     viewModel { TronClassConnectViewModel(get()) }
     viewModel { params ->

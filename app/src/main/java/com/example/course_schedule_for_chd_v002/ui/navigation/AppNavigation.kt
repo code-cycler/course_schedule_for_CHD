@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -30,6 +31,7 @@ import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.TronCla
 import com.example.course_schedule_for_chd_v002.util.BuildFlags
 import com.example.course_schedule_for_chd_v002.util.LogExporter
 import com.example.course_schedule_for_chd_v002.util.LogExporter.CrashLogSummary
+import com.example.course_schedule_for_chd_v002.ui.screens.login.CredentialPromptDialog
 import com.example.course_schedule_for_chd_v002.ui.screens.login.LoginViewModel
 import com.example.course_schedule_for_chd_v002.ui.screens.login.WebViewScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.ScheduleScreen
@@ -211,6 +213,16 @@ fun AppNavigation(
             // [v61] 使用新的回调：CAS 登录成功后同步 Cookie，然后用 OkHttp 获取课表
             WebViewScreen(
                 onLoginSuccess = viewModel::onCasLoginSuccess
+            )
+
+            // [v162] 静默重登的告知与输入框（构建层 S1 乙）：登录成功且课表入库后，没问过就弹，答完再回课表页
+            val loginUiState by viewModel.uiState.collectAsStateWithLifecycle()
+            CredentialPromptDialog(
+                prompt = loginUiState.credentialPrompt,
+                onAgree = viewModel::onCredentialNoticeAgreed,
+                onDecline = viewModel::onCredentialNoticeDeclined,
+                onClose = viewModel::onCredentialInputClosed,
+                onSubmit = viewModel::onCredentialSubmitted
             )
         }
 

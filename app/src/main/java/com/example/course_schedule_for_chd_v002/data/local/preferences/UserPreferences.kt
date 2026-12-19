@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.course_schedule_for_chd_v002.domain.model.CheckInAssistSettings
 import com.example.course_schedule_for_chd_v002.domain.model.ReminderSettings
+import com.example.course_schedule_for_chd_v002.data.local.security.CredentialPreferences
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import com.example.course_schedule_for_chd_v002.util.LocationMemoryMigrator
 import kotlinx.coroutines.flow.Flow
@@ -24,7 +25,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
  * 用户偏好设置管理
  * 使用 DataStore 存储用户登录状态和基本信息
  */
-class UserPreferences(private val context: Context) {
+class UserPreferences(private val context: Context) : CredentialPreferences {
 
     companion object {
         private val KEY_IS_LOGGED_IN = booleanPreferencesKey("is_logged_in")
@@ -500,6 +501,52 @@ class UserPreferences(private val context: Context) {
 
     suspend fun saveLastSilentSyncAt(timestamp: Long) {
         context.dataStore.edit { it[KEY_LAST_SILENT_SYNC_AT] = timestamp.toString() }
+    }
+
+    // ================ [v162] 静默重登采集（构建层 S1 乙）：开关、学号、密码密文、已问 ================
+
+    private val KEY_SILENT_RELOGIN_ENABLED = booleanPreferencesKey("silent_relogin_enabled")
+    private val KEY_SILENT_RELOGIN_USERNAME = stringPreferencesKey("silent_relogin_username")
+    private val KEY_SILENT_RELOGIN_PASSWORD_CIPHER = stringPreferencesKey("silent_relogin_password_cipher")
+    private val KEY_SILENT_RELOGIN_ASKED = booleanPreferencesKey("silent_relogin_asked")
+
+    /** [v162] 静默重登开关：保存成功即开，默认关 */
+    override suspend fun getSilentReloginEnabledOnce(): Boolean {
+        return context.dataStore.data.map { it[KEY_SILENT_RELOGIN_ENABLED] ?: false }.first()
+    }
+
+    override suspend fun saveSilentReloginEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[KEY_SILENT_RELOGIN_ENABLED] = enabled }
+    }
+
+    /** [v162] 统一认证的学号。学号明文存一个键，密码密文存另一个键（契约层 §2.1「存储」第 3 条） */
+    suspend fun getSilentReloginUsernameOnce(): String {
+        return context.dataStore.data.map { it[KEY_SILENT_RELOGIN_USERNAME] ?: "" }.first()
+    }
+
+    suspend fun saveSilentReloginUsername(username: String) {
+        context.dataStore.edit { it[KEY_SILENT_RELOGIN_USERNAME] = username }
+    }
+
+    /** [v162] 是否问过用户。只有明确拒绝或保存成功才记（契约层 §2.1「采集与同意」第 6 条） */
+    suspend fun getSilentReloginAskedOnce(): Boolean {
+        return context.dataStore.data.map { it[KEY_SILENT_RELOGIN_ASKED] ?: false }.first()
+    }
+
+    suspend fun saveSilentReloginAsked(asked: Boolean) {
+        context.dataStore.edit { it[KEY_SILENT_RELOGIN_ASKED] = asked }
+    }
+
+    // CredentialPreferences 的实现：凭据存储只经这四个读写碰偏好文件
+    override suspend fun getPasswordCipher(): String? {
+        return context.dataStore.data.map { it[KEY_SILENT_RELOGIN_PASSWORD_CIPHER] }.first()
+    }
+
+    override suspend fun savePasswordCipher(value: String?) {
+        context.dataStore.edit { preferences ->
+            if (value == null) preferences.remove(KEY_SILENT_RELOGIN_PASSWORD_CIPHER)
+            else preferences[KEY_SILENT_RELOGIN_PASSWORD_CIPHER] = value
+        }
     }
 
     /**

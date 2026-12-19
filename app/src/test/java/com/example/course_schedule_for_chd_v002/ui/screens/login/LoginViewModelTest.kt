@@ -1,21 +1,27 @@
 package com.example.course_schedule_for_chd_v002.ui.screens.login
 
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
+import com.example.course_schedule_for_chd_v002.data.remote.api.CasLoginOutcome
+import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginEnrollment
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
 import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.inferCurrentSemester
 import app.cash.turbine.test
+import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import io.mockk.unmockkAll
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -38,6 +44,7 @@ import java.time.LocalDate
  *   ① 教务学期 < 当前学期 → 不降级、时间线不动、课程按真实学期入库 + 过渡期 toast；
  *   ② 教务学期 > 当前学期 → 升级 currentSemester + 时间线 + Step3.5 自动 promote；
  *   ③ 首页解析失败/null → 中止同步（零写入 + toast + 无导航）。
+ * - [v162 静默重登采集]：没问过时同步成功后先弹告知，答完再回课表页；见文件末尾一节。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LoginViewModelTest {
@@ -45,17 +52,25 @@ class LoginViewModelTest {
     private val testDispatcher = UnconfinedTestDispatcher()
     private lateinit var repository: ICourseRepository
     private lateinit var userPreferences: UserPreferences
+    private lateinit var enrollment: SilentReloginEnrollment
     private lateinit var viewModel: LoginViewModel
+    private val fakeUsername = "FAKE_STUDENT_0001"
+    private val fakePassword = "FAKE_PLAIN_PASSWORD_XYZ"
 
     @Before
     fun setup() {
         Dispatchers.setMain(testDispatcher)
         repository = mockk(relaxed = true)
         userPreferences = mockk(relaxed = true)
+        enrollment = mockk()
+        coEvery { enrollment.decline() } just Runs
         // 默认：无当前学期（首次同步）；远程学期列表为空（Step3.5 不补抓、无额外 toast）
         coEvery { repository.getCurrentSemester() } returns null
         coEvery { repository.getRemoteSemesterOptions() } returns Result.success(emptyList())
-        viewModel = LoginViewModel(repository, userPreferences)
+        // [v162] 默认按「已经问过静默重登」：上面的既有用例验证的是问过之后的同步流程，行为不变。
+        // 没问过时的告知与输入框流程在文件末尾一节单独测
+        coEvery { userPreferences.getSilentReloginAskedOnce() } returns true
+        viewModel = LoginViewModel(repository, userPreferences, enrollment)
     }
 
     @After
@@ -250,6 +265,217 @@ class LoginViewModelTest {
         coVerify(exactly = 0) { repository.fetchSpecifiedSemester(any(), any()) }
         coVerify(exactly = 0) { repository.promoteCurrentSemester(any()) }
         assertFalse(msgs.any { it.startsWith("自动获取") })
+    }
+
+    // ================ [v162] 静默重登采集：告知与输入框 ================
+
+    /** 没问过静默重登；已存学号作为预填值 */
+    private fun notAskedYet(prefill: String = "") {
+        coEvery { userPreferences.getSilentReloginAskedOnce() } returns false
+        every { userPreferences.studentId } returns flowOf(prefill)
+    }
+
+    private fun syncSucceeds() {
+        every { repository.parseCurrentWeekFromHtml(any()) } returns ("2025-2026-2" to 19)
+        coEvery { repository.parseHtmlToCourses(any(), any()) } returns Result.success(emptyList())
+    }
+
+    /** 走到输入框这一步 */
+    private fun reachInput(prefill: String = "") {
+        notAskedYet(prefill)
+        syncSucceeds()
+        viewModel.onCasLoginSuccess("<html>课表</html>", "<html>home</html>")
+        viewModel.onCredentialNoticeAgreed()
+    }
+
+    private suspend fun prompt() = viewModel.uiState.first().credentialPrompt
+
+    @Test
+    fun `v162 没问过时同步成功后弹告知而不是直接回课表页`() = runTest {
+        notAskedYet()
+        syncSucceeds()
+        val (navs, navJob) = startCollector(viewModel.navigateBackEvent)
+
+        viewModel.onCasLoginSuccess("<html>课表</html>", "<html>home</html>")
+
+        navJob.cancel()
+        assertEquals(CredentialPrompt.Notice, prompt())
+        assertTrue(navs.isEmpty())
+        // 课表照常入库，只是回课表页这一步先停住
+        coVerify { repository.parseHtmlToCourses("<html>课表</html>", "2025-2026-2") }
+    }
+
+    @Test
+    fun `v162 同意后进输入框并预填已存的学号`() = runTest {
+        reachInput(prefill = "FAKE_PREFILL_ID")
+
+        assertEquals(CredentialPrompt.Input(username = "FAKE_PREFILL_ID"), prompt())
+    }
+
+    @Test
+    fun `v162 明确拒绝记已问并回课表页`() = runTest {
+        notAskedYet()
+        syncSucceeds()
+        val (navs, navJob) = startCollector(viewModel.navigateBackEvent)
+        viewModel.onCasLoginSuccess("<html>课表</html>", "<html>home</html>")
+
+        viewModel.onCredentialNoticeDeclined()
+
+        navJob.cancel()
+        coVerify(exactly = 1) { enrollment.decline() }
+        assertEquals(CredentialPrompt.None, prompt())
+        assertEquals(1, navs.size)
+        assertTrue(viewModel.uiState.first().isLoggedIn)
+    }
+
+    @Test
+    fun `v162 关掉输入框不记已问但仍回课表页`() = runTest {
+        reachInput()
+        val (navs, navJob) = startCollector(viewModel.navigateBackEvent)
+
+        viewModel.onCredentialInputClosed()
+
+        navJob.cancel()
+        coVerify(exactly = 0) { enrollment.decline() }
+        assertEquals(CredentialPrompt.None, prompt())
+        assertEquals(1, navs.size)
+    }
+
+    @Test
+    fun `v162 校验通过保存后提示已开启并回课表页`() = runTest {
+        reachInput()
+        coEvery { enrollment.saveWithValidation(fakeUsername, fakePassword) } returns SilentReloginEnrollment.SaveResult.Saved
+        val (navs, navJob) = startCollector(viewModel.navigateBackEvent)
+        val (msgs, msgJob) = startCollector(viewModel.uiMessage)
+
+        viewModel.onCredentialSubmitted(fakeUsername, fakePassword)
+
+        navJob.cancel()
+        msgJob.cancel()
+        coVerify(exactly = 1) { enrollment.saveWithValidation(fakeUsername, fakePassword) }
+        assertEquals(CredentialPrompt.None, prompt())
+        assertEquals(listOf(LoginViewModel.MESSAGE_SAVED), msgs)
+        assertEquals(1, navs.size)
+    }
+
+    @Test
+    fun `v162 密码错误留在输入框提示重输不导航`() = runTest {
+        reachInput()
+        coEvery { enrollment.saveWithValidation(fakeUsername, fakePassword) } returns SilentReloginEnrollment.SaveResult.WrongPassword
+        val (navs, navJob) = startCollector(viewModel.navigateBackEvent)
+
+        viewModel.onCredentialSubmitted(fakeUsername, fakePassword)
+
+        navJob.cancel()
+        assertEquals(
+            CredentialPrompt.Input(username = fakeUsername, validating = false, message = LoginViewModel.MESSAGE_WRONG_PASSWORD),
+            prompt()
+        )
+        assertTrue(navs.isEmpty())
+        assertFalse(viewModel.uiState.first().isLoggedIn)
+    }
+
+    @Test
+    fun `v162 暂时无法验证时提示密码未保存且不记已问`() = runTest {
+        reachInput()
+        val (navs, navJob) = startCollector(viewModel.navigateBackEvent)
+        val outcomes = listOf(
+            CasLoginOutcome.CaptchaRequired,
+            CasLoginOutcome.PageChanged,
+            CasLoginOutcome.Network,
+            CasLoginOutcome.Unknown
+        )
+        for (outcome in outcomes) {
+            coEvery { enrollment.saveWithValidation(fakeUsername, fakePassword) } returns
+                SilentReloginEnrollment.SaveResult.NotVerified(outcome)
+
+            viewModel.onCredentialSubmitted(fakeUsername, fakePassword)
+
+            assertEquals(
+                CredentialPrompt.Input(username = fakeUsername, validating = false, message = LoginViewModel.MESSAGE_NOT_VERIFIED),
+                prompt()
+            )
+        }
+
+        navJob.cancel()
+        assertTrue(navs.isEmpty())
+        coVerify(exactly = 0) { enrollment.decline() }
+    }
+
+    @Test
+    fun `v162 密码未能保存时提示稍后重试`() = runTest {
+        reachInput()
+        coEvery { enrollment.saveWithValidation(fakeUsername, fakePassword) } returns SilentReloginEnrollment.SaveResult.SaveFailed
+
+        viewModel.onCredentialSubmitted(fakeUsername, fakePassword)
+
+        assertEquals(
+            CredentialPrompt.Input(username = fakeUsername, validating = false, message = LoginViewModel.MESSAGE_SAVE_FAILED),
+            prompt()
+        )
+    }
+
+    @Test
+    fun `v162 提交时学号去掉首尾空白`() = runTest {
+        reachInput()
+        coEvery { enrollment.saveWithValidation(fakeUsername, fakePassword) } returns SilentReloginEnrollment.SaveResult.Saved
+
+        viewModel.onCredentialSubmitted("  $fakeUsername  ", fakePassword)
+
+        coVerify(exactly = 1) { enrollment.saveWithValidation(fakeUsername, fakePassword) }
+    }
+
+    @Test
+    fun `v162 空学号或空密码不提交`() = runTest {
+        reachInput()
+
+        viewModel.onCredentialSubmitted("   ", fakePassword)
+        viewModel.onCredentialSubmitted(fakeUsername, "")
+
+        coVerify(exactly = 0) { enrollment.saveWithValidation(any(), any()) }
+        assertEquals(CredentialPrompt.Input(username = ""), prompt())
+    }
+
+    @Test
+    fun `v162 校验进行中不能关掉输入框也不能重复提交`() = runTest {
+        reachInput()
+        val gate = CompletableDeferred<SilentReloginEnrollment.SaveResult>()
+        coEvery { enrollment.saveWithValidation(fakeUsername, fakePassword) } coAnswers { gate.await() }
+        val (navs, navJob) = startCollector(viewModel.navigateBackEvent)
+
+        viewModel.onCredentialSubmitted(fakeUsername, fakePassword)
+        viewModel.onCredentialInputClosed()
+        viewModel.onCredentialSubmitted(fakeUsername, fakePassword)
+        viewModel.onCredentialNoticeDeclined()
+
+        assertEquals(
+            CredentialPrompt.Input(username = fakeUsername, validating = true, message = null),
+            prompt()
+        )
+        assertTrue(navs.isEmpty())
+        coVerify(exactly = 1) { enrollment.saveWithValidation(any(), any()) }
+
+        gate.complete(SilentReloginEnrollment.SaveResult.Saved)
+
+        navJob.cancel()
+        assertEquals(CredentialPrompt.None, prompt())
+        assertEquals(1, navs.size)
+    }
+
+    @Test
+    fun `v162 不在告知或输入框状态时处理函数都不起作用`() = runTest {
+        val (navs, navJob) = startCollector(viewModel.navigateBackEvent)
+
+        viewModel.onCredentialNoticeAgreed()
+        viewModel.onCredentialNoticeDeclined()
+        viewModel.onCredentialInputClosed()
+        viewModel.onCredentialSubmitted(fakeUsername, fakePassword)
+
+        navJob.cancel()
+        assertEquals(CredentialPrompt.None, prompt())
+        assertTrue(navs.isEmpty())
+        coVerify(exactly = 0) { enrollment.decline() }
+        coVerify(exactly = 0) { enrollment.saveWithValidation(any(), any()) }
     }
 
     /**

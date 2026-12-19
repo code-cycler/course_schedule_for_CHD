@@ -33,6 +33,22 @@ class EamsClient(private val cookieManager: CookieManager) {
     }
 
     /**
+     * [v162] 静默重登专用的网络客户端（构建层 S1 乙）。
+     * 从上面的客户端派生：
+     * - 沿用同一个登录态存储，新登录态直接落在那里
+     * - 去掉记完整请求体的日志拦截器
+     * - 超时改成连接 10 秒、读取 15 秒
+     * 学号与密码只经它发出。
+     */
+    val credentialClient: OkHttpClient by lazy {
+        okHttpClient.newBuilder()
+            .apply { interceptors().removeAll { it is HttpLoggingInterceptor } }
+            .connectTimeout(Constants.Network.CREDENTIAL_CONNECT_TIMEOUT, TimeUnit.SECONDS)
+            .readTimeout(Constants.Network.CREDENTIAL_READ_TIMEOUT, TimeUnit.SECONDS)
+            .build()
+    }
+
+    /**
      * 检查是否有有效的登录会话
      */
     fun hasSession(): Boolean = cookieManager.hasSessionCookie()

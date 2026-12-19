@@ -4,6 +4,8 @@ import com.example.course_schedule_for_chd_v002.data.local.database.CourseDao
 import com.example.course_schedule_for_chd_v002.data.local.database.entity.CourseEntity
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
 import com.example.course_schedule_for_chd_v002.data.remote.api.CasApi
+import com.example.course_schedule_for_chd_v002.data.remote.api.CasLoginOutcome
+import com.example.course_schedule_for_chd_v002.data.remote.api.CasPasswordEncryptor
 import com.example.course_schedule_for_chd_v002.data.remote.api.EamsApi
 import com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
@@ -67,18 +69,21 @@ class CourseRepositoryImpl(
                 )
 
             // 2. 提交登录
-            val loginResult = casApi.login(
+            // [v162] 登录客户端改造：密码先按登录页脚本加密，结果分六类。
+            // 这个方法没有调用方，删除留到静默重登真机验证之后（构建层 S2）。这里只做让它继续编译的最小改动
+            val encryptedPassword = CasPasswordEncryptor.encrypt(password, loginPage.salt)
+            val loginOutcome = casApi.login(
                 username = username,
-                password = password,
-                loginPage = loginPage,
+                encryptedPassword = encryptedPassword,
+                page = loginPage,
                 serviceUrl = Constants.CasUrls.LOGIN_SERVICE
             )
 
-            if (loginResult.isFailure) {
+            if (loginOutcome != CasLoginOutcome.Success) {
                 return Result.success(
                     LoginResult(
                         success = false,
-                        errorMessage = loginResult.exceptionOrNull()?.message ?: "[X] Login failed"
+                        errorMessage = "[X] Login failed: $loginOutcome"
                     )
                 )
             }

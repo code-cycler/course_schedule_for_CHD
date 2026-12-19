@@ -1,41 +1,81 @@
 package com.example.course_schedule_for_chd_v002.data.remote.api
 
 import com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager
+import com.example.course_schedule_for_chd_v002.data.remote.dto.CasLoginPage
 import kotlinx.coroutines.test.runTest
+import okhttp3.Dns
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.net.InetAddress
+import java.net.Proxy
+import java.net.ServerSocket
+import java.net.URLDecoder
 import java.util.concurrent.TimeUnit
 
 /**
- * CasApi 单元测试
- * 使用 MockWebServer 模拟 CAS 服务器响应
+ * 登录客户端单元测试（[v162] 按新实现重写；构建层 S1 乙）
+ *
+ * 用假服务器编排：登录页、预判、成功跳转、密码错误、要验证码、页面改版、网络不通。
+ * 统一认证与教务两个域名都用真名，靠自定义域名解析把请求引到本机的假服务器。
+ * 这样生产代码比对的还是真实域名，测试也一个包都不会发到真服务器。
+ * 测试数据全是假的。
  */
 class CasAuthTest {
+
+    private companion object {
+        const val CAS_HOST = "ids.chd.edu.cn"
+        const val EAMS_HOST = "bkjw.chd.edu.cn"
+
+        const val USERNAME = "FAKE_STUDENT_0001"
+        const val ENCRYPTED = "FAKE_ENCRYPTED_PASSWORD_XYZ"
+        const val SALT = "ABCDEFGHJKMNPQRS"
+        const val EXECUTION = "e1s1FAKE"
+        const val LT = "LT-FAKE"
+        const val LOGIN_STATE = "FAKE_COOKIE_VALUE"
+        const val WRONG_PASSWORD_TEXT = "用户名或密码错误"
+    }
 
     private lateinit var mockServer: MockWebServer
     private lateinit var cookieManager: CookieManager
     private lateinit var client: OkHttpClient
+    private lateinit var logs: MutableList<String>
     private lateinit var casApi: CasApi
+    private lateinit var baseUrl: String
+    private lateinit var serviceUrl: String
 
     @Before
     fun setup() {
+        val loopback = InetAddress.getByName("127.0.0.1")
         mockServer = MockWebServer()
-        mockServer.start()
-
+        mockServer.start(loopback, 0)
+        val port = mockServer.url("").port
         cookieManager = CookieManager()
+        // 任何域名都解析到假服务器
         client = OkHttpClient.Builder()
             .cookieJar(cookieManager)
+            .dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> = listOf(loopback)
+            })
+            // 明确不走代理：本机若开着系统代理，真域名的请求会被引到代理上，出不到假服务器也回不来
+            .proxy(Proxy.NO_PROXY)
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(5, TimeUnit.SECONDS)
             .build()
-
-        // 使用 MockWebServer 的 URL 作为 baseUrl
-        casApi = CasApi(client, mockServer.url("").toString().removeSuffix("/"))
+        logs = mutableListOf()
+        baseUrl = "http://$CAS_HOST:$port/authserver"
+        casApi = CasApi(client = client, baseUrl = baseUrl, logger = { logs += it }, clock = { 0L })
+        serviceUrl = "http://$EAMS_HOST:$port/eams/home.action"
     }
 
     @After
@@ -43,285 +83,410 @@ class CasAuthTest {
         mockServer.shutdown()
     }
 
-    // ================ 获取登录页面测试 ================
+    // ================ 工具 ================
 
-    @Test
-    fun getLoginPage_success_returnsCasLoginPage() = runTest {
-        // Given
-        val loginHtml = """
-            <html>
-            <body>
-                <form>
-                    <input type="hidden" name="lt" value="LT-12345-test" />
-                    <input type="hidden" name="execution" value="e1s1" />
-                    <input type="hidden" name="_eventId" value="submit" />
-                </form>
-            </body>
-            </html>
-        """.trimIndent()
-
-        mockServer.enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .setBody(loginHtml)
-        )
-
-        // When
-        val result = casApi.getLoginPage(mockServer.url("/login").toString())
-
-        // Then
-        assertTrue(result.isSuccess)
-        val loginPage = result.getOrNull()
-        assertNotNull(loginPage)
-        assertEquals("LT-12345-test", loginPage?.lt)
-        assertEquals("e1s1", loginPage?.execution)
-        assertEquals("submit", loginPage?.eventId)
+    /**
+     * 仿公开登录页的结构：先一个别的登录表单，再密码登录表单（加密盐在这里），
+     * 最后是平时没文字的错误提示元素，和一段内嵌脚本
+     */
+    private fun loginPageHtml(
+        execution: String? = EXECUTION,
+        salt: String? = SALT,
+        lt: String? = LT,
+        cllt: String? = "userNameLogin",
+        needCaptcha: String = "\"\"",
+        errorTip: String = "",
+        extraScript: String = ""
+    ): String = buildString {
+        append("<html><body>")
+        append("""<form method="post" id="loginFromId" action="/authserver/login">""")
+        append("""<input type="hidden" name="_eventId" value="submit"/>""")
+        append("""<input type="hidden" name="cllt" value="fidoLogin"/>""")
+        append("""<input type="hidden" name="dllt" value="generalLogin"/>""")
+        append("""<input type="hidden" name="lt" value=""/>""")
+        append("""<input type="hidden" name="execution" value="OTHER_FORM_EXECUTION"/></form>""")
+        append("""<form method="post" id="pwdFromId" action="/authserver/login">""")
+        append("""<input type="text" name="username" id="username"/>""")
+        append("""<input type="password" name="passwordText" id="password"/>""")
+        append("""<input type="hidden" name="password" id="saltPassword"/>""")
+        append("""<input type="hidden" name="_eventId" value="submit"/>""")
+        if (cllt != null) append("""<input type="hidden" name="cllt" value="$cllt"/>""")
+        append("""<input type="hidden" name="dllt" value="generalLogin"/>""")
+        if (lt != null) append("""<input type="hidden" name="lt" value="$lt"/>""")
+        if (salt != null) append("""<input type="hidden" id="pwdEncryptSalt" value="$salt"/>""")
+        if (execution != null) append("""<input type="hidden" name="execution" value="$execution"/>""")
+        append("</form>")
+        append("""<span id="showErrorTip" class="form-error">$errorTip</span>""")
+        append("""<div id="pwdErrorTip" class="item-error-tip"></div>""")
+        append("""<div id="nameErrorTip" class="item-error-tip"></div>""")
+        append("<script>var captchaSwitch = \"2\"; var needCaptcha = $needCaptcha; $extraScript</script>")
+        append("</body></html>")
     }
 
-    @Test
-    fun getLoginPage_missingHiddenFields_returnsFailure() = runTest {
-        // Given - 没有隐藏字段的页面
-        val loginHtml = """
-            <html>
-            <body>
-                <form>
-                    <input type="text" name="username" />
-                    <input type="password" name="password" />
-                </form>
-            </body>
-            </html>
-        """.trimIndent()
+    private fun page(needCaptcha: Boolean = false) = CasLoginPage(
+        lt = LT,
+        execution = EXECUTION,
+        eventId = "submit",
+        cllt = "userNameLogin",
+        dllt = "generalLogin",
+        rmShown = "",
+        salt = SALT,
+        needCaptcha = needCaptcha
+    )
 
-        mockServer.enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .setBody(loginHtml)
-        )
-
-        // When
-        val result = casApi.getLoginPage(mockServer.url("/login").toString())
-
-        // Then
-        assertTrue(result.isFailure)
-    }
-
-    @Test
-    fun getLoginPage_httpError_returnsFailure() = runTest {
-        // Given
-        mockServer.enqueue(
-            MockResponse()
-                .setResponseCode(500)
-                .setBody("Internal Server Error")
-        )
-
-        // When
-        val result = casApi.getLoginPage(mockServer.url("/login").toString())
-
-        // Then
-        assertTrue(result.isFailure)
-        assertTrue(result.exceptionOrNull()?.message?.contains("500") == true)
-    }
-
-    @Test
-    fun getLoginPage_emptyBody_returnsFailure() = runTest {
-        // Given
-        mockServer.enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .setBody("")
-        )
-
-        // When
-        val result = casApi.getLoginPage(mockServer.url("/login").toString())
-
-        // Then
-        assertTrue(result.isFailure)
-    }
-
-    // ================ 登录测试 ================
-
-    @Test
-    fun login_success_returnsTrue() = runTest {
-        // Given - 模拟登录成功重定向
+    /** 排一次成功登录：提交后跳到教务域 */
+    private fun enqueueSuccessfulLogin() {
         mockServer.enqueue(
             MockResponse()
                 .setResponseCode(302)
-                .setHeader("Location", "http://bkjw.chd.edu.cn/eams/home.action")
+                .setHeader("Location", "$serviceUrl?ticket=ST-FAKE")
+                .setHeader("Set-Cookie", "CASTGC=$LOGIN_STATE; Path=/")
         )
+        mockServer.enqueue(MockResponse().setBody("<html>eams home</html>"))
+    }
 
-        val loginPage = com.example.course_schedule_for_chd_v002.data.remote.dto.CasLoginPage(
-            lt = "LT-test",
-            execution = "e1s1",
-            eventId = "submit"
+    /** 把请求体里的表单读成键值对 */
+    private fun formOf(request: RecordedRequest): Map<String, String> =
+        request.body.readUtf8().split("&").associate { pair ->
+            val eq = pair.indexOf('=')
+            URLDecoder.decode(pair.substring(0, eq), "UTF-8") to
+                URLDecoder.decode(pair.substring(eq + 1), "UTF-8")
+        }
+
+    private fun urlOf(request: RecordedRequest): okhttp3.HttpUrl =
+        "http://query.invalid${request.path!!}".toHttpUrl()
+
+    /** 取下一条收到的请求。等不到就让用例失败，而不是一直挂着 */
+    private fun takeRequest(): RecordedRequest {
+        val recorded = mockServer.takeRequest(5, TimeUnit.SECONDS)
+        assertNotNull("假服务器没有收到预期的请求", recorded)
+        return recorded!!
+    }
+
+    /** 一个没人监听的端口：连上去会被拒绝 */
+    private fun closedPort(): Int = ServerSocket(0).use { it.localPort }
+
+    private fun assertNoSecretsInLogs() {
+        assertTrue("日志不应为空", logs.isNotEmpty())
+        val forbidden = listOf(
+            USERNAME, ENCRYPTED, SALT, EXECUTION, LT, LOGIN_STATE,
+            "userNameLogin", WRONG_PASSWORD_TEXT, "ST-FAKE"
         )
+        logs.forEach { line ->
+            forbidden.forEach { secret ->
+                assertFalse("日志里出现了不该出现的内容", line.contains(secret))
+            }
+        }
+    }
 
-        // When
-        val result = casApi.login(
-            username = "20240001",
-            password = "password123",
-            loginPage = loginPage,
-            serviceUrl = mockServer.url("/service").toString()
-        )
+    // ================ 取登录页 ================
 
-        // Then
-        // 注意：由于我们模拟的是302响应，实际结果取决于实现
-        // 这里测试能够正常调用，不抛出异常
-        assertNotNull(result)
+    @Test
+    fun `getLoginPage reads hidden fields and salt from the password form only`() = runTest {
+        mockServer.enqueue(MockResponse().setBody(loginPageHtml()))
+
+        val page = casApi.getLoginPage(serviceUrl).getOrThrow()
+
+        // 取的是密码登录表单里的值，不是另一个表单的
+        assertEquals(EXECUTION, page.execution)
+        assertEquals("submit", page.eventId)
+        assertEquals("userNameLogin", page.cllt)
+        assertEquals("generalLogin", page.dllt)
+        assertEquals(LT, page.lt)
+        assertEquals("", page.rmShown)
+        assertEquals(SALT, page.salt)
+        assertFalse(page.needCaptcha)
+
+        val recorded = takeRequest()
+        assertEquals("GET", recorded.method)
+        assertEquals("/authserver/login", urlOf(recorded).encodedPath)
+        assertEquals(setOf("service"), urlOf(recorded).queryParameterNames)
+        assertEquals(serviceUrl, urlOf(recorded).queryParameter("service"))
+        assertEquals(1, mockServer.requestCount)
     }
 
     @Test
-    fun login_wrongCredentials_returnsFailure() = runTest {
-        // Given - 模拟登录失败
-        val errorHtml = """
-            <html>
-            <body>
-                <div class="error-message">用户名或密码错误</div>
-            </body>
-            </html>
-        """.trimIndent()
+    fun `getLoginPage keeps lt null when absent and leaves other forms values out`() = runTest {
+        mockServer.enqueue(MockResponse().setBody(loginPageHtml(lt = null, cllt = null)))
 
-        mockServer.enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .setBody(errorHtml)
-        )
+        val page = casApi.getLoginPage(serviceUrl).getOrThrow()
 
-        val loginPage = com.example.course_schedule_for_chd_v002.data.remote.dto.CasLoginPage(
-            lt = "LT-test",
-            execution = "e1s1",
-            eventId = "submit"
-        )
-
-        // When
-        val result = casApi.login(
-            username = "wrong",
-            password = "wrong",
-            loginPage = loginPage,
-            serviceUrl = mockServer.url("/service").toString()
-        )
-
-        // Then
-        assertTrue(result.isFailure)
+        assertNull(page.lt)
+        // 密码表单里没有 cllt，就留空；不能拿另一个表单的 fidoLogin
+        assertEquals("", page.cllt)
     }
 
     @Test
-    fun login_networkError_returnsFailure() = runTest {
-        // Given - 模拟网络错误
-        mockServer.enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .setBodyDelay(10, TimeUnit.SECONDS) // 超长延迟模拟超时
-        )
+    fun `getLoginPage reports PageChanged when execution is missing`() = runTest {
+        mockServer.enqueue(MockResponse().setBody(loginPageHtml(execution = null)))
 
-        val loginPage = com.example.course_schedule_for_chd_v002.data.remote.dto.CasLoginPage(
-            lt = "LT-test",
-            execution = "e1s1",
-            eventId = "submit"
-        )
+        val error = casApi.getLoginPage(serviceUrl).exceptionOrNull()
 
-        // When
-        val result = casApi.login(
-            username = "20240001",
-            password = "password",
-            loginPage = loginPage,
-            serviceUrl = mockServer.url("/service").toString()
-        )
-
-        // Then - 应该超时失败
-        assertTrue(result.isFailure)
-    }
-
-    // ================ 隐藏字段提取测试 ================
-
-    @Test
-    fun getLoginPage_variousHiddenFieldNames_extractsCorrectly() = runTest {
-        // Given - 测试不同格式的隐藏字段
-        val loginHtml = """
-            <html>
-            <body>
-                <form id="fm1">
-                    <input type="hidden" name="lt" value="LT-67890-abc" />
-                    <input type="hidden" name="execution" value="flow-execution-123" />
-                    <input name="_eventId" type="hidden" value="submit" />
-                </form>
-            </body>
-            </html>
-        """.trimIndent()
-
-        mockServer.enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .setBody(loginHtml)
-        )
-
-        // When
-        val result = casApi.getLoginPage(mockServer.url("/login").toString())
-
-        // Then
-        assertTrue(result.isSuccess)
-        val loginPage = result.getOrNull()
-        assertEquals("LT-67890-abc", loginPage?.lt)
-        assertEquals("flow-execution-123", loginPage?.execution)
-        assertEquals("submit", loginPage?.eventId)
+        assertTrue(error is CasPageChangedException)
+        assertEquals(CasLoginOutcome.PageChanged, error!!.toCasOutcome())
+        assertEquals(CasPageChangedException.MESSAGE, error.message)
     }
 
     @Test
-    fun getLoginPage_defaultEventId_whenMissing() = runTest {
-        // Given - 没有 _eventId 字段
-        val loginHtml = """
-            <html>
-            <body>
-                <form>
-                    <input type="hidden" name="lt" value="LT-test" />
-                    <input type="hidden" name="execution" value="e1s1" />
-                </form>
-            </body>
-            </html>
-        """.trimIndent()
+    fun `getLoginPage reports PageChanged when salt is missing`() = runTest {
+        mockServer.enqueue(MockResponse().setBody(loginPageHtml(salt = null)))
 
-        mockServer.enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .setBody(loginHtml)
-        )
+        val error = casApi.getLoginPage(serviceUrl).exceptionOrNull()
 
-        // When
-        val result = casApi.getLoginPage(mockServer.url("/login").toString())
-
-        // Then
-        assertTrue(result.isSuccess)
-        // 应该使用默认值 "submit"
-        assertEquals("submit", result.getOrNull()?.eventId)
+        assertTrue(error is CasPageChangedException)
     }
 
-    // ================ Cookie 管理测试 ================
+    @Test
+    fun `getLoginPage reports Unknown on an unexpected status code without the response body`() = runTest {
+        mockServer.enqueue(MockResponse().setResponseCode(500).setBody("<html>FAKE_SERVER_ERROR_TEXT</html>"))
+
+        val error = casApi.getLoginPage(serviceUrl).exceptionOrNull()
+
+        assertTrue(error is CasHttpStatusException)
+        assertEquals(500, (error as CasHttpStatusException).code)
+        assertEquals(CasLoginOutcome.Unknown, error.toCasOutcome())
+        assertFalse(error.message!!.contains("FAKE_SERVER_ERROR_TEXT"))
+    }
 
     @Test
-    fun getLoginPage_storesCookies() = runTest {
-        // Given
-        val loginHtml = """
-            <html>
-            <body>
-                <form>
-                    <input type="hidden" name="lt" value="LT-test" />
-                    <input type="hidden" name="execution" value="e1s1" />
-                </form>
-            </body>
-            </html>
-        """.trimIndent()
-
-        mockServer.enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .setBody(loginHtml)
-                .setHeader("Set-Cookie", "JSESSIONID=ABC123; Path=/")
+    fun `getLoginPage reports Network when the server is unreachable`() = runTest {
+        val dead = CasApi(
+            client = client,
+            baseUrl = "http://$CAS_HOST:${closedPort()}/authserver",
+            logger = { logs += it }
         )
 
-        // When
-        casApi.getLoginPage(mockServer.url("/login").toString())
+        val error = dead.getLoginPage(serviceUrl).exceptionOrNull()
 
-        // Then
-        // Cookie 应该被存储
+        assertEquals(CasLoginOutcome.Network, error!!.toCasOutcome())
+    }
+
+    @Test
+    fun `getLoginPage flags the captcha marker only when the page variable is set to true`() = runTest {
+        val marked = CasApi(client = client, logger = {})
+        assertTrue(marked.parseLoginPage(loginPageHtml(needCaptcha = "true"))!!.needCaptcha)
+        assertTrue(marked.parseLoginPage(loginPageHtml(needCaptcha = "\"true\""))!!.needCaptcha)
+        assertFalse(marked.parseLoginPage(loginPageHtml())!!.needCaptcha)
+        // 脚本代码里的赋值不算
+        assertFalse(
+            marked.parseLoginPage(
+                loginPageHtml(extraScript = "function reloadCaptcha(isNeed) { needCaptcha = isNeed; }")
+            )!!.needCaptcha
+        )
+    }
+
+    @Test
+    fun `getLoginPage reports already signed in when CAS sends the request straight to the eams domain`() = runTest {
+        mockServer.enqueue(
+            MockResponse()
+                .setResponseCode(302)
+                .setHeader("Location", serviceUrl)
+        )
+        mockServer.enqueue(MockResponse().setBody("<html>eams home</html>"))
+
+        val error = casApi.getLoginPage(serviceUrl).exceptionOrNull()
+
+        // 这是「已经登录」，不能混成「登录页改版」
+        assertTrue(error is CasAlreadySignedInException)
+        assertFalse(error is CasPageChangedException)
+        assertEquals(CasAlreadySignedInException.MESSAGE, error!!.message)
+        assertEquals(2, mockServer.requestCount)
+    }
+
+    // ================ 预判验证码 ================
+
+    @Test
+    fun `checkNeedCaptcha reads isNeed and sends only the username`() = runTest {
+        mockServer.enqueue(MockResponse().setBody("""{"isNeed":true}"""))
+
+        assertTrue(casApi.checkNeedCaptcha(USERNAME).getOrThrow())
+
+        val recorded = takeRequest()
+        assertEquals("GET", recorded.method)
+        assertEquals("/authserver/checkNeedCaptcha.htl", urlOf(recorded).encodedPath)
+        assertEquals(setOf("username"), urlOf(recorded).queryParameterNames)
+        assertEquals(USERNAME, urlOf(recorded).queryParameter("username"))
+    }
+
+    @Test
+    fun `checkNeedCaptcha reads false`() = runTest {
+        mockServer.enqueue(MockResponse().setBody("""{"isNeed":false,"other":1}"""))
+
+        assertFalse(casApi.checkNeedCaptcha(USERNAME).getOrThrow())
+    }
+
+    @Test
+    fun `checkNeedCaptcha reports PageChanged when the response cannot be read`() = runTest {
+        mockServer.enqueue(MockResponse().setBody("""{"somethingElse":true}"""))
+
+        val error = casApi.checkNeedCaptcha(USERNAME).exceptionOrNull()
+
+        assertTrue(error is CasPageChangedException)
+    }
+
+    @Test
+    fun `checkNeedCaptcha reports Unknown on an unexpected status code`() = runTest {
+        mockServer.enqueue(MockResponse().setResponseCode(403))
+
+        assertEquals(CasLoginOutcome.Unknown, casApi.checkNeedCaptcha(USERNAME).exceptionOrNull()!!.toCasOutcome())
+    }
+
+    @Test
+    fun `checkNeedCaptcha reports Network when the server is unreachable`() = runTest {
+        val dead = CasApi(
+            client = client,
+            baseUrl = "http://$CAS_HOST:${closedPort()}/authserver",
+            logger = { logs += it }
+        )
+
+        assertEquals(CasLoginOutcome.Network, dead.checkNeedCaptcha(USERNAME).exceptionOrNull()!!.toCasOutcome())
+    }
+
+    // ================ 提交登录 ================
+
+    @Test
+    fun `login succeeds when the redirect lands on the eams domain`() = runTest {
+        enqueueSuccessfulLogin()
+
+        assertEquals(CasLoginOutcome.Success, casApi.login(USERNAME, ENCRYPTED, page(), serviceUrl))
+
+        // 提交一次，跟到教务一次，都落在假服务器上
+        assertEquals(2, mockServer.requestCount)
+        // 新登录态落在应用现有的登录态存储里
         assertTrue(cookieManager.hasSessionCookie())
+    }
+
+    @Test
+    fun `login submits exactly the eight fields with the encrypted password`() = runTest {
+        enqueueSuccessfulLogin()
+
+        casApi.login(USERNAME, ENCRYPTED, page(), serviceUrl)
+
+        val post = takeRequest()
+        assertEquals("POST", post.method)
+        assertEquals("/authserver/login", urlOf(post).encodedPath)
+        assertEquals(serviceUrl, urlOf(post).queryParameter("service"))
+        assertEquals(
+            mapOf(
+                "username" to USERNAME,
+                "password" to ENCRYPTED,
+                "lt" to LT,
+                "execution" to EXECUTION,
+                "_eventId" to "submit",
+                "cllt" to "userNameLogin",
+                "dllt" to "generalLogin",
+                "rmShown" to ""
+            ),
+            formOf(post)
+        )
+        // 跟过去的第二条是教务域上的 GET
+        val followUp = takeRequest()
+        assertEquals("GET", followUp.method)
+        assertEquals("/eams/home.action", urlOf(followUp).encodedPath)
+        assertEquals("ST-FAKE", urlOf(followUp).queryParameter("ticket"))
+        assertEquals(2, mockServer.requestCount)
+    }
+
+    @Test
+    fun `login reports WrongPassword when the login page shows an error tip with text`() = runTest {
+        mockServer.enqueue(
+            MockResponse()
+                .setResponseCode(302)
+                .setHeader("Location", "$baseUrl/login?service=$serviceUrl")
+        )
+        mockServer.enqueue(MockResponse().setBody(loginPageHtml(errorTip = WRONG_PASSWORD_TEXT)))
+
+        assertEquals(CasLoginOutcome.WrongPassword, casApi.login(USERNAME, ENCRYPTED, page(), serviceUrl))
+        assertEquals(2, mockServer.requestCount)
+    }
+
+    @Test
+    fun `login reports CaptchaRequired when the page carries the captcha marker even with an error tip`() = runTest {
+        mockServer.enqueue(MockResponse().setBody(loginPageHtml(needCaptcha = "true", errorTip = WRONG_PASSWORD_TEXT)))
+
+        assertEquals(CasLoginOutcome.CaptchaRequired, casApi.login(USERNAME, ENCRYPTED, page(), serviceUrl))
+    }
+
+    @Test
+    fun `login reports Unknown when the page has tip elements but no text and no marker`() = runTest {
+        mockServer.enqueue(MockResponse().setBody(loginPageHtml()))
+
+        assertEquals(CasLoginOutcome.Unknown, casApi.login(USERNAME, ENCRYPTED, page(), serviceUrl))
+    }
+
+    @Test
+    fun `login reports Unknown when it lands on some other host even if the page looks like an error`() = runTest {
+        mockServer.enqueue(
+            MockResponse()
+                .setResponseCode(302)
+                .setHeader("Location", "http://other.invalid:${mockServer.url("").port}/somewhere")
+        )
+        mockServer.enqueue(MockResponse().setBody(loginPageHtml(errorTip = WRONG_PASSWORD_TEXT)))
+
+        assertEquals(CasLoginOutcome.Unknown, casApi.login(USERNAME, ENCRYPTED, page(), serviceUrl))
+    }
+
+    @Test
+    fun `login reports Network when the server is unreachable`() = runTest {
+        val dead = CasApi(
+            client = client,
+            baseUrl = "http://$CAS_HOST:${closedPort()}/authserver",
+            logger = { logs += it }
+        )
+
+        assertEquals(CasLoginOutcome.Network, dead.login(USERNAME, ENCRYPTED, page(), serviceUrl))
+    }
+
+    // ================ 日志红线（金丝雀） ================
+
+    @Test
+    fun `logs never contain the account the password the page or the login state`() = runTest {
+        // 第一轮：取登录页、预判、提交后密码错误
+        mockServer.enqueue(MockResponse().setBody(loginPageHtml(errorTip = "")))
+        mockServer.enqueue(MockResponse().setBody("""{"isNeed":false}"""))
+        mockServer.enqueue(MockResponse().setBody(loginPageHtml(errorTip = WRONG_PASSWORD_TEXT)))
+        // 第二轮：取登录页、预判、提交后成功落到教务域
+        mockServer.enqueue(MockResponse().setBody(loginPageHtml()))
+        mockServer.enqueue(MockResponse().setBody("""{"isNeed":true}"""))
+        enqueueSuccessfulLogin()
+
+        casApi.getLoginPage(serviceUrl).getOrThrow()
+        casApi.checkNeedCaptcha(USERNAME).getOrThrow()
+        assertEquals(CasLoginOutcome.WrongPassword, casApi.login(USERNAME, ENCRYPTED, page(), serviceUrl))
+        casApi.getLoginPage(serviceUrl).getOrThrow()
+        assertTrue(casApi.checkNeedCaptcha(USERNAME).getOrThrow())
+        assertEquals(CasLoginOutcome.Success, casApi.login(USERNAME, ENCRYPTED, page(), serviceUrl))
+
+        assertNoSecretsInLogs()
+    }
+
+    @Test
+    fun `page class never prints hidden fields or salt`() {
+        val page = page()
+
+        assertFalse(page.toString().contains(EXECUTION))
+        assertFalse(page.toString().contains(SALT))
+    }
+
+    @Test
+    fun `outcome mapping puts each failure in its class`() {
+        assertEquals(CasLoginOutcome.PageChanged, CasPageChangedException().toCasOutcome())
+        assertEquals(CasLoginOutcome.Network, java.io.IOException("timeout").toCasOutcome())
+        assertEquals(CasLoginOutcome.Unknown, CasHttpStatusException(500).toCasOutcome())
+        assertEquals(CasLoginOutcome.Unknown, IllegalStateException("x").toCasOutcome())
+    }
+
+    @Test
+    fun `outcome names are plain class names for logs`() {
+        assertEquals("Success", CasLoginOutcome.Success.toString())
+        assertEquals("WrongPassword", CasLoginOutcome.WrongPassword.toString())
+        assertEquals("CaptchaRequired", CasLoginOutcome.CaptchaRequired.toString())
+        assertEquals("PageChanged", CasLoginOutcome.PageChanged.toString())
+        assertEquals("Network", CasLoginOutcome.Network.toString())
+        assertEquals("Unknown", CasLoginOutcome.Unknown.toString())
+        // 日志里只会出现这些名字
+        listOf(CasLoginOutcome.Success, CasLoginOutcome.WrongPassword).forEach { outcome ->
+            assertFalse(outcome.toString().contains("CasLoginOutcome"))
+        }
     }
 }

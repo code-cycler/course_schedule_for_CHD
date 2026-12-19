@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
+import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginEnrollment
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
 import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.inferCurrentSemester
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -29,13 +31,24 @@ import kotlinx.coroutines.launch
  * v67: WebView 完成整个流程（CAS 登录 → 首页教学周 → 课表提取 → 回调 onCasLoginSuccess）。
  * v117: 表单登录死代码删除（登录只走 WebView，见 CLAUDE.md 铁律）；onCasLoginSuccess 学期写入
  *      改为「只升不降」，同步不再把 currentSemester 打回旧学期（跨学期窗口修复，ADR-0005）。
+ * v162: 静默重登采集（构建层 S1 乙）。登录成功且课表入库后，没问过就弹告知与输入框；
+ *      答完再回课表页。密码只在提交时经过一次，不进界面状态，也不进日志。
  */
 private const val TAG = "LoginViewModel"
 
 class LoginViewModel(
     private val repository: ICourseRepository,
-    private val userPreferences: UserPreferences
+    private val userPreferences: UserPreferences,
+    private val enrollment: SilentReloginEnrollment
 ) : ViewModel() {
+
+    companion object {
+        /** [v162] 采集结果给用户看的提示。文案固定，不含学号 */
+        internal const val MESSAGE_SAVED = "已开启：登录过期后自动重新登录"
+        internal const val MESSAGE_WRONG_PASSWORD = "密码错误，请重新输入"
+        internal const val MESSAGE_NOT_VERIFIED = "暂时无法验证，密码未保存"
+        internal const val MESSAGE_SAVE_FAILED = "密码未能保存，请稍后重试"
+    }
 
     private val _uiState = MutableStateFlow(LoginUiState())
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
@@ -179,17 +192,14 @@ class LoginViewModel(
                         }
                     }
 
-                    // 步骤4：发射导航事件 + UI 状态（显示学期 = 当前 currentSemester 真实值）
-                    val navResult = _navigateBackEvent.tryEmit(Unit)
-                    AppLogger.i("CHD_CurrentWeek", "[Step4] 导航事件已发射: $navResult")
-                    val displaySemester = repository.getCurrentSemester() ?: realSemester
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            isLoggedIn = true,
-                            currentSemester = displaySemester
-                        )
+                    // 步骤4：[v162] 登录成功且课表入库后，还没问过静默重登就先弹告知；问过，或用户答完，再回课表页
+                    if (!userPreferences.getSilentReloginAskedOnce()) {
+                        credentialUsernamePrefill = userPreferences.studentId.first()
+                        AppLogger.i(TAG, "[v162] 课表已入库，弹静默重登告知")
+                        _uiState.update { it.copy(isLoading = false, credentialPrompt = CredentialPrompt.Notice) }
+                        return@launch
                     }
+                    emitNavigateBack(fallbackSemester = realSemester)
                     AppLogger.i("CHD_CurrentWeek", "========== [LoginViewModel] onCasLoginSuccess 成功结束 ==========")
                 },
                 onFailure = { error ->
@@ -204,5 +214,88 @@ class LoginViewModel(
                 }
             )
         }
+    }
+
+    /**
+     * 发射导航事件回课表页，并把界面状态置为已登录（显示学期 = 当前 currentSemester 真实值）
+     * @param fallbackSemester 取不到当前学期时用它
+     */
+    private suspend fun emitNavigateBack(fallbackSemester: String) {
+        val navResult = _navigateBackEvent.tryEmit(Unit)
+        AppLogger.i("CHD_CurrentWeek", "[Step4] 导航事件已发射: $navResult")
+        val displaySemester = repository.getCurrentSemester() ?: fallbackSemester
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                isLoggedIn = true,
+                currentSemester = displaySemester
+            )
+        }
+    }
+
+    // ================ [v162] 静默重登采集：告知与输入框（构建层 S1 乙） ================
+
+    /** 预填用的学号：弹告知时取一次，同意后带进输入框 */
+    private var credentialUsernamePrefill: String = ""
+
+    /** 用户同意保存：进输入框，学号用预填值 */
+    fun onCredentialNoticeAgreed() {
+        if (_uiState.value.credentialPrompt !is CredentialPrompt.Notice) return
+        _uiState.update {
+            it.copy(credentialPrompt = CredentialPrompt.Input(username = credentialUsernamePrefill))
+        }
+    }
+
+    /** 用户明确拒绝：记「已问」，以后不再自动弹，回课表页 */
+    fun onCredentialNoticeDeclined() {
+        if (_uiState.value.credentialPrompt !is CredentialPrompt.Notice) return
+        viewModelScope.launch {
+            enrollment.decline()
+            leaveCredentialPrompt()
+        }
+    }
+
+    /** 关掉输入框（取消、返回键、点外面）：没保存就不记「已问」，下次登录成功会再问 */
+    fun onCredentialInputClosed() {
+        val prompt = _uiState.value.credentialPrompt as? CredentialPrompt.Input ?: return
+        if (prompt.validating) return
+        viewModelScope.launch { leaveCredentialPrompt() }
+    }
+
+    /**
+     * 提交学号与密码：真实登录校验一次，成功才保存并开启
+     * 密码只在这个调用里经过一次，不存成状态，也不进日志
+     */
+    fun onCredentialSubmitted(username: String, password: String) {
+        val prompt = _uiState.value.credentialPrompt as? CredentialPrompt.Input ?: return
+        if (prompt.validating) return
+        val name = username.trim()
+        if (name.isEmpty() || password.isEmpty()) return
+
+        _uiState.update {
+            it.copy(credentialPrompt = CredentialPrompt.Input(username = name, validating = true))
+        }
+        viewModelScope.launch {
+            val message = when (val result = enrollment.saveWithValidation(name, password)) {
+                SilentReloginEnrollment.SaveResult.Saved -> {
+                    _uiMessage.tryEmit(MESSAGE_SAVED)
+                    leaveCredentialPrompt()
+                    return@launch
+                }
+                SilentReloginEnrollment.SaveResult.WrongPassword -> MESSAGE_WRONG_PASSWORD
+                is SilentReloginEnrollment.SaveResult.NotVerified -> MESSAGE_NOT_VERIFIED
+                SilentReloginEnrollment.SaveResult.SaveFailed -> MESSAGE_SAVE_FAILED
+            }
+            AppLogger.i(TAG, "[v162] 采集未完成：$message")
+            _uiState.update {
+                it.copy(credentialPrompt = CredentialPrompt.Input(username = name, message = message))
+            }
+        }
+    }
+
+    /** 告知流程结束：收起对话框，回课表页 */
+    private suspend fun leaveCredentialPrompt() {
+        _uiState.update { it.copy(credentialPrompt = CredentialPrompt.None) }
+        emitNavigateBack(fallbackSemester = "")
     }
 }

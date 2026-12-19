@@ -30,6 +30,9 @@ object Constants {
         const val WRITE_TIMEOUT = 30L
         const val MAX_RETRIES = 3
         const val RETRY_DELAY_MS = 1000L
+        // [v162] 静默重登专用客户端的超时（构建层 S1 乙）：连接 10 秒、读取 15 秒
+        const val CREDENTIAL_CONNECT_TIMEOUT = 10L
+        const val CREDENTIAL_READ_TIMEOUT = 15L
     }
 
     // 课表配置
