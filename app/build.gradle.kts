@@ -194,6 +194,12 @@ afterEvaluate {
     tasks.findByName("assembleRelease")?.finalizedBy("renameApk")
 }
 
+// [v161] 数据库结构导出（契约层 §2.5「数据库结构一致」）：结构文件生成到 app/schemas 并入库。
+// 只给 KSP 传输出目录，不加插件、不加依赖。装机前检查第六查核对它与入库的那份逐字相同。
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

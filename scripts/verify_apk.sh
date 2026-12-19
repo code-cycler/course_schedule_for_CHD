@@ -9,6 +9,15 @@
 #   3. foundation-layout FlowRow 签名金丝雀（BOM 2024.09.00 期签名是
 #      `(Modifier,Horizontal,Vertical,int,int,FlowRowOverflow,...)`；若出现
 #      `Alignment$Vertical` 说明 1.9.x 混进打包——v133 崩溃即此因，升 BOM 时需同步改此断言）
+#
+# [v161] 契约层 §2.5 与 §2.6 新增三项（构建层 S0.5）。上面三查原文不动，接在后面：
+#   5. 正式包裁剪核对（只对正式包）：清单里没有相机权限与两个调试组件；
+#      映射文件里没有调试专属类，也没有相机与扫码库
+#   6. 数据库结构一致：app/schemas 下的结构文件与入库的那份逐字相同
+#   源集守卫：数据库相关文件只允许在主源集（测试源集不进安装包，不算）
+# 第四查（版本标记一致）在 S4 加。
+# 用法补充: scripts/verify_apk.sh [apk路径] [映射文件路径]   # 正式包缺省取 app/build/outputs/mapping/release/mapping.txt
+# 退出码：全过 0，任一查失败 1
 set -euo pipefail
 export LC_ALL=C
 
@@ -53,4 +62,74 @@ if awk '/Alignment\$Vertical/' "$SIGFILE" | grep -q .; then
   cat "$SIGFILE"; exit 1
 fi
 echo "[OK] FlowRow 签名与 BOM 2024.09.00（foundation-layout 1.7.x）一致"
+
+# ===== [v161] 以下为新增三项（构建层 S0.5）。上面三查原文不动 =====
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+# 第 5 查: 正式包裁剪核对，只对正式包。看清单里有没有 debuggable 标记来认出调试包（比看路径稳）
+AAPT2=""
+for a in ~/Library/Android/sdk/build-tools/*/aapt2; do AAPT2="$a"; done
+[ -x "$AAPT2" ] || { echo "[FAIL] 找不到 aapt2（需 Android SDK build-tools）"; exit 1; }
+MANIFEST_DUMP="$TMP/manifest.txt"
+"$AAPT2" dump xmltree --file AndroidManifest.xml "$APK" > "$MANIFEST_DUMP" 2>/dev/null \
+  || { echo "[FAIL] 第 5 查：读不出安装包里的清单"; exit 1; }
+if grep -q "android:debuggable" "$MANIFEST_DUMP"; then
+  echo "[跳过] 第 5 查：调试包不做（只对正式包）"
+else
+  LEAK=0
+  for needle in "android.permission.CAMERA" "android.hardware.camera" \
+                "NumberConfirmActivity" "NumberCodeActionReceiver"; do
+    if grep -q -F "$needle" "$MANIFEST_DUMP"; then
+      echo "[FAIL] 第 5 查：清单里仍有 $needle"; LEAK=1
+    fi
+  done
+  MAPPING="${2:-$ROOT/app/build/outputs/mapping/release/mapping.txt}"
+  if [ ! -f "$MAPPING" ]; then
+    echo "[FAIL] 第 5 查：找不到映射文件 $MAPPING（正式包必须核对映射文件）"; LEAK=1
+  else
+    if grep -q -E "QrAnalyzer|QrScanTestScreen|QrSubmitScreen" "$MAPPING"; then
+      echo "[FAIL] 第 5 查：映射文件里仍有调试专属类（QrAnalyzer / QrScanTestScreen / QrSubmitScreen）"; LEAK=1
+    fi
+    if grep -q -E "androidx\.camera|mlkit" "$MAPPING"; then
+      echo "[FAIL] 第 5 查：映射文件里仍有相机或扫码库的类（androidx.camera / mlkit）"; LEAK=1
+    fi
+  fi
+  if [ "$LEAK" = "0" ]; then
+    echo "[OK] 第 5 查：清单无相机权限与调试组件；映射文件无调试专属类与相机、扫码库"
+  else
+    exit 1
+  fi
+fi
+
+# 源集守卫: 数据库相关文件只允许在主源集。放到别的源集会让两种包的数据库结构不一致。
+# 测试源集（test、androidTest 开头）不进安装包，不算
+STRAY="$({ find "$ROOT/app/src" -path '*/data/local/database/*' -type f 2>/dev/null || true; } \
+  | awk -v root="$ROOT/app/src" '
+    index($0, root"/main/") == 1 { next }
+    $0 ~ "^"root"/(androidTest|test)[^/]*/" { next }
+    { print }')"
+if [ -n "$STRAY" ]; then
+  echo "[FAIL] 源集守卫：数据库相关文件出现在主源集之外:"; echo "$STRAY"; exit 1
+fi
+echo "[OK] 源集守卫：数据库相关文件只在主源集"
+
+# 第 6 查: 数据库结构一致。工作区里的结构文件与入库的那份逐字相同
+# （没有改动未提交，也没有未入库的文件）
+SCHEMA_DIR="$ROOT/app/schemas"
+if [ -z "$(find "$SCHEMA_DIR" -name '*.json' 2>/dev/null)" ]; then
+  echo "[FAIL] 第 6 查：没有结构文件（AppDatabase 的 exportSchema 应为 true，并给 KSP 传 room.schemaLocation）"; exit 1
+fi
+if ! git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+  echo "[跳过] 第 6 查：不在 git 仓库里，取不到入库的那份结构文件（隔离副本里的验证构建会走到这里）"
+else
+  SCHEMA_STATUS="$(git -C "$ROOT" status --porcelain -- app/schemas)"
+  if [ -n "$SCHEMA_STATUS" ]; then
+    echo "[FAIL] 第 6 查：结构文件与入库的那份不一致（有改动未提交，或有文件未入库）:"; echo "$SCHEMA_STATUS"; exit 1
+  fi
+  # 目录若被忽略清单挡住，上面一行会一直静默通过。所以还要求它下面确有被 git 跟踪的文件
+  if [ -z "$(git -C "$ROOT" ls-files -- app/schemas)" ]; then
+    echo "[FAIL] 第 6 查：没有入库的结构文件（app/schemas 下没有被 git 跟踪的文件，检查是否被忽略清单挡住）"; exit 1
+  fi
+  echo "[OK] 第 6 查：结构文件与入库的那份逐字相同"
+fi
 echo "全部通过 ✓"

@@ -23,7 +23,9 @@ import java.io.File
 @Database(
     entities = [CourseEntity::class, CheckInLocationEntity::class, CheckInHistoryEntity::class],
     version = 5,
-    exportSchema = false
+    // [v161] 导出数据库结构到 app/schemas 并入库（契约层 §2.5「数据库结构一致」）。
+    // 装机前检查第六查核对它与入库的那份逐字相同；数据库相关文件只允许在主源集
+    exportSchema = true
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
