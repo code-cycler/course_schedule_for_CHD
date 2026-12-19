@@ -27,8 +27,7 @@ import com.example.course_schedule_for_chd_v002.ui.components.CrashReportDialog
 import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.ManualScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.TronClassConnectScreen
-import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrScanTestScreen
-import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitScreen
+import com.example.course_schedule_for_chd_v002.util.BuildFlags
 import com.example.course_schedule_for_chd_v002.util.LogExporter
 import com.example.course_schedule_for_chd_v002.util.LogExporter.CrashLogSummary
 import com.example.course_schedule_for_chd_v002.ui.screens.login.LoginViewModel
@@ -87,7 +86,8 @@ fun AppNavigation(
 
     // [v152] E3 QR 深链首帧导航：通知 extras 带来的 qr_submit 目标（launchSingleTop 幂等，
     // 与 ScheduleRoot 跳板的先后竞态都收敛到合法栈形：schedule 之下压 qr_submit）
-    LaunchedEffect(qrSubmitRollcallId) {
+    // [v160] 挂在构建类型常量后面：正式包没有二维码页面，深链 extras 不生效（契约层 §2.5）
+    if (BuildFlags.QR_UI) LaunchedEffect(qrSubmitRollcallId) {
         qrSubmitRollcallId?.let { id ->
             AppLogger.i(TAG, "[NAV] QR 深链导航 qr_submit rollcall=$id hint=$qrSubmitCourseHint")
             navController.navigate(Screen.QrSubmit.createRoute(id, qrSubmitCourseHint)) {
@@ -150,10 +150,15 @@ fun AppNavigation(
             CheckInAssistScreen(
                 onBack = { navController.popBackStack() },
                 onNavigateToConnect = { navController.navigate(Screen.TronClassConnect.route) },
-                onNavigateToQrScanTest = { navController.navigate(Screen.QrScanTest.route) },
+                // [v160] 二维码的两个跳转挂在构建类型常量后面：正式包不跳（页面也没注册）
+                onNavigateToQrScanTest = {
+                    if (BuildFlags.QR_UI) navController.navigate(Screen.QrScanTest.route)
+                },
                 // [v152] E3 手动提交入口：条目点击 → qr_submit 深链（带 rollcallId + courseHint）
                 onNavigateToQrSubmit = { rollcallId, courseHint ->
-                    navController.navigate(Screen.QrSubmit.createRoute(rollcallId, courseHint))
+                    if (BuildFlags.QR_UI) {
+                        navController.navigate(Screen.QrSubmit.createRoute(rollcallId, courseHint))
+                    }
                 },
                 // [v152] E5 分区 3 使用手册入口
                 onNavigateToManual = { navController.navigate(Screen.Manual.route) }
@@ -170,37 +175,9 @@ fun AppNavigation(
             TronClassConnectScreen(onBack = { navController.popBackStack() })
         }
 
-        // [v152] E1 识别栈实测闸门：QR 拍码/相册识别回填原文
-        composable(Screen.QrScanTest.route) {
-            QrScanTestScreen(onBack = { navController.popBackStack() })
-        }
-
-        // [v152] E3 二维码代提交屏（三入口 + 深链一致性警示 + 首次确认）
-        composable(
-            route = Screen.QrSubmit.route,
-            arguments = listOf(
-                navArgument(Screen.QrSubmit.ROLLCALL_ARG) {
-                    type = NavType.StringType
-                    // 路径参数必填；NONE 占位由屏内归一为 null（手动入口无深链 id 场景）
-                    defaultValue = Screen.QrSubmit.NONE
-                },
-                navArgument(Screen.QrSubmit.COURSE_HINT_ARG) {
-                    type = NavType.StringType
-                    defaultValue = "" // query 参数可选（Navigation 对 query 值自动 decode）
-                }
-            )
-        ) { backStackEntry ->
-            val rollcallId = backStackEntry.arguments?.getString(Screen.QrSubmit.ROLLCALL_ARG)
-                ?.takeIf { it.isNotBlank() && it != Screen.QrSubmit.NONE }
-            val courseHint = backStackEntry.arguments?.getString(Screen.QrSubmit.COURSE_HINT_ARG)
-                ?.takeIf { it.isNotBlank() }
-            AppLogger.i(TAG, "[NAV] 进入 QrSubmit rollcall=$rollcallId hint=$courseHint")
-            QrSubmitScreen(
-                deepLinkRollcallId = rollcallId,
-                courseHint = courseHint,
-                onBack = { navController.popBackStack() }
-            )
-        }
+        // [v152] E1 识别栈实测闸门 + [v152] E3 二维码代提交屏。
+        // [v160] 两个页面只进调试包：注册代码按构建类型各放一份，见 debug 与 release 源集里的 QrRoutes.kt
+        qrRoutes(onBack = { navController.popBackStack() })
 
         // 登录界面
         composable(Screen.Login.route) {

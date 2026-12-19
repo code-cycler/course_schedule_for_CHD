@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.course_schedule_for_chd_v002.util.BuildFlags
 
 /**
  * [v152] E5 手册屏（L1 §6.3 契约）：静态数据结构 List<ManualSection> → ManualEntry
@@ -50,8 +51,14 @@ data class ManualSection(
     val entries: List<ManualEntry>
 )
 
-/** 静态手册数据（随 E5 重组后的实际控件盘点编写；改页面控件须同步改这里） */
-private val manualSections: List<ManualSection> = listOf(
+/** 手册里与二维码有关的分节标题。整节 7 条，正式包不显示（契约层 §2.5） */
+private const val QR_SECTION_TITLE = "手动提交（二维码）"
+
+/** 手册里与二维码有关的第 8 条：开发者选项末尾的「QR 识别测试」按钮 */
+private const val QR_TEST_ENTRY_CONTROL = "「QR 识别测试」按钮"
+
+/** 静态手册数据，全量（随 E5 重组后的实际控件盘点编写；改页面控件须同步改这里） */
+private val manualSectionsAll: List<ManualSection> = listOf(
     ManualSection(
         title = "状态总览",
         subtitle = "四项核心状态与健康度一览",
@@ -383,6 +390,26 @@ private val manualSections: List<ManualSection> = listOf(
         )
     )
 )
+
+/**
+ * [v160] 按构建类型生成手册分节（契约层 §2.5「手册」）：与二维码有关的 8 条挂在构建类型常量后面，
+ * 正式包不显示。开关做成参数，是为了让单测在两种构建下都能验证两种结果。
+ */
+internal fun buildManualSections(qrUi: Boolean = BuildFlags.QR_UI): List<ManualSection> {
+    if (qrUi) return manualSectionsAll
+    return manualSectionsAll
+        .filterNot { it.title == QR_SECTION_TITLE }
+        .map { section ->
+            if (section.entries.any { it.controlName == QR_TEST_ENTRY_CONTROL }) {
+                section.copy(entries = section.entries.filterNot { it.controlName == QR_TEST_ENTRY_CONTROL })
+            } else {
+                section
+            }
+        }
+}
+
+/** 当前构建类型实际显示的手册分节（进程内只算一次） */
+private val manualSections: List<ManualSection> = buildManualSections()
 
 /**
  * [v152] E5 使用手册屏：分节静态列表；顶栏返回 + BackHandler 系统返回。

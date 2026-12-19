@@ -28,10 +28,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- [v140] 签到辅助 v3 C5：全屏强通知（息屏点亮全屏提醒签到；Android 14+ 用户可撤销→代码降级回退横幅） -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-    <!-- [v152] E1 识别栈实测闸门：QR 拍码识别（CameraX 预览/分析帧采集） -->
-    <uses-permission android:name="android.permission.CAMERA" />
-    <!-- 相机为可选能力（无相机设备仍可用相册/粘贴入口），不作为安装过滤条件 -->
-    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- [v160] 相机权限与相机特性声明只在调试包：见 app/src/debug/AndroidManifest.xml（契约层 §2.5） -->
 
     <application
         android:name=".CourseApplication"
@@ -68,14 +65,7 @@
             android:turnScreenOn="true"
             android:theme="@style/Theme.Course_schedule_for_CHD_v002" />
 
-        <!-- [v151] F3 数字码代提交：首次使用一次性风险确认页（full-screen intent 拉起，续传已输码） -->
-        <activity
-            android:name=".service.checkin.auto.NumberConfirmActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:showWhenLocked="true"
-            android:turnScreenOn="true"
-            android:theme="@style/Theme.Course_schedule_for_CHD_v002" />
+        <!-- [v160] 数字码确认页与直输回执接收器只在调试包声明：见 app/src/debug/AndroidManifest.xml -->
 
         <!-- FileProvider：分享课表图片 / 日志文件 -->
         <provider
@@ -122,11 +112,6 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
-
-        <!-- [v151] F3 数字码代提交：RemoteInput 直输回执接收器（通知 action 触发，exported=false） -->
-        <receiver
-            android:name=".service.checkin.auto.NumberCodeActionReceiver"
-            android:exported="false" />
     </application>
 
 </manifest>

@@ -12,6 +12,7 @@ import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerCo
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerEvent
 import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerSource
 import com.example.course_schedule_for_chd_v002.service.checkin.CourseTitleMatcher
+import com.example.course_schedule_for_chd_v002.service.checkin.DetectedCheckInNotice
 import com.example.course_schedule_for_chd_v002.service.checkin.auto.AutoCheckInResult
 import com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeNotifications
 import com.example.course_schedule_for_chd_v002.service.checkin.auto.notificationReason
@@ -311,12 +312,28 @@ class PollingService : Service() {
                                         // 后台引导横幅叠加复发）；普通 HIGH 通知非全屏（数字窗口
                                         // 5 分钟，直输回执压到 ~10 秒级）
                                         handledByAuto = true
-                                        NumberCodeNotifications.postGuidanceWithRemoteInput(
-                                            this, rollcallId, matchedHint,
-                                            autoResult.notificationTitle() + (matchedHint?.let { "：$it" } ?: ""),
-                                            "${autoResult.notificationReason()}。点下方「输入数字码」可直接代提交"
-                                        )
-                                        AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 数字直输引导通知（不回落旧管线）")
+                                        // [v160] 按构建类型分流（契约层 §2.5）：正式包不带数字码入口，走通用强提醒
+                                        when (DetectedCheckInNotice.forNumber()) {
+                                            DetectedCheckInNotice.Channel.NUMBER_REMOTE_INPUT -> {
+                                                NumberCodeNotifications.postGuidanceWithRemoteInput(
+                                                    this, rollcallId, matchedHint,
+                                                    autoResult.notificationTitle() + (matchedHint?.let { "：$it" } ?: ""),
+                                                    "${autoResult.notificationReason()}。点下方「输入数字码」可直接代提交"
+                                                )
+                                                AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 数字直输引导通知（不回落旧管线）")
+                                            }
+                                            else -> {
+                                                CheckInGuidance.postFullScreen(
+                                                    this,
+                                                    DetectedCheckInNotice.unsupportedTitle(
+                                                        DetectedCheckInNotice.NUMBER_KIND_LABEL, matchedHint
+                                                    ),
+                                                    DetectedCheckInNotice.UNSUPPORTED_TEXT,
+                                                    rollcallId
+                                                )
+                                                AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 本包不带数字码代提交，发通用强提醒（不回落旧管线）")
+                                            }
+                                        }
                                     }
                                     is AutoCheckInResult.Skipped.QrDetected -> {
                                         // [v152] E3（ADR-0014 决策 1 / L1 §4）：二维码拍码引导通知——
@@ -325,8 +342,24 @@ class PollingService : Service() {
                                         // 「检测到二维码签到：{courseHint}」；handledByAuto=true 不回落
                                         // 旧管线（Mock 定位链对二维码签到无意义，NumberDetected 同构）
                                         handledByAuto = true
-                                        QrGuidanceNotifications.postGuidance(this, rollcallId, matchedHint)
-                                        AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 二维码拍码引导通知（不回落旧管线）")
+                                        // [v160] 按构建类型分流（契约层 §2.5）：正式包不带二维码入口，走通用强提醒
+                                        when (DetectedCheckInNotice.forQr()) {
+                                            DetectedCheckInNotice.Channel.QR_GUIDE -> {
+                                                QrGuidanceNotifications.postGuidance(this, rollcallId, matchedHint)
+                                                AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 二维码拍码引导通知（不回落旧管线）")
+                                            }
+                                            else -> {
+                                                CheckInGuidance.postFullScreen(
+                                                    this,
+                                                    DetectedCheckInNotice.unsupportedTitle(
+                                                        DetectedCheckInNotice.QR_KIND_LABEL, matchedHint
+                                                    ),
+                                                    DetectedCheckInNotice.UNSUPPORTED_TEXT,
+                                                    rollcallId
+                                                )
+                                                AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 本包不带二维码代提交，发通用强提醒（不回落旧管线）")
+                                            }
+                                        }
                                     }
                                     is AutoCheckInResult.Failed.SessionExpired -> {
                                         // L1 §2.2：自动链发现登录态失效 → 全屏提醒重连 + 停轮询

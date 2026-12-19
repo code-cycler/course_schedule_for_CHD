@@ -1,0 +1,76 @@
+package com.example.course_schedule_for_chd_v002.ui.screens.checkinassist
+
+import com.example.course_schedule_for_chd_v002.util.BuildFlags
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * [v160] 手册分节按构建类型生成（契约层 §2.5「手册」）：与二维码有关的 8 条挂在构建类型常量后面。
+ * 在两种构建类型下都跑。开关做成参数，所以两种结果在两种构建下都能验证。
+ */
+class ManualSectionsTest {
+
+    private val qrSectionTitle = "手动提交（二维码）"
+    private val qrTestEntry = "「QR 识别测试」按钮"
+
+    private val full = buildManualSections(qrUi = true)
+    private val withoutQr = buildManualSections(qrUi = false)
+
+    private fun entries(sections: List<ManualSection>): List<ManualEntry> = sections.flatMap { it.entries }
+
+    private fun mentionsQr(entry: ManualEntry): Boolean {
+        val words = listOf("二维码", "拍码", "QR")
+        return words.any {
+            entry.controlName.contains(it) || entry.what.contains(it) ||
+                entry.whenToUse.contains(it) || entry.result.contains(it)
+        }
+    }
+
+    @Test
+    fun `qr build keeps the qr section with seven entries and the qr test entry`() {
+        val qrSection = full.single { it.title == qrSectionTitle }
+        assertEquals(7, qrSection.entries.size)
+        // 与二维码有关的共 8 条：二维码分节整节 7 条（按分节归属算，不看文字），
+        // 加上别的分节里唯一一条提到二维码的「QR 识别测试」按钮
+        val outsideQrSection = entries(full.filterNot { it.title == qrSectionTitle })
+        assertEquals(listOf(qrTestEntry), outsideQrSection.filter { mentionsQr(it) }.map { it.controlName })
+        assertTrue(outsideQrSection.any { it.controlName == qrTestEntry })
+    }
+
+    @Test
+    fun `non qr build drops the qr section and the qr test entry`() {
+        assertFalse(withoutQr.any { it.title == qrSectionTitle })
+        assertFalse(entries(withoutQr).any { it.controlName == qrTestEntry })
+        assertEquals(entries(full).size - 8, entries(withoutQr).size)
+    }
+
+    @Test
+    fun `non qr build keeps every other entry unchanged and in order`() {
+        val keptFromFull = full
+            .filterNot { it.title == qrSectionTitle }
+            .flatMap { it.entries }
+            .filterNot { it.controlName == qrTestEntry }
+        assertEquals(keptFromFull, entries(withoutQr))
+    }
+
+    @Test
+    fun `non qr build keeps the other sections in order`() {
+        assertEquals(full.map { it.title }.filterNot { it == qrSectionTitle }, withoutQr.map { it.title })
+    }
+
+    @Test
+    fun `non qr build never mentions qr in any title or entry`() {
+        withoutQr.forEach { section ->
+            assertFalse(section.title, section.title.contains("二维码") || section.title.contains("拍码"))
+            assertFalse(section.subtitle, section.subtitle.contains("二维码") || section.subtitle.contains("拍码"))
+        }
+        entries(withoutQr).forEach { entry -> assertFalse(entry.controlName, mentionsQr(entry)) }
+    }
+
+    @Test
+    fun `default follows the build flag of the running build`() {
+        assertEquals(buildManualSections(BuildFlags.QR_UI), buildManualSections())
+    }
+}
