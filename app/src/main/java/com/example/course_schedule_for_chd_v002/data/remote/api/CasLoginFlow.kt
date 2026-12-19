@@ -13,7 +13,7 @@ import com.example.course_schedule_for_chd_v002.util.Constants
  * 日志红线（契约层 §2.1）：只写每一步的结果分类与耗时。
  * 不写账号、密码、登录态、登录页与响应的原文。
  *
- * @param eamsApi 教务接口，只用来做最后一步的确认。用的是不记响应原文的那个请求（accessHomePage）
+ * @param eamsApi 教务接口，只用来做最后一步的确认。用的是不记响应原文的那个请求（[EamsApi.confirmLoggedIn]）
  * @param serviceUrl 登录成功后要去的教务地址
  */
 class CasLoginFlow(
@@ -58,13 +58,13 @@ class CasLoginFlow(
         val outcome = casApi.login(username, encrypted, page, serviceUrl)
         if (outcome != CasLoginOutcome.Success) return finish(outcome)
 
-        // 5. 用一次教务请求确认新登录态确实有效
+        // 5. 用教务请求确认新登录态确实有效。第一次没确认时，隔一会儿再取（见 [EamsApi.confirmLoggedIn]）
         return finish(confirmSession())
     }
 
-    /** 用一次教务请求确认登录态确实有效。确认不了按 Unknown 算 */
+    /** 用教务请求确认登录态确实有效。确认不了按 Unknown 算 */
     private suspend fun confirmSession(): CasLoginOutcome =
-        eamsApi.accessHomePage().fold(
+        eamsApi.confirmLoggedIn().fold(
             onSuccess = { isLoggedIn -> if (isLoggedIn) CasLoginOutcome.Success else CasLoginOutcome.Unknown },
             onFailure = { it.toCasOutcome() }
         )

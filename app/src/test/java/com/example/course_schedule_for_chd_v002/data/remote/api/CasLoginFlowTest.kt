@@ -14,6 +14,7 @@ import org.junit.Test
 
 /**
  * [v162] 登录流程单元测试（构建层 S1 乙）：预判 → 取登录页 → 加密 → 提交 → 教务确认
+ * [v166] 最后一步的确认改调 confirmLoggedIn（带等待与重试的那个）；等待与重试本身在 EamsApiConfirmLoggedInTest 里测
  *
  * 登录客户端与教务接口用假对象，只看流程编排与每一步失败时的归类。测试数据全是假的。
  */
@@ -50,7 +51,7 @@ class CasLoginFlowTest {
 
         coVerify(exactly = 0) { casApi.getLoginPage(any()) }
         coVerify(exactly = 0) { casApi.login(any(), any(), any(), any()) }
-        coVerify(exactly = 0) { eamsApi.accessHomePage() }
+        coVerify(exactly = 0) { eamsApi.confirmLoggedIn() }
     }
 
     @Test
@@ -70,7 +71,7 @@ class CasLoginFlowTest {
         coEvery { casApi.checkNeedCaptcha(USERNAME) } returns Result.success(false)
         coEvery { casApi.getLoginPage(SERVICE) } returns Result.success(loginPage)
         coEvery { casApi.login(USERNAME, capture(encryptedSlot), loginPage, SERVICE) } returns CasLoginOutcome.Success
-        coEvery { eamsApi.accessHomePage() } returns Result.success(true)
+        coEvery { eamsApi.confirmLoggedIn() } returns Result.success(true)
 
         assertEquals(CasLoginOutcome.Success, flow.login(USERNAME, PASSWORD))
 
@@ -84,7 +85,7 @@ class CasLoginFlowTest {
         val randomPart = decrypted.substring(16, decrypted.length - PASSWORD.length)
         assertEquals(48, randomPart.length)
         assertTrue(randomPart.all { CasPasswordEncryptor.AES_CHARS.indexOf(it) >= 0 })
-        coVerify(exactly = 1) { eamsApi.accessHomePage() }
+        coVerify(exactly = 1) { eamsApi.confirmLoggedIn() }
     }
 
     @Test
@@ -93,7 +94,7 @@ class CasLoginFlowTest {
         coEvery { casApi.checkNeedCaptcha(USERNAME) } returns Result.success(false)
         coEvery { casApi.getLoginPage(SERVICE) } returns Result.success(loginPage)
         coEvery { casApi.login(any(), any(), loginPage, SERVICE) } returns CasLoginOutcome.Success
-        coEvery { eamsApi.accessHomePage() } returns Result.success(false)
+        coEvery { eamsApi.confirmLoggedIn() } returns Result.success(false)
 
         assertEquals(CasLoginOutcome.Unknown, flow.login(USERNAME, PASSWORD))
     }
@@ -104,7 +105,7 @@ class CasLoginFlowTest {
         coEvery { casApi.checkNeedCaptcha(USERNAME) } returns Result.success(false)
         coEvery { casApi.getLoginPage(SERVICE) } returns Result.success(loginPage)
         coEvery { casApi.login(any(), any(), loginPage, SERVICE) } returns CasLoginOutcome.Success
-        coEvery { eamsApi.accessHomePage() } returns Result.failure(java.io.IOException("timeout"))
+        coEvery { eamsApi.confirmLoggedIn() } returns Result.failure(java.io.IOException("timeout"))
 
         assertEquals(CasLoginOutcome.Network, flow.login(USERNAME, PASSWORD))
     }
@@ -127,7 +128,7 @@ class CasLoginFlowTest {
         assertEquals(CasLoginOutcome.WrongPassword, flow.login(USERNAME, PASSWORD))
 
         // 三种情况都没有走到教务确认
-        coVerify(exactly = 0) { eamsApi.accessHomePage() }
+        coVerify(exactly = 0) { eamsApi.confirmLoggedIn() }
     }
 
     @Test
@@ -144,20 +145,20 @@ class CasLoginFlowTest {
     fun `skips the form submission and confirms when CAS still has a session`() = runTest {
         coEvery { casApi.checkNeedCaptcha(USERNAME) } returns Result.success(false)
         coEvery { casApi.getLoginPage(SERVICE) } returns Result.failure(CasAlreadySignedInException())
-        coEvery { eamsApi.accessHomePage() } returns Result.success(true)
+        coEvery { eamsApi.confirmLoggedIn() } returns Result.success(true)
 
         assertEquals(CasLoginOutcome.Success, flow.login(USERNAME, PASSWORD))
 
         // 不提交账号密码，只做教务确认
         coVerify(exactly = 0) { casApi.login(any(), any(), any(), any()) }
-        coVerify(exactly = 1) { eamsApi.accessHomePage() }
+        coVerify(exactly = 1) { eamsApi.confirmLoggedIn() }
     }
 
     @Test
     fun `reports Unknown when CAS still has a session but the eams check says not logged in`() = runTest {
         coEvery { casApi.checkNeedCaptcha(USERNAME) } returns Result.success(false)
         coEvery { casApi.getLoginPage(SERVICE) } returns Result.failure(CasAlreadySignedInException())
-        coEvery { eamsApi.accessHomePage() } returns Result.success(false)
+        coEvery { eamsApi.confirmLoggedIn() } returns Result.success(false)
 
         assertEquals(CasLoginOutcome.Unknown, flow.login(USERNAME, PASSWORD))
 

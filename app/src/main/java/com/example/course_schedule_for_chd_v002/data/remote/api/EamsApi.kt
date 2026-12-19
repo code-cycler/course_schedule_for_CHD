@@ -5,6 +5,7 @@ import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpired
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import com.example.course_schedule_for_chd_v002.util.Constants
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
@@ -23,7 +24,14 @@ private const val TAG = "EamsApi"
  * - 获取课表HTML
  * - 获取学生信息
  */
-class EamsApi(private val client: OkHttpClient) {
+class EamsApi(
+    private val client: OkHttpClient,
+    /** [v166] 等待函数。平时是真等；测试里换成不真等的 */
+    private val pacer: suspend (Long) -> Unit = { delay(it) }
+) {
+
+    /** [v166] 取回的教务首页属于哪一类 */
+    enum class HomePageKind { LoggedIn, TooFast, NotLoggedIn }
 
     /**
      * 访问教务系统首页，验证登录状态
@@ -66,6 +74,57 @@ class EamsApi(private val client: OkHttpClient) {
             Result.success(isLoggedIn)
         } catch (e: Exception) {
             AppLogger.e(TAG, "accessHomePage 异常: ${e.message}", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * [v166] 登录刚成功后，确认教务登录态确实有效。登录流程的最后一步用它
+     *
+     * 教务有「请不要过快点击」的防护：同一个登录态下两次请求挨得太近，第二次拿回的是提示页，不是首页。
+     * 登录流程的最后一跳刚好也是首页，所以第一次取之前先等一会儿；
+     * 没确认已登录时，隔一会儿再取，最多 [CONFIRM_ATTEMPTS] 次。
+     * 平时判断登录态仍用 [accessHomePage]：只取一次，不等待。
+     *
+     * 日志只记状态码、长度和类别，不记页面原文
+     *
+     * @return 是否已登录。网络异常按失败返回，不重试
+     */
+    suspend fun confirmLoggedIn(): Result<Boolean> {
+        var result: Result<Boolean> = Result.success(false)
+        for (attempt in 1..CONFIRM_ATTEMPTS) {
+            pacer(if (attempt == 1) CONFIRM_FIRST_DELAY_MS else CONFIRM_RETRY_DELAY_MS)
+            val kind = fetchHomePageKind()
+            result = kind.map { it == HomePageKind.LoggedIn }
+            if (kind.isFailure || result.getOrNull() == true) break
+        }
+        val error = result.exceptionOrNull()
+        AppLogger.i(TAG, "confirmLoggedIn 结果: ${result.getOrNull() ?: "异常 ${error?.javaClass?.simpleName}"}")
+        return result
+    }
+
+    /** [v166] 取一次首页并归类。只记状态码、长度和类别 */
+    internal suspend fun fetchHomePageKind(): Result<HomePageKind> = withContext(Dispatchers.IO) {
+        try {
+            val request = Request.Builder()
+                .url(Constants.EamsUrls.HOME_PAGE)
+                .get()
+                .build()
+
+            client.newCall(request).execute().use { response ->
+                AppLogger.d(TAG, "取首页确认登录态：状态 ${response.code}")
+                if (!response.isSuccessful) return@withContext Result.success(HomePageKind.NotLoggedIn)
+
+                val html = response.body?.string()
+                if (html == null) return@withContext Result.success(HomePageKind.NotLoggedIn)
+
+                val kind = classifyHomePage(html)
+                AppLogger.d(TAG, "取首页确认登录态：长度 ${html.length}，类别 ${kind.name}")
+                Result.success(kind)
+            }
+        } catch (e: Exception) {
+            // 只记异常的类型名。不记堆栈：个别网络异常的文字里会带完整地址
+            AppLogger.e(TAG, "取首页确认登录态异常: ${e.javaClass.simpleName}")
             Result.failure(e)
         }
     }
@@ -474,6 +533,33 @@ class EamsApi(private val client: OkHttpClient) {
     }
 
     companion object {
+        /** [v166] 首页里有这些字样之一，说明已登录。与 [accessHomePage] 的判据相同 */
+        private val LOGIN_MARKERS = listOf("logout", "signOut", "courseTableForStd", "个人信息", "退出")
+
+        /** [v166] 教务「请不要过快点击」提示页里一定有的字样 */
+        private const val TOO_FAST_MARKER = "过快"
+
+        /** [v166] 第一次取首页之前先等这么久（毫秒）。与登录页「1.5 秒后重载」取同一个数 */
+        internal const val CONFIRM_FIRST_DELAY_MS = 1500L
+
+        /** [v166] 没确认已登录时，隔这么久再取一次（毫秒） */
+        internal const val CONFIRM_RETRY_DELAY_MS = 2000L
+
+        /** [v166] 一共最多取几次 */
+        internal const val CONFIRM_ATTEMPTS = 3
+
+        /**
+         * [v166] 判断取回的首页是哪一类。提示页优先判：它本身不含登录特征
+         *
+         * @param html 取回的首页源码
+         * @return 已登录、操作过快的提示页、其它
+         */
+        internal fun classifyHomePage(html: String): HomePageKind = when {
+            html.contains(TOO_FAST_MARKER) -> HomePageKind.TooFast
+            LOGIN_MARKERS.any { html.contains(it) } -> HomePageKind.LoggedIn
+            else -> HomePageKind.NotLoggedIn
+        }
+
         private val SEMESTER_TRIPLE_REGEX = Regex("""\{id:(\d+),schoolYear:"([^"]+)",name:"(\d+)"\}""")
         private val CURRENT_SEMESTER_ID_REGEX = Regex("""semesterId:"(\d+)"""")
 
