@@ -1,0 +1,307 @@
+{
+ "unitCount": 11,
+ "total": 77,
+ "cells": [
+  {
+   "index": 0,
+   "courseName": "COURSE_3",
+   "teacherName": "TEACHER_4,TEACHER_5",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "00011111111000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 0,
+   "courseName": "COURSE_1",
+   "teacherName": "*TEACHER_2,TEACHER_8",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "00000000000111111000000000000000000000000000000000000"
+  },
+  {
+   "index": 1,
+   "courseName": "COURSE_3",
+   "teacherName": "TEACHER_4,TEACHER_5",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "00011111111000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 1,
+   "courseName": "COURSE_1",
+   "teacherName": "*TEACHER_2,TEACHER_8",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "00000000000111111000000000000000000000000000000000000"
+  },
+  {
+   "index": 2,
+   "courseName": "COURSE_1",
+   "teacherName": "*TEACHER_2,TEACHER_8",
+   "roomName": "*ROOM_3",
+   "vaildWeeks": "00000000011000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 3,
+   "courseName": "COURSE_1",
+   "teacherName": "*TEACHER_2,TEACHER_8",
+   "roomName": "*ROOM_3",
+   "vaildWeeks": "00000000011000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 4,
+   "courseName": "COURSE_7",
+   "teacherName": "*TEACHER_2,TEACHER_3",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "00000000011111110000000000000000000000000000000000000"
+  },
+  {
+   "index": 5,
+   "courseName": "COURSE_7",
+   "teacherName": "*TEACHER_2,TEACHER_3",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "00000000011111110000000000000000000000000000000000000"
+  },
+  {
+   "index": 11,
+   "courseName": "COURSE_6",
+   "teacherName": "*TEACHER_2,TEACHER_8",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "01111111100000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 12,
+   "courseName": "COURSE_6",
+   "teacherName": "*TEACHER_2,TEACHER_8",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "01111111100000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 13,
+   "courseName": "COURSE_5",
+   "teacherName": "TEACHER_7",
+   "roomName": "*ROOM_2",
+   "vaildWeeks": "00000000011111111110000000000000000000000000000000000"
+  },
+  {
+   "index": 14,
+   "courseName": "COURSE_5",
+   "teacherName": "TEACHER_7",
+   "roomName": "*ROOM_2",
+   "vaildWeeks": "00000000011111111110000000000000000000000000000000000"
+  },
+  {
+   "index": 15,
+   "courseName": "COURSE_4",
+   "teacherName": "TEACHER_6",
+   "roomName": "*ROOM_2",
+   "vaildWeeks": "00000001111011111000000000000000000000000000000000000"
+  },
+  {
+   "index": 16,
+   "courseName": "COURSE_4",
+   "teacherName": "TEACHER_6",
+   "roomName": "*ROOM_2",
+   "vaildWeeks": "00000001111011111000000000000000000000000000000000000"
+  },
+  {
+   "index": 17,
+   "courseName": "COURSE_3",
+   "teacherName": "TEACHER_4,TEACHER_5",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "00011111111000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 17,
+   "courseName": "COURSE_4",
+   "teacherName": "TEACHER_6",
+   "roomName": "*ROOM_4",
+   "vaildWeeks": "00000000000000000100000000000000000000000000000000000"
+  },
+  {
+   "index": 17,
+   "courseName": "COURSE_1",
+   "teacherName": "*TEACHER_2,TEACHER_8",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "00000000000111111000000000000000000000000000000000000"
+  },
+  {
+   "index": 18,
+   "courseName": "COURSE_3",
+   "teacherName": "TEACHER_4,TEACHER_5",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "00011111111000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 18,
+   "courseName": "COURSE_4",
+   "teacherName": "TEACHER_6",
+   "roomName": "*ROOM_4",
+   "vaildWeeks": "00000000000000000100000000000000000000000000000000000"
+  },
+  {
+   "index": 18,
+   "courseName": "COURSE_1",
+   "teacherName": "*TEACHER_2,TEACHER_8",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "00000000000111111000000000000000000000000000000000000"
+  },
+  {
+   "index": 24,
+   "courseName": "COURSE_7",
+   "teacherName": "*TEACHER_2,TEACHER_3",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "00000000011111110000000000000000000000000000000000000"
+  },
+  {
+   "index": 24,
+   "courseName": "COURSE_6",
+   "teacherName": "*TEACHER_2,TEACHER_8",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "01111111100000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 25,
+   "courseName": "COURSE_7",
+   "teacherName": "*TEACHER_2,TEACHER_3",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "00000000011111110000000000000000000000000000000000000"
+  },
+  {
+   "index": 25,
+   "courseName": "COURSE_6",
+   "teacherName": "*TEACHER_2,TEACHER_8",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "01111111100000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 26,
+   "courseName": "COURSE_2",
+   "teacherName": "TEACHER_1",
+   "roomName": "*ROOM_5",
+   "vaildWeeks": "00011111110000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 27,
+   "courseName": "COURSE_2",
+   "teacherName": "TEACHER_1",
+   "roomName": "*ROOM_5",
+   "vaildWeeks": "00011111110000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 28,
+   "courseName": "COURSE_2",
+   "teacherName": "TEACHER_1",
+   "roomName": "*ROOM_5",
+   "vaildWeeks": "00011111110000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 35,
+   "courseName": "COURSE_4",
+   "teacherName": "TEACHER_6",
+   "roomName": "*ROOM_2",
+   "vaildWeeks": "00000001111111111000000000000000000000000000000000000"
+  },
+  {
+   "index": 36,
+   "courseName": "COURSE_4",
+   "teacherName": "TEACHER_6",
+   "roomName": "*ROOM_2",
+   "vaildWeeks": "00000001111111111000000000000000000000000000000000000"
+  },
+  {
+   "index": 37,
+   "courseName": "COURSE_5",
+   "teacherName": "TEACHER_7",
+   "roomName": "*ROOM_2",
+   "vaildWeeks": "00000000011101100010000000000000000000000000000000000"
+  },
+  {
+   "index": 38,
+   "courseName": "COURSE_5",
+   "teacherName": "TEACHER_7",
+   "roomName": "*ROOM_2",
+   "vaildWeeks": "00000000011101100010000000000000000000000000000000000"
+  },
+  {
+   "index": 39,
+   "courseName": "COURSE_1",
+   "teacherName": "*TEACHER_2,TEACHER_8",
+   "roomName": "*ROOM_3",
+   "vaildWeeks": "00000000011000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 40,
+   "courseName": "COURSE_1",
+   "teacherName": "*TEACHER_2,TEACHER_8",
+   "roomName": "*ROOM_3",
+   "vaildWeeks": "00000000011000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 44,
+   "courseName": "COURSE_1",
+   "teacherName": "*TEACHER_2,TEACHER_8",
+   "roomName": "*ROOM_3",
+   "vaildWeeks": "00000000011000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 45,
+   "courseName": "COURSE_1",
+   "teacherName": "*TEACHER_2,TEACHER_8",
+   "roomName": "*ROOM_3",
+   "vaildWeeks": "00000000011000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 46,
+   "courseName": "COURSE_7",
+   "teacherName": "*TEACHER_2,TEACHER_3",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "00000000011111110000000000000000000000000000000000000"
+  },
+  {
+   "index": 47,
+   "courseName": "COURSE_7",
+   "teacherName": "*TEACHER_2,TEACHER_3",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "00000000011111110000000000000000000000000000000000000"
+  },
+  {
+   "index": 48,
+   "courseName": "COURSE_3",
+   "teacherName": "TEACHER_4,TEACHER_5",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "00011111111000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 48,
+   "courseName": "COURSE_1",
+   "teacherName": "*TEACHER_2,TEACHER_8",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "00000000000111111000000000000000000000000000000000000"
+  },
+  {
+   "index": 49,
+   "courseName": "COURSE_3",
+   "teacherName": "TEACHER_4,TEACHER_5",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "00011111111000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 49,
+   "courseName": "COURSE_1",
+   "teacherName": "*TEACHER_2,TEACHER_8",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "00000000000111111000000000000000000000000000000000000"
+  },
+  {
+   "index": 50,
+   "courseName": "COURSE_6",
+   "teacherName": "*TEACHER_2,TEACHER_8",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "01111111100000000000000000000000000000000000000000000"
+  },
+  {
+   "index": 51,
+   "courseName": "COURSE_6",
+   "teacherName": "*TEACHER_2,TEACHER_8",
+   "roomName": "#ROOM_1",
+   "vaildWeeks": "01111111100000000000000000000000000000000000000000000"
+  }
+ ]
+}

@@ -1,0 +1,557 @@
+
+	// function CourseTable in TaskActivity.js
+	var language = "zh";           
+	var table0 = new CourseTable(2026,77);
+	var unitCount = 11;
+	var index=0;
+	var activity=null;
+		var teachers = [{id:0000,name:"TEACHER_1",lab:false}];
+		var actTeachers = [{id:0000,name:"TEACHER_1",lab:false}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_2";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00TX0000.D0)",courseName,"00TX0000.D0","316","*ROOM_5","00011111110000000000000000000000000000000000000000000",null,"",assistantName,"");
+			index =2*unitCount+4;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =2*unitCount+5;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =2*unitCount+6;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_3",lab:false}];
+		var actTeachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_3",lab:false}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_7";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","2660","#ROOM_1","00000000011111110000000000000000000000000000000000000",null,"",assistantName,"");
+			index =4*unitCount+2;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =4*unitCount+3;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_3",lab:false}];
+		var actTeachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_3",lab:false}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_7";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","2660","#ROOM_1","00000000011111110000000000000000000000000000000000000",null,"",assistantName,"");
+			index =2*unitCount+2;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =2*unitCount+3;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_3",lab:false}];
+		var actTeachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_3",lab:false}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_7";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","2660","#ROOM_1","00000000011111110000000000000000000000000000000000000",null,"",assistantName,"");
+			index =0*unitCount+4;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =0*unitCount+5;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:00000,name:"TEACHER_4",lab:false},{id:00000,name:"TEACHER_5",lab:false}];
+		var actTeachers = [{id:00000,name:"TEACHER_4",lab:false},{id:00000,name:"TEACHER_5",lab:false}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_3";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","2660","#ROOM_1","00011111111000000000000000000000000000000000000000000",null,"",assistantName,"");
+			index =4*unitCount+4;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =4*unitCount+5;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:00000,name:"TEACHER_4",lab:false},{id:00000,name:"TEACHER_5",lab:false}];
+		var actTeachers = [{id:00000,name:"TEACHER_4",lab:false},{id:00000,name:"TEACHER_5",lab:false}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_3";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","2660","#ROOM_1","00011111111000000000000000000000000000000000000000000",null,"",assistantName,"");
+			index =1*unitCount+6;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =1*unitCount+7;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:00000,name:"TEACHER_4",lab:false},{id:00000,name:"TEACHER_5",lab:false}];
+		var actTeachers = [{id:00000,name:"TEACHER_4",lab:false},{id:00000,name:"TEACHER_5",lab:false}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_3";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","2660","#ROOM_1","00011111111000000000000000000000000000000000000000000",null,"",assistantName,"");
+			index =0*unitCount+0;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =0*unitCount+1;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:0000,name:"TEACHER_6",lab:false}];
+		var actTeachers = [{id:0000,name:"TEACHER_6",lab:false}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_4";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","51","*ROOM_2","00000001111111111000000000000000000000000000000000000",null,"",assistantName,"");
+			index =3*unitCount+2;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =3*unitCount+3;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:0000,name:"TEACHER_6",lab:false}];
+		var actTeachers = [{id:0000,name:"TEACHER_6",lab:false}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_4";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","51","*ROOM_2","00000001111011111000000000000000000000000000000000000",null,"",assistantName,"");
+			index =1*unitCount+4;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =1*unitCount+5;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:0000,name:"TEACHER_6",lab:false}];
+		var actTeachers = [{id:0000,name:"TEACHER_6",lab:false}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_4";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","167","*ROOM_4","00000000000000000100000000000000000000000000000000000",null,"",assistantName,"");
+			index =1*unitCount+6;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =1*unitCount+7;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:0000,name:"TEACHER_7",lab:false}];
+		var actTeachers = [{id:0000,name:"TEACHER_7",lab:false}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_5";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","51","*ROOM_2","00000000011111111110000000000000000000000000000000000",null,"",assistantName,"");
+			index =1*unitCount+2;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =1*unitCount+3;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:0000,name:"TEACHER_7",lab:false}];
+		var actTeachers = [{id:0000,name:"TEACHER_7",lab:false}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_5";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","51","*ROOM_2","00000000011101100010000000000000000000000000000000000",null,"",assistantName,"");
+			index =3*unitCount+4;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =3*unitCount+5;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_8",lab:true}];
+		var actTeachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_8",lab:true}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_6";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","2660","#ROOM_1","01111111100000000000000000000000000000000000000000000",null,"",assistantName,"");
+			index =4*unitCount+6;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =4*unitCount+7;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_8",lab:true}];
+		var actTeachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_8",lab:true}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_6";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","2660","#ROOM_1","01111111100000000000000000000000000000000000000000000",null,"",assistantName,"");
+			index =2*unitCount+2;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =2*unitCount+3;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_8",lab:true}];
+		var actTeachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_8",lab:true}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_6";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","2660","#ROOM_1","01111111100000000000000000000000000000000000000000000",null,"",assistantName,"");
+			index =1*unitCount+0;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =1*unitCount+1;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_8",lab:true}];
+		var actTeachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_8",lab:true}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_1";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","13","*ROOM_3","00000000011000000000000000000000000000000000000000000",null,"",assistantName,"");
+			index =4*unitCount+0;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =4*unitCount+1;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_8",lab:true}];
+		var actTeachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_8",lab:true}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_1";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","13","*ROOM_3","00000000011000000000000000000000000000000000000000000",null,"",assistantName,"");
+			index =3*unitCount+6;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =3*unitCount+7;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_8",lab:true}];
+		var actTeachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_8",lab:true}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_1";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","13","*ROOM_3","00000000011000000000000000000000000000000000000000000",null,"",assistantName,"");
+			index =0*unitCount+2;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =0*unitCount+3;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_8",lab:true}];
+		var actTeachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_8",lab:true}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_1";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","2660","#ROOM_1","00000000000111111000000000000000000000000000000000000",null,"",assistantName,"");
+			index =4*unitCount+4;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =4*unitCount+5;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_8",lab:true}];
+		var actTeachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_8",lab:true}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_1";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","2660","#ROOM_1","00000000000111111000000000000000000000000000000000000",null,"",assistantName,"");
+			index =1*unitCount+6;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =1*unitCount+7;
+			table0.activities[index][table0.activities[index].length]=activity;
+		var teachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_8",lab:true}];
+		var actTeachers = [{id:00000,name:"*TEACHER_2",lab:false},{id:0000,name:"TEACHER_8",lab:true}];
+		var assistant = _.filter(actTeachers, function(actTeacher) {
+			return (_.where(teachers, {id:actTeacher.id,name:actTeacher.name,lab:actTeacher.lab}).length == 0) && (actTeacher.lab == true);
+		});
+		var assistantName = "";
+		if (assistant.length > 0) {
+			assistantName = assistant[0].name;
+			actTeachers = _.reject(actTeachers, function(actTeacher) {
+				return _.where(assistant, {id:actTeacher.id}).length > 0;
+			});
+		}
+		var actTeacherId = [];
+		var actTeacherName = [];
+		for (var i = 0; i < actTeachers.length; i++) {
+			actTeacherId.push(actTeachers[i].id);
+			actTeacherName.push(actTeachers[i].name);
+		}
+		
+		var courseName = "COURSE_1";
+		
+			activity = new TaskActivity(actTeacherId.join(','),actTeacherName.join(','),"00000(00ZY0000.00)",courseName,"00ZY0000.00","2660","#ROOM_1","00000000000111111000000000000000000000000000000000000",null,"",assistantName,"");
+			index =0*unitCount+0;
+			table0.activities[index][table0.activities[index].length]=activity;
+			index =0*unitCount+1;
+			table0.activities[index][table0.activities[index].length]=activity;
+	table0.marshalTable(2,1,26);
+	fillTable(table0,7,11,0);
