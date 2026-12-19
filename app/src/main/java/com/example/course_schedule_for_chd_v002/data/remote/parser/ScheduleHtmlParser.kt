@@ -5,6 +5,7 @@ import com.example.course_schedule_for_chd_v002.domain.model.CourseType
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import com.example.course_schedule_for_chd_v002.util.WebViewLogger
 import org.jsoup.Jsoup
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -29,6 +30,40 @@ data class WeekParseResult(
     val startWeek: Int,
     val endWeek: Int,
     val weekType: WeekType
+)
+
+/**
+ * [v164] 课表页的结构变了，读出来的数据对不上（构建层接口规格）。
+ * 文案固定，不带页面内容
+ */
+class TableStructureException : Exception(MESSAGE) {
+    companion object {
+        const val MESSAGE = "页面结构变了"
+    }
+}
+
+/**
+ * [v164] 课表数据对象里的一条安排：四个字段加上它所在的格子（契约层 §2.4「转换口径」）。
+ * 格子下标 = 星期（从 0 起）× 每天节数 + 节次（从 0 起）。数据对象里其余八个字段不读
+ */
+internal data class TableActivity(
+    val courseName: String,
+    val teacherName: String,
+    val roomName: String,
+    val validWeeks: String,
+    val cellIndex: Int
+)
+
+/**
+ * [v164] 只读脚本从课表页读出的内容
+ * @param unitCount 页面自己声明的每天节数，页面没有这个变量时为空
+ * @param total 总格数
+ * @param activities 每格每条安排，按格子下标、格内顺序排列
+ */
+internal data class TableRead(
+    val unitCount: Int?,
+    val total: Int,
+    val activities: List<TableActivity>
 )
 
 /**
@@ -61,6 +96,10 @@ data class WeekParseResult(
  *      分周换教室）时，v90 无条件合并会把周次拉平成并集区间、教室拼接，丢失「哪周在哪」映射。
  *      修复：合并前按「活跃周是否相交」聚类——相交的照旧合并（多教学班/v120 降级回退场景），
  *      不相交的各自独立成卡（课表按周过滤显示，任何一周同槽最多显示一张卡，拆卡无副作用）。
+ *
+ * v164: 课表直读（构建层 S1 甲）。新增转换入口 [parseTableObject]：输入是只读脚本从课表页读出的数据对象，
+ *      不再从页面源码里抠脚本文本。文本解析的后半段原样抽成 [buildCoursesForActivity]，两个入口共用；
+ *      末尾的合并与去重原样抽成 [mergeAndDedup]。输出以旧的文本解析路径为准
  *
  * HTML 结构：
  * ```javascript
@@ -108,6 +147,16 @@ class ScheduleHtmlParser {
         private const val TAG = "ScheduleHtmlParser"
         private const val UNIT_COUNT = 11  // 每天节次数
 
+        /** 一周七天。每天节数读不到时，用总格数除以它来推 */
+        private const val DAYS_PER_WEEK = 7
+
+        /**
+         * [v164] 合格的周数位图：53 位，只含 0 和 1。
+         * 文本解析靠同一条正则取教室和位图，位图不合格时两者都取不到、都按空处理；
+         * 数据对象路径照这个口径把关，两条路径的输出才一致
+         */
+        private val WEEKS_BITMAP_REGEX = Regex("""[01]{53}""")
+
         // [获取新学期] 学期标签正则：匹配教务系统 "2025-2026学年第2学期" 这类文本
         private val SEMESTER_LABEL_REGEX = """(\d{4})-(\d{4})学年第(\d)学期""".toRegex()
 
@@ -153,6 +202,115 @@ class ScheduleHtmlParser {
             WebViewLogger.logParseResult(courses.size, "infoTitle")
         }
 
+        // [v164] 合并与去重抽成了共享函数 mergeAndDedup
+        return mergeAndDedup(courses)
+    }
+
+    /**
+     * [v164] 课表直读的转换入口（构建层 S1 甲；契约层 §2.4）。
+     *
+     * 输入是只读脚本从课表页读出的 JSON：`unitCount`（每天节数）、`total`（总格数）、
+     * `cells[]`（每格每条安排的课程名、教师、教室、有效周位图，加上格子下标）。
+     * 每条安排映射成中间记录 [TableActivity]。同一条安排（四个字段都相同）落在的格子归到一组，
+     * 交给共享后半段 [buildCoursesForActivity]。
+     * 输出以旧的文本解析路径（[parse]）为准，两者逐字段相同由单测保证。
+     *
+     * @param json 只读脚本的输出
+     * @param semester 学期标识
+     * @return 课程实体列表
+     * @throws TableStructureException JSON 读不懂，或每天节数不是 11
+     */
+    fun parseTableObject(json: String, semester: String): List<CourseEntity> {
+        WebViewLogger.logParseStart(json.length)
+        val read = readTable(json)
+        val unitCount = resolveUnitCount(read)
+        WebViewLogger.logParseDetail("课表数据对象：每天节数=$unitCount，总格数=${read.total}，安排 ${read.activities.size} 条")
+
+        // 同一条安排落在的格子归到一组，按第一次出现的顺序。格子下标超出范围的不要
+        val groups = linkedMapOf<String, MutableList<TableActivity>>()
+        for (activity in read.activities) {
+            if (activity.cellIndex !in 0 until DAYS_PER_WEEK * unitCount) continue
+            val key = listOf(activity.courseName, activity.teacherName, activity.roomName, activity.validWeeks)
+                .joinToString("\u0000")
+            groups.getOrPut(key) { mutableListOf() }.add(activity)
+        }
+
+        val courses = mutableListOf<CourseEntity>()
+        for ((groupIndex, group) in groups.values.withIndex()) {
+            val first = group.first()
+            courses.addAll(
+                buildCoursesForActivity(
+                    courseName = first.courseName,
+                    teacherNames = first.teacherName,
+                    location = first.roomName,
+                    weeksBitmap = first.validWeeks,
+                    // 格子下标 = (星期 − 1) × 每天节数 + (节次 − 1)
+                    indexList = group.map { Pair(it.cellIndex / unitCount + 1, it.cellIndex % unitCount + 1) },
+                    semester = semester,
+                    blockIndex = groupIndex.toString()
+                )
+            )
+        }
+        WebViewLogger.logParseResult(courses.size, "TableObject")
+        return mergeAndDedup(courses)
+    }
+
+    /**
+     * [v164] 读只读脚本的输出。读不懂就抛「页面结构变了」，异常不带 JSON 原文
+     */
+    internal fun readTable(json: String): TableRead {
+        val root = try {
+            JSONObject(json)
+        } catch (e: JSONException) {
+            throw TableStructureException()
+        }
+        val cells = root.optJSONArray("cells") ?: throw TableStructureException()
+        val total = root.optInt("total", -1)
+        val unitCount = if (root.isNull("unitCount")) null else root.optInt("unitCount").takeIf { it > 0 }
+
+        val activities = ArrayList<TableActivity>(cells.length())
+        for (i in 0 until cells.length()) {
+            val cell = cells.optJSONObject(i) ?: continue
+            val index = cell.optInt("index", -1)
+            if (index < 0 || (total >= 0 && index >= total)) continue
+            val weeks = cell.optString("vaildWeeks", "")
+            // 位图不合格时，位图与教室都按空处理。文本解析靠同一条正则同时取教室和位图，
+            // 位图不合格则两者都取不到；照它的口径来，两条路径的输出才一致
+            val bitmapUsable = WEEKS_BITMAP_REGEX.matches(weeks)
+            activities.add(
+                TableActivity(
+                    courseName = cell.optString("courseName", ""),
+                    teacherName = cell.optString("teacherName", ""),
+                    roomName = if (bitmapUsable) cell.optString("roomName", "") else "",
+                    validWeeks = if (bitmapUsable) weeks else "",
+                    cellIndex = index
+                )
+            )
+        }
+        return TableRead(unitCount, total, activities)
+    }
+
+    /**
+     * [v164] 每天节数：优先用页面自己声明的。它不是 11 时，退而用总格数除以 7。
+     * 两种方式都得不到 11，就是页面结构变了
+     */
+    private fun resolveUnitCount(read: TableRead): Int {
+        if (read.unitCount == UNIT_COUNT) return UNIT_COUNT
+        val total = read.total
+        if (total > 0 && total % DAYS_PER_WEEK == 0 && total / DAYS_PER_WEEK == UNIT_COUNT) return UNIT_COUNT
+        WebViewLogger.logParseDetail(
+            "[WARN] 每天节数不是 $UNIT_COUNT（页面声明=${read.unitCount}，总格数=$total），判页面结构变了"
+        )
+        throw TableStructureException()
+    }
+
+    /**
+     * 共享的收尾（[v164] 从 parse 的末尾原样抽出，一行未动）：同位置合并、去重。
+     * 文本解析与数据对象转换都走这里
+     * @param courses 解析出、还没合并的课程记录
+     * @return 合并去重后的课程记录
+     */
+    private fun mergeAndDedup(courses: List<CourseEntity>): List<CourseEntity> {
         // [v90] 合并同一位置的同名课程记录（处理多教学班情况）
         val mergedCourses = mergeSamePositionCourses(courses)
 
@@ -254,12 +412,6 @@ class ScheduleHtmlParser {
 
                 WebViewLogger.logParseDetail("[$blockIndex] 找到 ${indexMatches.size} 个 index 定义")
 
-                // 解析周数范围和类型
-                val weekResult = parseWeeksBitmap(weeksBitmap)
-                val startWeek = weekResult.startWeek
-                val endWeek = weekResult.endWeek
-                val weekTypeStr = weekResult.weekType.toDisplayString()
-
                 // [v25] 收集所有 index 并按星期分组
                 val indexList = indexMatches.map { match ->
                     val dayOfWeekMultiplier = match.groupValues[1].toIntOrNull() ?: 0
@@ -267,74 +419,109 @@ class ScheduleHtmlParser {
                     Pair(dayOfWeekMultiplier + 1, nodeOffset + 1)  // (dayOfWeek, nodeIndex)
                 }
 
-                // 按星期分组
-                val groupedByDay = indexList.groupBy { it.first }
-
-                // [v25] 对每个星期的节次进行合并（连续节次合并为一门课）
-                for ((dayOfWeek, nodes) in groupedByDay) {
-                    val sortedNodes = nodes.map { it.second }.sorted().distinct()
-
-                    if (sortedNodes.isEmpty()) continue
-
-                    // 找出连续的节次区间
-                    val ranges = mutableListOf<Pair<Int, Int>>()
-                    var rangeStart = sortedNodes.first()
-                    var rangeEnd = rangeStart
-
-                    for (i in 1 until sortedNodes.size) {
-                        if (sortedNodes[i] == rangeEnd + 1) {
-                            // 连续节次，扩展区间
-                            rangeEnd = sortedNodes[i]
-                        } else {
-                            // 不连续，保存当前区间，开始新区间
-                            ranges.add(Pair(rangeStart, rangeEnd))
-                            rangeStart = sortedNodes[i]
-                            rangeEnd = rangeStart
-                        }
-                    }
-                    ranges.add(Pair(rangeStart, rangeEnd))
-
-                    // 为每个节次区间创建一门课程
-                    for ((startNode, endNode) in ranges) {
-                        if (courseName.isNotEmpty() && startWeek <= endWeek) {
-                            // [v87] 构建备注信息，包含单双周标识
-                            val remarkParts = mutableListOf<String>()
-                            if (weekTypeStr.isNotEmpty()) {
-                                remarkParts.add(weekTypeStr)
-                            }
-                            if (weeksBitmap.isNotEmpty()) {
-                                remarkParts.add("weeksBitmap:$weeksBitmap")
-                            }
-                            val remark = remarkParts.joinToString(";")
-
-                            val course = CourseEntity(
-                                name = courseName,
-                                teacher = teacherNames,
-                                location = location,
-                                dayOfWeek = dayOfWeek,
-                                startWeek = startWeek,
-                                endWeek = endWeek,
-                                startNode = startNode,
-                                endNode = endNode,  // [v25] 使用合并后的结束节次
-                                courseType = determineCourseType(courseName),
-                                credit = 0.0,
-                                remark = remark,
-                                semester = semester
-                            )
-                            courses.add(course)
-                            val weekTypeLog = if (weekTypeStr.isNotEmpty()) " [$weekTypeStr]" else ""
-                            WebViewLogger.logParseDetail("[$blockIndex] 添加课程: ${course.name}, 周:${course.startWeek}-${course.endWeek}$weekTypeLog, 周${course.dayOfWeek} 第${course.startNode}-${course.endNode}节")
-                            // [v88] 使用专用日志方法记录单双周识别结果
-                            WebViewLogger.logWeekTypeResult(courseName, startWeek, endWeek, weekTypeLog.trim(), remark)
-                        }
-                    }
-                }
+                // [v164] 后半段抽成了共享函数：解析周次、按天分组、合并连续节次、生成记录
+                courses.addAll(
+                    buildCoursesForActivity(courseName, teacherNames, location, weeksBitmap, indexList, semester, blockIndex.toString())
+                )
             } catch (e: Exception) {
                 WebViewLogger.logParseDetail("[ERROR][$blockIndex] 解析课程块失败: ${e.message}")
             }
         }
 
         WebViewLogger.logParseDetail("TaskActivity 解析完成，共 ${courses.size} 门课程")
+        return courses
+    }
+
+    /**
+     * 共享后半段（[v164] 从 parseTaskActivityJs 里原样抽出，一行未动；构建层 S1 甲）。
+     * 一条安排落在哪些格子上 → 解析周次 → 按天分组 → 连续节次合并成区间 → 每个区间生成一条课程记录。
+     * 文本解析（parseTaskActivityJs）与数据对象转换（parseTableObject）都走这里
+     *
+     * 「一条安排」= 课程名、教师、教室、周位图都相同的一组格子
+     * @param indexList 这条安排落在的格子：(星期, 节次)，都从 1 起
+     * @param blockIndex 日志前缀
+     * @return 这条安排生成的课程记录
+     */
+    private fun buildCoursesForActivity(
+        courseName: String,
+        teacherNames: String,
+        location: String,
+        weeksBitmap: String,
+        indexList: List<Pair<Int, Int>>,
+        semester: String,
+        blockIndex: String
+    ): List<CourseEntity> {
+        val courses = mutableListOf<CourseEntity>()
+
+        // 解析周数范围和类型
+        val weekResult = parseWeeksBitmap(weeksBitmap)
+        val startWeek = weekResult.startWeek
+        val endWeek = weekResult.endWeek
+        val weekTypeStr = weekResult.weekType.toDisplayString()
+
+        // 按星期分组
+        val groupedByDay = indexList.groupBy { it.first }
+
+        // [v25] 对每个星期的节次进行合并（连续节次合并为一门课）
+        for ((dayOfWeek, nodes) in groupedByDay) {
+            val sortedNodes = nodes.map { it.second }.sorted().distinct()
+
+            if (sortedNodes.isEmpty()) continue
+
+            // 找出连续的节次区间
+            val ranges = mutableListOf<Pair<Int, Int>>()
+            var rangeStart = sortedNodes.first()
+            var rangeEnd = rangeStart
+
+            for (i in 1 until sortedNodes.size) {
+                if (sortedNodes[i] == rangeEnd + 1) {
+                    // 连续节次，扩展区间
+                    rangeEnd = sortedNodes[i]
+                } else {
+                    // 不连续，保存当前区间，开始新区间
+                    ranges.add(Pair(rangeStart, rangeEnd))
+                    rangeStart = sortedNodes[i]
+                    rangeEnd = rangeStart
+                }
+            }
+            ranges.add(Pair(rangeStart, rangeEnd))
+
+            // 为每个节次区间创建一门课程
+            for ((startNode, endNode) in ranges) {
+                if (courseName.isNotEmpty() && startWeek <= endWeek) {
+                    // [v87] 构建备注信息，包含单双周标识
+                    val remarkParts = mutableListOf<String>()
+                    if (weekTypeStr.isNotEmpty()) {
+                        remarkParts.add(weekTypeStr)
+                    }
+                    if (weeksBitmap.isNotEmpty()) {
+                        remarkParts.add("weeksBitmap:$weeksBitmap")
+                    }
+                    val remark = remarkParts.joinToString(";")
+
+                    val course = CourseEntity(
+                        name = courseName,
+                        teacher = teacherNames,
+                        location = location,
+                        dayOfWeek = dayOfWeek,
+                        startWeek = startWeek,
+                        endWeek = endWeek,
+                        startNode = startNode,
+                        endNode = endNode,  // [v25] 使用合并后的结束节次
+                        courseType = determineCourseType(courseName),
+                        credit = 0.0,
+                        remark = remark,
+                        semester = semester
+                    )
+                    courses.add(course)
+                    val weekTypeLog = if (weekTypeStr.isNotEmpty()) " [$weekTypeStr]" else ""
+                    WebViewLogger.logParseDetail("[$blockIndex] 添加课程: ${course.name}, 周:${course.startWeek}-${course.endWeek}$weekTypeLog, 周${course.dayOfWeek} 第${course.startNode}-${course.endNode}节")
+                    // [v88] 使用专用日志方法记录单双周识别结果
+                    WebViewLogger.logWeekTypeResult(courseName, startWeek, endWeek, weekTypeLog.trim(), remark)
+                }
+            }
+        }
+
         return courses
     }
 

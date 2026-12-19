@@ -9,6 +9,7 @@ import com.example.course_schedule_for_chd_v002.data.remote.api.CasPasswordEncry
 import com.example.course_schedule_for_chd_v002.data.remote.api.EamsApi
 import com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
+import com.example.course_schedule_for_chd_v002.data.remote.parser.TableStructureException
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
@@ -367,6 +368,47 @@ class CourseRepositoryImpl(
             Result.success(courses)
         } catch (e: Exception) {
             WebViewLogger.logParseDetail("[ERROR] parseHtmlToCourses exception: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * [v164] 课表直读：把只读脚本读出的课表数据转换成课程并入库（构建层 S1 甲）
+     *
+     * 入库规则与 [parseHtmlToCourses] 相同：解析出课程才覆盖该学期，结果为空不写库。
+     * 不往解析失败缓存里存：那里存的是网页源码，读它的三处等构建层 S2 一起改口径
+     *
+     * @param tableJson 只读脚本的输出
+     * @param semester 学期标识
+     * @return 解析出的课程列表；JSON 读不懂或每天节数不是 11 时失败
+     */
+    override suspend fun parseTableObjectToCourses(tableJson: String, semester: String): Result<List<Course>> {
+        return try {
+            WebViewLogger.logParseDetail("=== parseTableObjectToCourses 开始 ===")
+
+            val entities = htmlParser.parseTableObject(tableJson, semester)
+            WebViewLogger.logParseDetail("Parsing complete, course count: ${entities.size}")
+
+            // 保存到数据库
+            if (entities.isNotEmpty()) {
+                courseDao.deleteBySemester(semester)
+                courseDao.insertAll(entities)
+                WebViewLogger.logDatabaseSave(entities.size, true)
+            } else {
+                WebViewLogger.logParseDetail("[WARN] Parsing result is empty, not saved to database")
+            }
+
+            // 转换为领域模型
+            val courses = entities.map { it.toDomainModel() }
+
+            precomputeAndCacheConflicts(courses, semester)
+
+            Result.success(courses)
+        } catch (e: TableStructureException) {
+            WebViewLogger.logParseDetail("[ERROR] 课表页结构变了，不入库")
+            Result.failure(e)
+        } catch (e: Exception) {
+            WebViewLogger.logParseDetail("[ERROR] parseTableObjectToCourses exception: ${e.message}")
             Result.failure(e)
         }
     }

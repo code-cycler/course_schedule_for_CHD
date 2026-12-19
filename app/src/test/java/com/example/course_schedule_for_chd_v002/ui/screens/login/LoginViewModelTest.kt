@@ -45,6 +45,8 @@ import java.time.LocalDate
  *   ② 教务学期 > 当前学期 → 升级 currentSemester + 时间线 + Step3.5 自动 promote；
  *   ③ 首页解析失败/null → 中止同步（零写入 + toast + 无导航）。
  * - [v162 静默重登采集]：没问过时同步成功后先弹告知，答完再回课表页；见文件末尾一节。
+ * - [v164 课表直读]：登录页回调带来的是读出的课表数据，走仓库层的 parseTableObjectToCourses，不再走解析网页源码的入口；
+ *   读了两次仍读不到时走 onCourseTableReadFailed，不覆盖本地课表。见文件末尾一节。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LoginViewModelTest {
@@ -84,13 +86,13 @@ class LoginViewModelTest {
         val courseHtml = "<html>课表</html>"
         val homeHtml = "<html>本周为第19教学周 2025-2026学年第2学期</html>"
         every { repository.parseCurrentWeekFromHtml(homeHtml) } returns ("2025-2026-2" to 19)
-        coEvery { repository.parseHtmlToCourses(any(), any()) } returns Result.success(emptyList())
+        coEvery { repository.parseTableObjectToCourses(any(), any()) } returns Result.success(emptyList())
 
         viewModel.onCasLoginSuccess(courseHtml, homeHtml)
         advanceUntilIdle()
 
         // 关键：课程应存入真实学期 "2025-2026-2"，而非硬编码 "2024-2025-1"
-        coVerify { repository.parseHtmlToCourses(courseHtml, "2025-2026-2") }
+        coVerify { repository.parseTableObjectToCourses(courseHtml, "2025-2026-2") }
         coVerify { userPreferences.saveCurrentSemester("2025-2026-2") }
         assertEquals("2025-2026-2", viewModel.uiState.first().currentSemester)
     }
@@ -99,7 +101,7 @@ class LoginViewModelTest {
     fun `onCasLoginSuccess saves week and semesterStartDate when homePage parsed`() = runTest {
         val homeHtml = "<html>本周为第19教学周 2025-2026学年第2学期</html>"
         every { repository.parseCurrentWeekFromHtml(homeHtml) } returns ("2025-2026-2" to 19)
-        coEvery { repository.parseHtmlToCourses(any(), any()) } returns Result.success(emptyList())
+        coEvery { repository.parseTableObjectToCourses(any(), any()) } returns Result.success(emptyList())
 
         viewModel.onCasLoginSuccess("<html>课表</html>", homeHtml)
         advanceUntilIdle()
@@ -111,7 +113,7 @@ class LoginViewModelTest {
 
     @Test
     fun `onCasLoginSuccess aborts when homePage null`() = runTest {
-        coEvery { repository.parseHtmlToCourses(any(), any()) } returns Result.success(emptyList())
+        coEvery { repository.parseTableObjectToCourses(any(), any()) } returns Result.success(emptyList())
 
         val (msgs, job) = startCollector(viewModel.uiMessage)
         val (navs, navJob) = startCollector(viewModel.navigateBackEvent)
@@ -121,7 +123,7 @@ class LoginViewModelTest {
 
         assertEquals(listOf("未能识别教务学期，请重试"), msgs)   // toast + 零写入 + 无导航
         assertTrue(navs.isEmpty())
-        coVerify(exactly = 0) { repository.parseHtmlToCourses(any(), any()) }
+        coVerify(exactly = 0) { repository.parseTableObjectToCourses(any(), any()) }
         coVerify(exactly = 0) { userPreferences.saveCurrentSemester(any()) }
         coVerify(exactly = 0) { userPreferences.saveCurrentWeek(any()) }
         assertNotNull(viewModel.uiState.first().errorMessage)
@@ -131,12 +133,12 @@ class LoginViewModelTest {
     fun `onCasLoginSuccess aborts when homePage lacks week info`() = runTest {
         val homeHtml = "<html>无教学周信息</html>"
         every { repository.parseCurrentWeekFromHtml(homeHtml) } returns null
-        coEvery { repository.parseHtmlToCourses(any(), any()) } returns Result.success(emptyList())
+        coEvery { repository.parseTableObjectToCourses(any(), any()) } returns Result.success(emptyList())
 
         viewModel.onCasLoginSuccess("<html>课表</html>", homeHtml)
         advanceUntilIdle()
 
-        coVerify(exactly = 0) { repository.parseHtmlToCourses(any(), any()) }
+        coVerify(exactly = 0) { repository.parseTableObjectToCourses(any(), any()) }
         coVerify(exactly = 0) { userPreferences.saveCurrentSemester(any()) }
         assertNotNull(viewModel.uiState.first().errorMessage)
     }
@@ -144,7 +146,7 @@ class LoginViewModelTest {
     @Test
     fun `onCasLoginSuccess emits navigate event on success`() = runTest {
         every { repository.parseCurrentWeekFromHtml(any()) } returns ("2025-2026-2" to 19)
-        coEvery { repository.parseHtmlToCourses(any(), any()) } returns Result.success(emptyList())
+        coEvery { repository.parseTableObjectToCourses(any(), any()) } returns Result.success(emptyList())
 
         // turbine 先订阅，避免 SharedFlow(replay=0) 在订阅前 tryEmit 丢值
         viewModel.navigateBackEvent.test {
@@ -157,7 +159,7 @@ class LoginViewModelTest {
     @Test
     fun `onCasLoginSuccess parse failure shows error and no navigate`() = runTest {
         every { repository.parseCurrentWeekFromHtml(any()) } returns ("2025-2026-2" to 19)
-        coEvery { repository.parseHtmlToCourses(any(), any()) } returns Result.failure(Exception("解析失败"))
+        coEvery { repository.parseTableObjectToCourses(any(), any()) } returns Result.failure(Exception("解析失败"))
 
         viewModel.navigateBackEvent.test {
             viewModel.onCasLoginSuccess("<html>坏课表</html>", "<html>home</html>")
@@ -174,7 +176,7 @@ class LoginViewModelTest {
         coEvery { repository.getCurrentSemester() } returns "2026-2027-1"
         val homeHtml = "<html>本周为第1教学周 2025-2026学年第2学期</html>"
         every { repository.parseCurrentWeekFromHtml(homeHtml) } returns ("2025-2026-2" to 1)
-        coEvery { repository.parseHtmlToCourses(any(), any()) } returns Result.success(emptyList())
+        coEvery { repository.parseTableObjectToCourses(any(), any()) } returns Result.success(emptyList())
 
         val (msgs, job) = startCollector(viewModel.uiMessage)
         viewModel.onCasLoginSuccess("<html>课表</html>", homeHtml)
@@ -183,7 +185,7 @@ class LoginViewModelTest {
         assertEquals(listOf("教务仍显示 2025-2026-2，已更新其课表；当前仍展示 2026-2027-1"), msgs)
 
         // 课程按真实学期入库，但 currentSemester/时间线不动（只升不降）
-        coVerify { repository.parseHtmlToCourses("<html>课表</html>", "2025-2026-2") }
+        coVerify { repository.parseTableObjectToCourses("<html>课表</html>", "2025-2026-2") }
         coVerify(exactly = 0) { userPreferences.saveCurrentSemester("2025-2026-2") }
         coVerify(exactly = 0) { userPreferences.saveCurrentSemester("2026-2027-1") }
         coVerify(exactly = 0) { userPreferences.saveCurrentWeek(any()) }
@@ -202,7 +204,7 @@ class LoginViewModelTest {
         coEvery { repository.getCurrentSemester() } returns "2014-2015-2"
         val homeHtml = "<html>本周为第1教学周 2015-2016学年第1学期</html>"
         every { repository.parseCurrentWeekFromHtml(homeHtml) } returns ("2015-2016-1" to 1)
-        coEvery { repository.parseHtmlToCourses(any(), any()) } returns Result.success(emptyList())
+        coEvery { repository.parseTableObjectToCourses(any(), any()) } returns Result.success(emptyList())
 
         // 推断学期随系统日期（robust，不写死）；remote label 用同一推断生成，必然匹配
         val today = LocalDate.now()
@@ -230,7 +232,7 @@ class LoginViewModelTest {
         coEvery { repository.getCurrentSemester() } returns "2014-2015-2"
         val homeHtml = "<html>本周为第1教学周 2015-2016学年第1学期</html>"
         every { repository.parseCurrentWeekFromHtml(homeHtml) } returns ("2015-2016-1" to 1)
-        coEvery { repository.parseHtmlToCourses(any(), any()) } returns Result.success(emptyList())
+        coEvery { repository.parseTableObjectToCourses(any(), any()) } returns Result.success(emptyList())
 
         val today = LocalDate.now()
         val inferred = inferCurrentSemester(today.year, today.monthValue, today.dayOfMonth)
@@ -253,7 +255,7 @@ class LoginViewModelTest {
         coEvery { repository.getCurrentSemester() } returns "2014-2015-2"
         val homeHtml = "<html>本周为第1教学周 2015-2016学年第1学期</html>"
         every { repository.parseCurrentWeekFromHtml(homeHtml) } returns ("2015-2016-1" to 1)
-        coEvery { repository.parseHtmlToCourses(any(), any()) } returns Result.success(emptyList())
+        coEvery { repository.parseTableObjectToCourses(any(), any()) } returns Result.success(emptyList())
         coEvery { repository.getRemoteSemesterOptions() } returns Result.failure(SessionExpiredException())
 
         val (msgs, job) = startCollector(viewModel.uiMessage)
@@ -277,7 +279,7 @@ class LoginViewModelTest {
 
     private fun syncSucceeds() {
         every { repository.parseCurrentWeekFromHtml(any()) } returns ("2025-2026-2" to 19)
-        coEvery { repository.parseHtmlToCourses(any(), any()) } returns Result.success(emptyList())
+        coEvery { repository.parseTableObjectToCourses(any(), any()) } returns Result.success(emptyList())
     }
 
     /** 走到输入框这一步 */
@@ -302,7 +304,7 @@ class LoginViewModelTest {
         assertEquals(CredentialPrompt.Notice, prompt())
         assertTrue(navs.isEmpty())
         // 课表照常入库，只是回课表页这一步先停住
-        coVerify { repository.parseHtmlToCourses("<html>课表</html>", "2025-2026-2") }
+        coVerify { repository.parseTableObjectToCourses("<html>课表</html>", "2025-2026-2") }
     }
 
     @Test
@@ -476,6 +478,41 @@ class LoginViewModelTest {
         assertTrue(navs.isEmpty())
         coVerify(exactly = 0) { enrollment.decline() }
         coVerify(exactly = 0) { enrollment.saveWithValidation(any(), any()) }
+    }
+
+    // ================ [v164] 课表直读 ================
+
+    @Test
+    fun `onCasLoginSuccess hands the table json to the table object entry and never to the html entry`() = runTest {
+        every { repository.parseCurrentWeekFromHtml(any()) } returns ("2025-2026-2" to 19)
+        coEvery { repository.parseTableObjectToCourses(any(), any()) } returns Result.success(emptyList())
+        val tableJson = """{"unitCount":11,"total":77,"cells":[]}"""
+
+        viewModel.onCasLoginSuccess(tableJson, "<html>home</html>")
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { repository.parseTableObjectToCourses(tableJson, "2025-2026-2") }
+        coVerify(exactly = 0) { repository.parseHtmlToCourses(any(), any()) }
+    }
+
+    @Test
+    fun `table read failure shows the message and touches nothing`() = runTest {
+        val (msgs, job) = startCollector(viewModel.uiMessage)
+        val (navs, navJob) = startCollector(viewModel.navigateBackEvent)
+
+        viewModel.onCourseTableReadFailed()
+        job.cancel()
+        navJob.cancel()
+
+        // 提示一次、不转圈、不导航、不解析、不动任何已存的学期信息
+        assertEquals(listOf(LoginViewModel.MESSAGE_TABLE_READ_FAILED), msgs)
+        assertEquals(LoginViewModel.MESSAGE_TABLE_READ_FAILED, viewModel.uiState.first().errorMessage)
+        assertFalse(viewModel.uiState.first().isLoading)
+        assertTrue(navs.isEmpty())
+        coVerify(exactly = 0) { repository.parseTableObjectToCourses(any(), any()) }
+        coVerify(exactly = 0) { repository.parseHtmlToCourses(any(), any()) }
+        coVerify(exactly = 0) { userPreferences.saveCurrentSemester(any()) }
+        coVerify(exactly = 0) { userPreferences.saveCurrentWeek(any()) }
     }
 
     /**

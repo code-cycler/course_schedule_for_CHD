@@ -5,12 +5,12 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.example.course_schedule_for_chd_v002.util.AppLogger
-import com.example.course_schedule_for_chd_v002.util.ScriptInjector
+import com.example.course_schedule_for_chd_v002.util.BuildFlags
+import com.example.course_schedule_for_chd_v002.util.CourseTableDebugDump
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,11 +62,18 @@ private sealed class LoginStep {
     object EAMS_HOME : LoginStep()
     object EXTRACT_HOME_HTML : LoginStep()
     object COURSE_TABLE : LoginStep()
+
+    /** [v164] 课表页已加载完，正在等页面自己生成课表数据并读出 */
+    object READING_TABLE : LoginStep()
     object DONE : LoginStep()
 }
 
 /**
  * CAS 登录界面 (v73)
+ *
+ * v164: 课表直读（构建层 S1 甲；契约层 §2.4）。首页和课表页都由网页控件自己加载，
+ *      不再拦截网页，也不再注入模拟环境。课表页等页面自己生成课表数据后，用只读脚本读出，
+ *      回调传的是读出的 JSON（见 [CourseTableReader]）。读不到时回调 [WebViewScreen.onTableReadFailed]。
  *
  * v73: 三步获取教学周和课表
  *      - [新增] 进入 eams 首页后，先提取首页 HTML（获取教学周）
@@ -85,14 +92,16 @@ private sealed class LoginStep {
  * 2. 登录成功后，URL 变为 eams home.action
  * 3. [v73 新增] 等待首页 JS 渲染，提取首页 HTML（教学周信息）
  * 4. 自动加载课表页面 courseTableForStd.action
- * 5. 动态等待页面渲染完成（最多 5 秒）
- * 6. 用 JavaScript 提取课表 HTML 并回调
+ * 5. [v164] 等页面自己生成课表数据（最多 9.5 秒，超时重载一次再来一轮），用只读脚本读出
+ * 6. 回调登录成功
  *
- * @param onLoginSuccess 登录成功回调，参数为 (courseTableHtml, homePageHtml)
+ * @param onLoginSuccess 登录成功回调，参数为 (课表数据 JSON, 首页 HTML)
+ * @param onTableReadFailed [v164] 重载一次后仍读不到课表数据。不覆盖本地课表
  */
 @Composable
 fun WebViewScreen(
-    onLoginSuccess: (courseTableHtml: String, homePageHtml: String?) -> Unit  // [v73] 新增 homePageHtml 参数
+    onLoginSuccess: (tableJson: String, homePageHtml: String?) -> Unit,
+    onTableReadFailed: () -> Unit = {}
 ) {
     var isLoading by remember { mutableStateOf(true) }
     var currentUrl by remember { mutableStateOf("") }
@@ -108,11 +117,31 @@ fun WebViewScreen(
     // [v73] 新增：登录步骤状态机
     var currentStep by remember { mutableStateOf<LoginStep>(LoginStep.CAS_LOGIN) }
 
-    // [v73 fix5] 新增：首页是否已重新加载（用于让 shouldInterceptRequest 能拦截到首页）
+    // [v73 fix5] 新增：首页是否已重新加载
     var homePageReloaded by remember { mutableStateOf(false) }
+
+    // [v164] 课表直读：等就绪、读数据、超时重载一次。跟着网页控件走，离开页面时取消
+    var tableReader by remember { mutableStateOf<CourseTableReader?>(null) }
+    var tableReadFailed by remember { mutableStateOf(false) }
 
     // Edge 浏览器 User-Agent (桌面版)
     val edgeUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0"
+
+    // [v164] 课表数据读到了：回调登录成功。
+    // 调试包先把课表数据与整页源码成对存进私有目录（诊断输出，构建层 S1 甲第 5 条）；正式包不存
+    val onTableRead: (WebView, String) -> Unit = { view, tableJson ->
+        currentStep = LoginStep.DONE
+        WebViewLogger.logSuccess("课表", "课表数据读取成功，长度: ${tableJson.length}")
+        val home = homePageHtml
+        if (BuildFlags.DUMP_COURSE_TABLE) {
+            view.evaluateJavascript(CourseTableReader.PAGE_HTML_SCRIPT) { raw ->
+                CourseTableDebugDump.save(view.context, tableJson, CourseTableReader.decodeScriptResult(raw).orEmpty())
+                onLoginSuccess(tableJson, home)
+            }
+        } else {
+            onLoginSuccess(tableJson, home)
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxSize()
@@ -149,6 +178,13 @@ fun WebViewScreen(
                         } else if (loadError != null) {
                             Text(
                                 text = "[X] $loadError",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        } else if (tableReadFailed) {
+                            Text(
+                                text = "[X] 课表读取失败，请重试",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.error
@@ -241,6 +277,7 @@ fun WebViewScreen(
                 factory = { context ->
                     WebView(context).apply {
                         webViewRef = this
+                        tableReader = CourseTableReader(this)
 
                         // 启用调试模式
                         WebView.setWebContentsDebuggingEnabled(true)
@@ -308,23 +345,24 @@ fun WebViewScreen(
                                     if (it.contains("bkjw.chd.edu.cn/eams/home.action") &&
                                         (currentStep == LoginStep.CAS_LOGIN || currentStep == LoginStep.EAMS_HOME)) {
 
-                                        // [v73 fix6] 如果是第一次加载首页（通过重定向），需要重新加载
-                                        // 让 shouldInterceptRequest 能拦截并注入脚本
+                                        // [v73 fix6] 首页第一次加载是登录跳转来的，页面脚本会报错。
+                                        // [v164] 拦截层去掉后，重载一次仍然要保留：重载后页面才正常渲染出教学周信息。
+                                        //      第一次为什么报错没有查清，见实测记录 R2 §9.1
                                         // [v73 fix6] 添加 1.5 秒延迟，避免服务器返回"请不要过快点击"错误
                                         if (currentStep == LoginStep.CAS_LOGIN && !homePageReloaded) {
                                             homePageReloaded = true
-                                            WebViewLogger.logDebug("首页", "首次加载（重定向），1.5秒后重新加载以注入脚本...")
+                                            WebViewLogger.logDebug("首页", "首次加载（重定向），1.5秒后重新加载...")
                                             AppLogger.i("CHD_Reload", "[首页] 首次加载（重定向），1.5秒后重新加载 URL: $it")
                                             // 延迟 1.5 秒后重新加载，避免服务器返回"请不要过快点击"
                                             view?.postDelayed({ view?.loadUrl(it) }, 1500L)
                                             return
                                         }
 
-                                        // [v73 fix5] 第二次加载（shouldInterceptRequest 已注入脚本）
+                                        // [v73 fix5] 第二次加载，或不是跳转来的加载
                                         WebViewLogger.logSuccess("首页", "eams 首页加载完成，开始动态检测教学周信息...")
                                         currentStep = LoginStep.EXTRACT_HOME_HTML
 
-                                        // 直接开始动态检测（不需要再注入脚本，shouldInterceptRequest 已注入）
+                                        // 等页面自己渲染出教学周信息。读取用的只读脚本不算注入
                                         extractHomePageHtml(view ?: return) { html ->
                                             homePageHtml = html
                                             AppLogger.i("CHD_CurrentWeek", "[WebView] 首页 HTML 提取完成，长度: ${html.length}")
@@ -339,29 +377,29 @@ fun WebViewScreen(
                                         return
                                     }
 
-                                    // [v73] 步骤3：课表页面加载完成 -> 先注入脚本，再动态等待渲染后提取 HTML 并回调
-                                    if (it.contains("courseTableForStd") && currentStep == LoginStep.COURSE_TABLE) {
-                                        WebViewLogger.logSuccess("课表", "课表页面加载完成，注入脚本...")
-
-                                        // [v73 fix3] 直接使用 evaluateJavascript 注入脚本
-                                        val injectScript = ScriptInjector.getPureJavaScript()
-                                        AppLogger.i("CHD_Inject", "[课表] 注入脚本，长度: ${injectScript.length}")
-
-                                        view?.evaluateJavascript(injectScript) { result ->
-                                            AppLogger.i("CHD_Inject", "[课表] 脚本注入结果: ${result.take(100)}")
-                                            WebViewLogger.logDebug("课表", "脚本注入完成，开始动态检测页面状态...")
-
-                                            isLoggedIn = true
-                                            currentStep = LoginStep.DONE
-
-                                            // [v72] 动态等待页面渲染完成
-                                            waitForPageReady(view ?: return@evaluateJavascript, onReady = {
-                                                extractHtmlAndCallback(view, homePageHtml, onLoginSuccess)
-                                            }, onTimeout = {
-                                                WebViewLogger.logError("课表", "等待超时，尝试提取 HTML...")
-                                                extractHtmlAndCallback(view, homePageHtml, onLoginSuccess)
-                                            })
-                                        }
+                                    // [v164] 步骤3：课表页面加载完成 -> 等页面自己生成课表数据 -> 只读脚本读出 -> 回调。
+                                    // 不再拦截网页，也不再注入模拟环境。读失败后点刷新，原地再读一轮
+                                    val canStartReading = currentStep == LoginStep.COURSE_TABLE ||
+                                        (currentStep == LoginStep.DONE && tableReadFailed)
+                                    if (it.contains("courseTableForStd") && canStartReading) {
+                                        WebViewLogger.logSuccess("课表", "课表页面加载完成，等待页面自己生成课表数据...")
+                                        isLoggedIn = true
+                                        tableReadFailed = false
+                                        // 读的过程中状态是「正在读」：重载后再次加载完成时，不会重复起一轮
+                                        currentStep = LoginStep.READING_TABLE
+                                        val reader = tableReader ?: return
+                                        reader.read(
+                                            onResult = { tableJson ->
+                                                onTableRead(view ?: return@read, tableJson)
+                                            },
+                                            onTimeout = {
+                                                AppLogger.w(TAG, "[v164] 课表数据读不到，本次同步中止，不覆盖本地课表")
+                                                isLoggedIn = false
+                                                tableReadFailed = true
+                                                currentStep = LoginStep.DONE
+                                                onTableReadFailed()
+                                            }
+                                        )
                                     }
                                 }
 
@@ -381,91 +419,6 @@ fun WebViewScreen(
 
                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                 return false
-                            }
-
-                            // [v73 fix] 使用 shouldInterceptRequest 注入脚本
-                            // [!] 不拦截 CAS 登录页面 (ids.chd.edu.cn)
-                            // [v73 fix2] 首页也需要注入 jquery/beangle 支持，确保教学周信息能渲染
-                            // [!] 拦截首页和课表页面
-                            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                                val url = request?.url?.toString() ?: return super.shouldInterceptRequest(view, request)
-                                val host = request.url.host ?: ""
-                                val method = request.method ?: "GET"
-
-                                // [v73 fix3] 添加详细诊断日志
-                                if (url.contains("home.action") || url.contains("courseTableForStd")) {
-                                    AppLogger.i("CHD_Intercept", "========== shouldInterceptRequest ==========")
-                                    AppLogger.i("CHD_Intercept", "URL: $url")
-                                    AppLogger.i("CHD_Intercept", "Host: $host")
-                                    AppLogger.i("CHD_Intercept", "Method: $method")
-                                    AppLogger.i("CHD_Intercept", "Is EAMS: ${host.contains("bkjw.chd.edu.cn")}")
-                                    AppLogger.i("CHD_Intercept", "Is Home: ${url.contains("home.action")}")
-                                    AppLogger.i("CHD_Intercept", "Is CourseTable: ${url.contains("courseTableForStd")}")
-                                    AppLogger.i("CHD_Intercept", "Is Html: ${ScriptInjector.isHtmlRequest(url)}")
-                                }
-
-                                // [v73] 检查是否为 CAS 登录页面 - 不拦截
-                                if (url.contains("ids.chd.edu.cn")) {
-                                    return super.shouldInterceptRequest(view, request)
-                                }
-
-                                // 检查是否为 eams 页面的 HTML 请求
-                                val isEamsPage = host.contains("bkjw.chd.edu.cn")
-                                val isHomePage = url.contains("home.action")
-                                val isCourseTablePage = url.contains("courseTableForStd")
-                                val isHtml = ScriptInjector.isHtmlRequest(url)
-
-                                // 只拦截首页和课表页面的 HTML 请求
-                                if (isEamsPage && (isHomePage || isCourseTablePage) && isHtml) {
-                                    try {
-                                        val pageType = if (isHomePage) "首页" else "课表"
-                                        WebViewLogger.logDebug("拦截", "拦截 $pageType 页面: $url")
-
-                                        // 获取 WebView 的 Cookie
-                                        val cookies = CookieManager.getInstance().getCookie(url)
-
-                                        // 获取原始 HTML
-                                        val connection = java.net.URL(url).openConnection()
-                                        connection.connectTimeout = 10000
-                                        connection.readTimeout = 10000
-
-                                        if (!cookies.isNullOrEmpty()) {
-                                            connection.setRequestProperty("Cookie", cookies)
-                                        }
-
-                                        connection.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                                        connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
-                                        connection.setRequestProperty("User-Agent", edgeUserAgent)
-
-                                        val html = connection.inputStream.bufferedReader().readText()
-
-                                        if (html.isEmpty()) {
-                                            return super.shouldInterceptRequest(view, request)
-                                        }
-
-                                        // 检查是否包含登录页面（可能 Cookie 失效）
-                                        if (html.contains("authserver/login") || html.contains("ids.chd.edu.cn")) {
-                                            WebViewLogger.logError("拦截", "HTML 包含登录页面，Cookie 可能已失效")
-                                            return super.shouldInterceptRequest(view, request)
-                                        }
-
-                                        // 注入脚本
-                                        val modifiedHtml = ScriptInjector.injectIntoHtml(html)
-
-                                        WebViewLogger.logDebug("拦截", "注入后 HTML 长度: ${modifiedHtml.length}")
-
-                                        return WebResourceResponse(
-                                            "text/html",
-                                            "UTF-8",
-                                            modifiedHtml.byteInputStream()
-                                        )
-                                    } catch (e: Exception) {
-                                        WebViewLogger.logError("拦截", "拦截失败: ${e.message}")
-                                        return super.shouldInterceptRequest(view, request)
-                                    }
-                                }
-
-                                return super.shouldInterceptRequest(view, request)
                             }
                         }
 
@@ -506,10 +459,11 @@ fun WebViewScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Text(
-                text = if (isLoggedIn) {
-                    "登录成功，正在获取课表数据..."
-                } else {
-                    "请在上方页面中登录系统，登录成功后将自动获取课表"
+                text = when {
+                    // [v164] 读不到课表数据：不覆盖本地课表，提示重试
+                    tableReadFailed -> "课表读取失败，请点右上角刷新重试"
+                    isLoggedIn -> "登录成功，正在获取课表数据..."
+                    else -> "请在上方页面中登录系统，登录成功后将自动获取课表"
                 },
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -520,6 +474,9 @@ fun WebViewScreen(
     // 组件销毁时清理
     DisposableEffect(Unit) {
         onDispose {
+            // [v164] 停掉还没执行的课表数据查询
+            tableReader?.cancel()
+            tableReader = null
             webViewRef?.apply {
                 stopLoading()
                 settings.javaScriptEnabled = false
@@ -528,109 +485,6 @@ fun WebViewScreen(
                 loadUrl("about:blank")
             }
             webViewRef = null
-        }
-    }
-}
-
-/**
- * [v96] 立即检测页面状态（取消等待时间）
- *
- * @param view WebView 实例
- * @param onReady 页面准备就绪回调
- * @param onTimeout 等待超时回调
- */
-private fun waitForPageReady(view: WebView, onReady: () -> Unit, onTimeout: () -> Unit) {
-    var attempts = 0
-    val maxAttempts = 10  // [v97] 最多检测10次
-    val checkInterval = 300L  // [v97] 间隔300ms
-    val initialDelay = 500L  // [v97] 初始延迟500ms
-
-    val checkRunnable = object : Runnable {
-        override fun run() {
-            // 使用 JavaScript 检测页面是否准备就绪
-            view.evaluateJavascript("""
-                (function() {
-                    try {
-                        const hasTable0 = typeof table0 !== 'undefined';
-                        const hasActivities = hasTable0 && table0.activities && table0.activities.length > 0;
-                        return hasActivities;
-                    } catch(e) {
-                        return false;
-                    }
-                })();
-            """) { result ->
-                val isReady = result == "true"
-
-                if (isReady) {
-                    WebViewLogger.logSuccess("课表", "页面准备就绪 (检测次数: ${attempts + 1})")
-                    onReady()
-                } else if (attempts >= maxAttempts) {
-                    WebViewLogger.logError("课表", "等待超时 (检测次数: ${attempts + 1})")
-                    onTimeout()
-                } else {
-                    attempts++
-                    WebViewLogger.logDebug("课表", "页面未就绪，继续等待... (${attempts}/${maxAttempts})")
-                    view.postDelayed(this, checkInterval)
-                }
-            }
-        }
-    }
-
-    // [v96] 立即开始检测（无延迟）
-    WebViewLogger.logDebug("课表", "开始动态检测页面状态...")
-    view.postDelayed(checkRunnable, initialDelay)
-}
-
-/**
- * [v72] 提取 HTML 并回调
- * [v73] 新增 homePageHtml 参数
- *
- * @param view WebView 实例
- * @param homePageHtml 首页 HTML（包含教学周信息）
- * @param onLoginSuccess 登录成功回调，参数为 (courseTableHtml, homePageHtml)
- */
-private fun extractHtmlAndCallback(view: WebView, homePageHtml: String?, onLoginSuccess: (String, String?) -> Unit) {
-    WebViewLogger.logDebug("课表", "开始提取课表 HTML...")
-
-    // 使用 JavaScript 提取完整的 HTML
-    view.evaluateJavascript(
-        "(function() { return document.documentElement.outerHTML; })();"
-    ) { htmlResult ->
-        // JavaScript 返回的是 JSON 编码的字符串，需要解码
-        val html = if (htmlResult.startsWith("\"")) {
-            // 移除首尾引号并处理转义字符
-            htmlResult.substring(1, htmlResult.length - 1)
-                .replace("\\u003C", "<")
-                .replace("\\u003E", ">")
-                .replace("\\u0026", "&")
-                .replace("\\n", "\n")
-                .replace("\\r", "\r")
-                .replace("\\t", "\t")
-                .replace("\\\"", "\"")
-                .replace("\\\\", "\\")
-        } else {
-            htmlResult
-        }
-
-        WebViewLogger.logParseDetail("课表 HTML 提取成功，长度: ${html.length}")
-
-        // 检查是否包含课表数据
-        val hasTaskActivity = html.contains("TaskActivity")
-        val hasTable0 = html.contains("table0")
-        val hasCourseName = html.contains("var courseName")
-        WebViewLogger.logParseDetail("HTML 包含 TaskActivity: $hasTaskActivity, table0: $hasTable0, courseName: $hasCourseName")
-
-        // [v73] 检查首页 HTML 是否包含教学周信息
-        if (homePageHtml != null) {
-            val hasWeekInfo = homePageHtml.contains("本周为") && homePageHtml.contains("教学周")
-            AppLogger.i("CHD_CurrentWeek", "[WebView] 首页 HTML 包含教学周信息: $hasWeekInfo, 长度: ${homePageHtml.length}")
-        } else {
-            AppLogger.w("CHD_CurrentWeek", "[WebView] 首页 HTML 为 null")
-        }
-
-        // 调用登录成功回调，传递课表 HTML 和首页 HTML
-        if (html.isNotEmpty()) {
-            onLoginSuccess(html, homePageHtml)
         }
     }
 }

@@ -14,4 +14,10 @@ class BuildFlagsDebugTest {
         assertTrue(BuildFlags.NUMBER_UI)
         assertTrue(BuildFlags.QR_UI)
     }
+
+    @Test
+    fun `debug build dumps the course table for diagnosis`() {
+        // [v164] 课表直读的诊断输出仅调试包（构建层 S1 甲）
+        assertTrue(BuildFlags.DUMP_COURSE_TABLE)
+    }
 }

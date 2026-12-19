@@ -254,6 +254,8 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
     testImplementation(libs.okhttp.mock.webserver)
+    // [v164] 课表直读的转换入口用安卓自带的 JSON 库；单测里换成同一库的真实现
+    testImplementation(libs.org.json)
 
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

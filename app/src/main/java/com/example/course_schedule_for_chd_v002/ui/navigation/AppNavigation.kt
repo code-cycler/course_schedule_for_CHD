@@ -211,8 +211,10 @@ fun AppNavigation(
 
             // 直接显示 WebView 登录（v47 起改用系统 WebView）
             // [v61] 使用新的回调：CAS 登录成功后同步 Cookie，然后用 OkHttp 获取课表
+            // [v164] 课表数据读不到时走另一个回调：不覆盖本地课表，提示重试
             WebViewScreen(
-                onLoginSuccess = viewModel::onCasLoginSuccess
+                onLoginSuccess = viewModel::onCasLoginSuccess,
+                onTableReadFailed = viewModel::onCourseTableReadFailed
             )
 
             // [v162] 静默重登的告知与输入框（构建层 S1 乙）：登录成功且课表入库后，没问过就弹，答完再回课表页

@@ -48,6 +48,8 @@ koin = "3.5.3"
 mockk = "1.13.9"
 kotlinxCoroutinesTest = "1.8.0"
 turbine = "1.0.0"
+# [v164] 单元测试里用的真 JSON 库。安卓自带的那个在电脑上跑单测时只是空壳，读不出内容。只在测试里用，不进安装包
+orgJson = "20240303"
 
 
 [libraries]
@@ -111,6 +113,7 @@ koin-compose = { group = "io.insert-koin", name = "koin-androidx-compose", versi
 mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine" }
 okhttp-mock-webserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }
+org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 
 
 [plugins]

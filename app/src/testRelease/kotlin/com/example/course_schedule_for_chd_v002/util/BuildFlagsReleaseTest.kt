@@ -15,4 +15,10 @@ class BuildFlagsReleaseTest {
         assertFalse(BuildFlags.NUMBER_UI)
         assertFalse(BuildFlags.QR_UI)
     }
+
+    @Test
+    fun `release build does not dump the course table`() {
+        // [v164] 正式包不写课表诊断输出（构建层 S1 甲：诊断输出仅调试包）
+        assertFalse(BuildFlags.DUMP_COURSE_TABLE)
+    }
 }

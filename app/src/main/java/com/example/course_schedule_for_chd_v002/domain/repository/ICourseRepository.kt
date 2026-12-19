@@ -66,6 +66,15 @@ interface ICourseRepository {
      */
     suspend fun parseHtmlToCourses(html: String, semester: String): Result<List<Course>>
 
+    /**
+     * [v164] 把只读脚本从课表页读出的课表数据转换成课程并入库（登录页同步课表时用）
+     * 读不出课程时不覆盖本地课表
+     * @param tableJson 只读脚本的输出
+     * @param semester 学期标识
+     * @return 解析出的课程列表；页面结构变了时失败
+     */
+    suspend fun parseTableObjectToCourses(tableJson: String, semester: String): Result<List<Course>>
+
     suspend fun fetchRemoteSchedule(semester: String): Result<List<Course>>
     suspend fun getLocalSchedule(semester: String): List<Course>
     suspend fun saveSchedule(courses: List<Course>)

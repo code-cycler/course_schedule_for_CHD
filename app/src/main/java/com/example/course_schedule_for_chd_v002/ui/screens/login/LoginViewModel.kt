@@ -33,6 +33,8 @@ import kotlinx.coroutines.launch
  *      改为「只升不降」，同步不再把 currentSemester 打回旧学期（跨学期窗口修复，ADR-0005）。
  * v162: 静默重登采集（构建层 S1 乙）。登录成功且课表入库后，没问过就弹告知与输入框；
  *      答完再回课表页。密码只在提交时经过一次，不进界面状态，也不进日志。
+ * v164: 课表直读（构建层 S1 甲）。登录页回调带来的是只读脚本读出的课表数据，不再是页面源码；
+ *      读了两次仍读不到时走 onCourseTableReadFailed，不覆盖本地课表。
  */
 private const val TAG = "LoginViewModel"
 
@@ -48,6 +50,8 @@ class LoginViewModel(
         internal const val MESSAGE_WRONG_PASSWORD = "密码错误，请重新输入"
         internal const val MESSAGE_NOT_VERIFIED = "暂时无法验证，密码未保存"
         internal const val MESSAGE_SAVE_FAILED = "密码未能保存，请稍后重试"
+        /** [v164] 课表页读了两次仍读不到课表数据时的提示（契约层 §2.4） */
+        internal const val MESSAGE_TABLE_READ_FAILED = "课表读取失败，请重试"
     }
 
     private val _uiState = MutableStateFlow(LoginUiState())
@@ -81,13 +85,13 @@ class LoginViewModel(
      * 学期编码 ≥ 当前编码时更新（允许升级/持平，禁止降级）。跨学期窗口教务首页仍显示旧学期时，
      * 不再把用户已切换的新学期打回旧学期。首页教学周解析失败/homePage null → 中止同步（零写入）。
      *
-     * @param courseTableHtml 课表页面的 HTML 内容
+     * @param tableJson [v164] 只读脚本从课表页读出的课表数据（JSON）
      * @param homePageHtml 首页 HTML 内容（包含教学周信息），可能为 null
      */
-    fun onCasLoginSuccess(courseTableHtml: String, homePageHtml: String?) {
+    fun onCasLoginSuccess(tableJson: String, homePageHtml: String?) {
         AppLogger.i("CHD_CurrentWeek", "========== [LoginViewModel] onCasLoginSuccess 开始 ==========")
         WebViewLogger.logSuccess("CAS", "登录成功，开始解析...")
-        WebViewLogger.logDebug(TAG, "课表 HTML 长度: ${courseTableHtml.length}, 首页 HTML: ${homePageHtml?.length ?: "null"}")
+        WebViewLogger.logDebug(TAG, "课表数据长度: ${tableJson.length}, 首页 HTML: ${homePageHtml?.length ?: "null"}")
 
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
@@ -110,8 +114,9 @@ class LoginViewModel(
             AppLogger.i("CHD_CurrentWeek", "[Step1] 真实学期=$realSemester，入库用 targetSemester=$realSemester")
 
             // 步骤2：用真实学期解析+入库课表
-            AppLogger.i("CHD_CurrentWeek", "[Step2] 开始解析课表 HTML，存入学期=$realSemester")
-            val result = repository.parseHtmlToCourses(courseTableHtml, realSemester)
+            // [v164] 输入是只读脚本读出的课表数据，不再解析页面源码
+            AppLogger.i("CHD_CurrentWeek", "[Step2] 开始解析课表数据，存入学期=$realSemester")
+            val result = repository.parseTableObjectToCourses(tableJson, realSemester)
 
             result.fold(
                 onSuccess = { courses ->
@@ -214,6 +219,17 @@ class LoginViewModel(
                 }
             )
         }
+    }
+
+    /**
+     * [v164] 登录页读了两次仍读不到课表数据（超时重载一次后又超时）时调用。
+     * 契约层 §2.4：不覆盖本地课表，界面提示「课表读取失败，请重试」
+     */
+    fun onCourseTableReadFailed() {
+        AppLogger.w(TAG, "[v164] 课表页读不到课表数据，本次同步中止，不覆盖本地课表")
+        WebViewLogger.logError("课表", "读取失败：超时重载一次后仍读不到课表数据")
+        _uiState.update { it.copy(isLoading = false, errorMessage = MESSAGE_TABLE_READ_FAILED) }
+        _uiMessage.tryEmit(MESSAGE_TABLE_READ_FAILED)
     }
 
     /**
