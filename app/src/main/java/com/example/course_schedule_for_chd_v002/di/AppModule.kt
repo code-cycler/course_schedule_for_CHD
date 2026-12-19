@@ -1,6 +1,7 @@
 package com.example.course_schedule_for_chd_v002.di
 
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
+import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
 import com.example.course_schedule_for_chd_v002.data.repository.CheckInLocationRepositoryImpl
 import com.example.course_schedule_for_chd_v002.data.repository.CourseRepositoryImpl
@@ -138,6 +139,9 @@ val appModule = module {
     // [v152] E2 签到历史仓库（单一写入口 record()；四处写入点接线留 E3/E4）
     single { com.example.course_schedule_for_chd_v002.data.repository.CheckInHistoryRepository(get()) }
 
+    // [v159] 静默同步命中率留痕（契约层 §2.2）：应用私有目录 silent_sync_trace/，每行五个固定字段
+    single { SyncTraceStore(dir = java.io.File(androidContext().filesDir, SyncTraceStore.DIR_NAME)) }
+
     // ViewModels
     viewModel { LoginViewModel(get(), get()) }
     // [v129] B5 畅课连接页
@@ -148,6 +152,7 @@ val appModule = module {
             userPreferences = get(),
             semester = params.get(),
             calendarSyncService = get(),
+            traceStore = get(),
             defaultDispatcher = get(named("default")),
             ioDispatcher = get(named("io"))
         )

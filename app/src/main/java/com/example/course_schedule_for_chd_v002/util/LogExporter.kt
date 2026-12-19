@@ -10,6 +10,7 @@ import android.os.Process
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileWriter
@@ -119,7 +120,9 @@ object LogExporter {
 
             // 2. 添加文件头信息
             val header = buildLogFileHeader(context)
-            val fullContent = header + logContent
+            // [v159] 末尾并入留痕一节（契约层 §2.2 第 9 条）。留痕读不到不影响日志导出
+            val traceSection = buildTraceExportSection(File(context.filesDir, SyncTraceStore.DIR_NAME))
+            val fullContent = header + logContent + traceSection
 
             // 3. 写入文件
             val file = getLogFile(context)
@@ -151,6 +154,51 @@ object LogExporter {
                 fileSize = 0
             )
         }
+    }
+
+    /**
+     * [v159] 导出文件末尾的留痕一节（契约层 §2.2 第 9 条）：按日期顺序并入全部留痕文件。
+     *
+     * 留痕每行本来就是五个固定字段的记录，原样带出，不加工。只带出符合白名单的行
+     * （[SyncTraceStore.isWellFormedLine]），格式不对的行不进导出文件。
+     * 读不到时写一行说明并记日志。日志与说明里只写异常的类名，不写异常文字。
+     */
+    internal fun buildTraceExportSection(dir: File): String = buildString {
+        appendLine()
+        appendLine("========== 静默同步留痕 ==========")
+        appendLine(
+            "# 字段：t=时间（毫秒时间戳）  src=来源（sync 静默同步 / precheck 课前自检 / reconnect 自动重连）  " +
+                "result=结果分类  reason=原因档  ms=耗时（毫秒）"
+        )
+        val files = try {
+            SyncTraceStore.listTraceFiles(dir)
+        } catch (e: Exception) {
+            Log.w(TAG, "留痕文件列表读取失败（${e.javaClass.simpleName}）")
+            appendLine("(留痕读取失败，异常类型：${e.javaClass.simpleName})")
+            return@buildString
+        }
+        if (files.isEmpty()) {
+            appendLine("(暂无留痕记录)")
+            return@buildString
+        }
+        for ((date, file) in files) {
+            val lines = readTraceLines(file)
+            if (lines == null) {
+                appendLine("# $date（读取失败）")
+                continue
+            }
+            val kept = lines.filter { SyncTraceStore.isWellFormedLine(it) }
+            appendLine("# $date（${kept.size} 条）")
+            for (line in kept) appendLine(line)
+        }
+    }
+
+    /** 读一个留痕文件的非空行。读不了返回空并记日志（只记异常类名） */
+    private fun readTraceLines(file: File): List<String>? = try {
+        file.readLines().filter { it.isNotBlank() }
+    } catch (e: Exception) {
+        Log.w(TAG, "留痕文件读取失败（${e.javaClass.simpleName}）")
+        null
     }
 
     /**

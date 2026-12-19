@@ -3,6 +3,9 @@ package com.example.course_schedule_for_chd_v002.ui.screens.schedule
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
+import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore
+import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.Reason
+import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.SyncResult
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
 import com.example.course_schedule_for_chd_v002.domain.model.Campus
 import com.example.course_schedule_for_chd_v002.domain.model.Course
@@ -25,6 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 /**
  * 课程表界面 ViewModel
@@ -34,6 +38,7 @@ import kotlinx.coroutines.withContext
  * @param userPreferences 用户偏好设置
  * @param semester 当前学期
  * @param calendarSyncService 日历同步服务
+ * @param traceStore 静默同步命中率留痕（[v159]，契约层 §2.2）
  * @param defaultDispatcher CPU 重计算调度器（[v123] 注入式，单测可换 TestDispatcher）
  * @param ioDispatcher IO 调度器（[v123] 注入式）
  */
@@ -42,6 +47,7 @@ class ScheduleViewModel(
     private val userPreferences: UserPreferences,
     private val semester: String,
     private val calendarSyncService: CalendarSyncService,
+    private val traceStore: SyncTraceStore,
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
@@ -133,6 +139,14 @@ class ScheduleViewModel(
 
             _silentSyncState.value = SilentSyncState.Checking
             AppLogger.d("ScheduleViewModel", "[v125] 静默同步检查开始: $semester")
+            // [v159] 留痕只记结果分类、原因档和耗时（契约层 §2.2）。写盘放到 IO 线程
+            val startedAt = System.nanoTime()
+            suspend fun trace(outcome: SyncResult, reason: Reason) {
+                val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
+                withContext(ioDispatcher) {
+                    traceStore.record(SyncTraceStore.Entry.Sync(outcome, reason, elapsedMs))
+                }
+            }
             repository.fetchRemoteCoursesOnly(currentSemester)
                 .onSuccess { remoteCourses ->
                     val localCourses = repository.getLocalSchedule(currentSemester)
@@ -140,17 +154,33 @@ class ScheduleViewModel(
                     if (diff.isEmpty) {
                         _silentSyncState.value = SilentSyncState.NoUpdate
                         AppLogger.d("ScheduleViewModel", "[v125] 静默同步: 无更新")
+                        trace(SyncResult.NO_UPDATE, Reason.NONE)
                     } else {
                         _silentSyncState.value = SilentSyncState.HasUpdate(diff)
                         AppLogger.i("ScheduleViewModel", "[v125] 静默同步: 检测到差异 新增${diff.added.size}/删除${diff.removed.size}/变更${diff.changed.size}")
+                        trace(SyncResult.UPDATE_FOUND, Reason.NONE)
                     }
                 }
                 .onFailure { e ->
                     // cookie 过期/网络异常 → 完全静默（D5 验收：不干扰使用）
                     _silentSyncState.value = SilentSyncState.Failed
                     AppLogger.d("ScheduleViewModel", "[v125] 静默同步失败(静默): ${e.message}")
+                    val (outcome, reason) = classifySilentSyncFailure(e)
+                    trace(outcome, reason)
                 }
         }
+    }
+
+    /**
+     * [v159] 静默同步失败的留痕分类。按异常类型分，不看报错文字。
+     *
+     * 登录已过期在本阶段只能记「重登失败 + 未配置」：静默重登要到 S3a 才接上，
+     * 届时用真实的重登结果替换这里。
+     */
+    private fun classifySilentSyncFailure(e: Throwable): Pair<SyncResult, Reason> = when (e) {
+        is SessionExpiredException -> SyncResult.RELOGIN_FAILED to Reason.NOT_CONFIGURED
+        is IOException -> SyncResult.OFFLINE to Reason.NETWORK
+        else -> SyncResult.OTHER_ERROR to Reason.UNKNOWN
     }
 
     /**

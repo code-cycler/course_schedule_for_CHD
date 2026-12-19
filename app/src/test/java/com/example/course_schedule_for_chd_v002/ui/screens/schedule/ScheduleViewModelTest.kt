@@ -1,6 +1,9 @@
 package com.example.course_schedule_for_chd_v002.ui.screens.schedule
 
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
+import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore
+import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.Reason
+import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.SyncResult
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.CourseType
 import com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek
@@ -8,10 +11,13 @@ import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
 import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
 import com.example.course_schedule_for_chd_v002.service.calendar.CalendarSyncService
+import com.example.course_schedule_for_chd_v002.util.TestDataFactory
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.unmockkAll
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -23,6 +29,7 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 
 /**
  * ScheduleViewModel 单元测试
@@ -39,6 +46,7 @@ class ScheduleViewModelTest {
     private lateinit var repository: ICourseRepository
     private lateinit var userPreferences: UserPreferences
     private lateinit var calendarSyncService: CalendarSyncService
+    private lateinit var traceStore: SyncTraceStore
     private lateinit var viewModel: ScheduleViewModel
 
     @Before
@@ -47,11 +55,14 @@ class ScheduleViewModelTest {
         repository = mockk(relaxed = true)
         userPreferences = mockk(relaxed = true)
         calendarSyncService = mockk(relaxed = true)
+        // [v159] 静默同步留痕（默认 relaxed：记录调用走空；留痕分类用例里单独捕获）
+        traceStore = mockk(relaxed = true)
         // init 会跑 loadCampus/loadSchedule/loadReminderSettings；relaxed mock 让它们跑空不崩
         // [v123] 显式传 TestDispatcher：loadSchedule 内 withContext(defaultDispatcher) 若用真实
         // Dispatchers.Default，advanceUntilIdle 等不到真实线程恢复（经典 runTest 竞态），故注入替换
         viewModel = ScheduleViewModel(
             repository, userPreferences, "2025-2026-2", calendarSyncService,
+            traceStore = traceStore,
             defaultDispatcher = testDispatcher, ioDispatcher = testDispatcher
         )
     }
@@ -216,6 +227,119 @@ class ScheduleViewModelTest {
 
         assertEquals("教务系统暂无该学期数据，请稍后再试", viewModel.uiState.value.newSemesterError)
         coVerify(exactly = 0) { repository.fetchSpecifiedSemester(any(), any()) }
+    }
+
+    // ================ [v159] 静默同步留痕（契约层 §2.2） ================
+    //
+    // 每次真正发起的静默同步尝试记一条：成功看有没有差异，失败按异常类型分类，不看报错文字。
+    // 没发起尝试的分支（开关关、节流期内）不记。
+
+    /** 静默同步开关打开、当前学期对得上、不在节流期内的界面模型 */
+    private fun silentSyncViewModel(enabled: Boolean = true, lastSyncAt: Long = 0L): ScheduleViewModel {
+        coEvery { userPreferences.getSilentSyncEnabledOnce() } returns enabled
+        coEvery { repository.getCurrentSemester() } returns "2025-2026-2"
+        coEvery { userPreferences.getLastSilentSyncAtOnce() } returns lastSyncAt
+        coEvery { repository.getLocalSchedule(any()) } returns emptyList()
+        return ScheduleViewModel(
+            repository, userPreferences, "2025-2026-2", calendarSyncService,
+            traceStore = traceStore,
+            defaultDispatcher = testDispatcher, ioDispatcher = testDispatcher
+        )
+    }
+
+    private fun recordedSyncEntry(): SyncTraceStore.Entry.Sync {
+        val captured = slot<SyncTraceStore.Entry>()
+        verify(exactly = 1) { traceStore.record(capture(captured)) }
+        return captured.captured as SyncTraceStore.Entry.Sync
+    }
+
+    @Test
+    fun `silent sync records no update when remote matches local`() = runTest {
+        val vm = silentSyncViewModel()
+        coEvery { repository.fetchRemoteCoursesOnly("2025-2026-2") } returns Result.success(emptyList())
+
+        vm.checkForUpdatesSilently()
+        advanceUntilIdle()
+
+        val entry = recordedSyncEntry()
+        assertEquals(SyncResult.NO_UPDATE, entry.outcome)
+        assertEquals(Reason.NONE, entry.reason)
+        assertTrue(entry.ms >= 0)
+    }
+
+    @Test
+    fun `silent sync records update found when remote has a course local lacks`() = runTest {
+        val vm = silentSyncViewModel()
+        coEvery { repository.fetchRemoteCoursesOnly("2025-2026-2") } returns Result.success(
+            listOf(TestDataFactory.createCourse(name = "Math", semester = "2025-2026-2"))
+        )
+
+        vm.checkForUpdatesSilently()
+        advanceUntilIdle()
+
+        val entry = recordedSyncEntry()
+        assertEquals(SyncResult.UPDATE_FOUND, entry.outcome)
+        assertEquals(Reason.NONE, entry.reason)
+    }
+
+    @Test
+    fun `silent sync records relogin failed with not configured when session expired`() = runTest {
+        val vm = silentSyncViewModel()
+        coEvery { repository.fetchRemoteCoursesOnly(any()) } returns Result.failure(SessionExpiredException())
+
+        vm.checkForUpdatesSilently()
+        advanceUntilIdle()
+
+        // 静默重登要到 S3a 才接上，现阶段过期只能记「重登失败 + 未配置」
+        val entry = recordedSyncEntry()
+        assertEquals(SyncResult.RELOGIN_FAILED, entry.outcome)
+        assertEquals(Reason.NOT_CONFIGURED, entry.reason)
+    }
+
+    @Test
+    fun `silent sync records offline for io exceptions whatever the message says`() = runTest {
+        val vm = silentSyncViewModel()
+        // 报错文字故意写得像登录过期：分类只看异常类型，不看文字
+        coEvery { repository.fetchRemoteCoursesOnly(any()) } returns
+            Result.failure(IOException("登录已过期"))
+
+        vm.checkForUpdatesSilently()
+        advanceUntilIdle()
+
+        val entry = recordedSyncEntry()
+        assertEquals(SyncResult.OFFLINE, entry.outcome)
+        assertEquals(Reason.NETWORK, entry.reason)
+    }
+
+    @Test
+    fun `silent sync records other error for exceptions of any other type`() = runTest {
+        val vm = silentSyncViewModel()
+        coEvery { repository.fetchRemoteCoursesOnly(any()) } returns Result.failure(IllegalStateException("boom"))
+
+        vm.checkForUpdatesSilently()
+        advanceUntilIdle()
+
+        val entry = recordedSyncEntry()
+        assertEquals(SyncResult.OTHER_ERROR, entry.outcome)
+        assertEquals(Reason.UNKNOWN, entry.reason)
+    }
+
+    @Test
+    fun `silent sync records nothing when the switch is off or throttled`() = runTest {
+        // 开关关：不发起尝试，不记
+        val off = silentSyncViewModel(enabled = false)
+        coEvery { repository.fetchRemoteCoursesOnly(any()) } returns Result.success(emptyList())
+        off.checkForUpdatesSilently()
+        advanceUntilIdle()
+        coVerify(exactly = 0) { repository.fetchRemoteCoursesOnly(any()) }
+        verify(exactly = 0) { traceStore.record(any()) }
+
+        // 节流期内：不发起尝试，不记
+        val throttled = silentSyncViewModel(lastSyncAt = System.currentTimeMillis())
+        throttled.checkForUpdatesSilently()
+        advanceUntilIdle()
+        coVerify(exactly = 0) { repository.fetchRemoteCoursesOnly(any()) }
+        verify(exactly = 0) { traceStore.record(any()) }
     }
 
     // ================ clearAllSchedules ================
