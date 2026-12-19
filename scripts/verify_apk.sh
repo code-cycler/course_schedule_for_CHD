@@ -87,8 +87,9 @@ else
   if [ ! -f "$MAPPING" ]; then
     echo "[FAIL] 第 5 查：找不到映射文件 $MAPPING（正式包必须核对映射文件）"; LEAK=1
   else
-    if grep -q -E "QrAnalyzer|QrScanTestScreen|QrSubmitScreen" "$MAPPING"; then
-      echo "[FAIL] 第 5 查：映射文件里仍有调试专属类（QrAnalyzer / QrScanTestScreen / QrSubmitScreen）"; LEAK=1
+    # [v168] 调试专属类的名单加上调试维护相关的三个（构建层 S1 丙、丁）。它们只在调试源集里
+    if grep -q -E "QrAnalyzer|QrScanTestScreen|QrSubmitScreen|TicketChainProbe|DebugMaintenance|AndroidWebViewCookieStore" "$MAPPING"; then
+      echo "[FAIL] 第 5 查：映射文件里仍有调试专属类（QrAnalyzer / QrScanTestScreen / QrSubmitScreen / TicketChainProbe / DebugMaintenance / AndroidWebViewCookieStore）"; LEAK=1
     fi
     if grep -q -E "androidx\.camera|mlkit" "$MAPPING"; then
       echo "[FAIL] 第 5 查：映射文件里仍有相机或扫码库的类（androidx.camera / mlkit）"; LEAK=1

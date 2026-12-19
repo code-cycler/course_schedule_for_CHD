@@ -954,6 +954,18 @@ class UserPreferences(private val context: Context) : CredentialPreferences {
         }
     }
 
+    /**
+     * [v168] 只清畅课凭据与连接时间，域名保留（构建层 S1 丁的调试维护动作用）。
+     * 目的是造出「凭据已失效、域名还在」的现场，与隔一段时间后的真实情况一样。
+     * 平时断开连接请用上面的 [clearTronClassConnection]。
+     */
+    suspend fun clearTronClassCredential() {
+        context.dataStore.edit { preferences ->
+            preferences.remove(KEY_TRONCLASS_TOKEN)
+            preferences.remove(KEY_TRONCLASS_CONNECTED_AT)
+        }
+    }
+
     suspend fun savePollingEnabled(enabled: Boolean) {
         context.dataStore.edit { it[KEY_POLLING_ENABLED] = enabled }
     }

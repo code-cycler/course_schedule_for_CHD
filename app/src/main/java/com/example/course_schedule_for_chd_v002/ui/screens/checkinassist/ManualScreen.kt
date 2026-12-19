@@ -57,6 +57,14 @@ private const val QR_SECTION_TITLE = "手动提交（二维码）"
 /** 手册里与二维码有关的第 8 条：开发者选项末尾的「QR 识别测试」按钮 */
 private const val QR_TEST_ENTRY_CONTROL = "「QR 识别测试」按钮"
 
+/** [v168] 手册里调试维护的四个条目：开发者选项末尾的换票链探测与三个维护动作，正式包不显示（构建层 S1 丙、丁） */
+private val MAINTENANCE_ENTRY_CONTROLS = listOf(
+    "「换票链探测」按钮",
+    "「清除教务登录态」按钮",
+    "「清除畅课登录态」按钮",
+    "「立即自检一次」按钮"
+)
+
 /** 静态手册数据，全量（随 E5 重组后的实际控件盘点编写；改页面控件须同步改这里） */
 private val manualSectionsAll: List<ManualSection> = listOf(
     ManualSection(
@@ -386,6 +394,31 @@ private val manualSectionsAll: List<ManualSection> = listOf(
                 what = "打开 QR 拍码/相册识别回填的验证屏",
                 whenToUse = "验证识别栈（ML Kit/CameraX）在本机可用时",
                 result = "识别文本回填显示（闸门验证屏，非正式提交页）"
+            ),
+            // [v168] 调试维护四条（构建层 S1 丙、丁），正式包不显示
+            ManualEntry(
+                controlName = "「换票链探测」按钮",
+                what = "带着现有登录态走一遍畅课的登录跳转，只观察、不保存",
+                whenToUse = "验证「畅课登录态过期后能不能纯接口重连」时。手机要连校园网",
+                result = "逐跳显示序号、域名、状态码，末行是终态。不记地址、参数、响应"
+            ),
+            ManualEntry(
+                controlName = "「清除教务登录态」按钮",
+                what = "清掉统一认证与教务两个域的登录态",
+                whenToUse = "制造「登录过期」的现场时。密码、开关、已登录标记都不动",
+                result = "提示清掉几个。之后同步会报登录过期"
+            ),
+            ManualEntry(
+                controlName = "「清除畅课登录态」按钮",
+                what = "清掉畅课域的登录态与已存的凭据，域名保留",
+                whenToUse = "制造「畅课凭据失效」的现场时。轮询若在跑会自行停止",
+                result = "提示清掉几个。到畅课连接页重新连接即可恢复"
+            ),
+            ManualEntry(
+                controlName = "「立即自检一次」按钮",
+                what = "用已存的凭据发一次畅课轮询请求",
+                whenToUse = "想知道当前凭据还能不能用时",
+                result = "显示自检结果：正常、发现签到、凭据失效、请求失败或响应异常"
             )
         )
     )
@@ -394,17 +427,20 @@ private val manualSectionsAll: List<ManualSection> = listOf(
 /**
  * [v160] 按构建类型生成手册分节（契约层 §2.5「手册」）：与二维码有关的 8 条挂在构建类型常量后面，
  * 正式包不显示。开关做成参数，是为了让单测在两种构建下都能验证两种结果。
+ * [v168] 调试维护的 4 条同理，挂在另一个构建类型常量后面。
  */
-internal fun buildManualSections(qrUi: Boolean = BuildFlags.QR_UI): List<ManualSection> {
-    if (qrUi) return manualSectionsAll
+internal fun buildManualSections(
+    qrUi: Boolean = BuildFlags.QR_UI,
+    maintenance: Boolean = BuildFlags.MAINTENANCE_TOOLS
+): List<ManualSection> {
+    if (qrUi && maintenance) return manualSectionsAll
     return manualSectionsAll
-        .filterNot { it.title == QR_SECTION_TITLE }
+        .filterNot { !qrUi && it.title == QR_SECTION_TITLE }
         .map { section ->
-            if (section.entries.any { it.controlName == QR_TEST_ENTRY_CONTROL }) {
-                section.copy(entries = section.entries.filterNot { it.controlName == QR_TEST_ENTRY_CONTROL })
-            } else {
-                section
-            }
+            var entries = section.entries
+            if (!qrUi) entries = entries.filterNot { it.controlName == QR_TEST_ENTRY_CONTROL }
+            if (!maintenance) entries = entries.filterNot { it.controlName in MAINTENANCE_ENTRY_CONTROLS }
+            if (entries.size == section.entries.size) section else section.copy(entries = entries)
         }
 }
 

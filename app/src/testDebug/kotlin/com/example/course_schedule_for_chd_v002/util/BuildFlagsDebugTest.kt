@@ -20,4 +20,10 @@ class BuildFlagsDebugTest {
         // [v164] 课表直读的诊断输出仅调试包（构建层 S1 甲）
         assertTrue(BuildFlags.DUMP_COURSE_TABLE)
     }
+
+    @Test
+    fun `debug build carries the maintenance tools`() {
+        // [v168] 换票链探测与三个维护动作仅调试包（构建层 S1 丙、丁）
+        assertTrue(BuildFlags.MAINTENANCE_TOOLS)
+    }
 }

@@ -958,6 +958,8 @@ fun CheckInAssistScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("QR 识别测试") }
                     }
+                    // [v168] 调试维护区：换票链探测与三个维护动作。两份源集各有一个同名函数，正式包那份是空的
+                    DeveloperMaintenanceSection()
                 }
             }
 

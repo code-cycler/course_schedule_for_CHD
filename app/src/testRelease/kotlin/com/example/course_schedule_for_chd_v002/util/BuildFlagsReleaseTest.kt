@@ -21,4 +21,10 @@ class BuildFlagsReleaseTest {
         // [v164] 正式包不写课表诊断输出（构建层 S1 甲：诊断输出仅调试包）
         assertFalse(BuildFlags.DUMP_COURSE_TABLE)
     }
+
+    @Test
+    fun `release build does not carry the maintenance tools`() {
+        // [v168] 换票链探测与三个维护动作不进正式包（构建层 S1 丙、丁）
+        assertFalse(BuildFlags.MAINTENANCE_TOOLS)
+    }
 }

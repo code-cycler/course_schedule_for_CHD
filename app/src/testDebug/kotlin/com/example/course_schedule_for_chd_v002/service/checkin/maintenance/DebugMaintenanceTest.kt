@@ -1,0 +1,261 @@
+package com.example.course_schedule_for_chd_v002.service.checkin.maintenance
+
+import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
+import com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager
+import com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassPollResult
+import com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassPoller
+import com.example.course_schedule_for_chd_v002.service.checkin.polling.selfTestText
+import com.example.course_schedule_for_chd_v002.service.checkin.reconnect.TicketChainProbe
+import com.example.course_schedule_for_chd_v002.util.AppLogger
+import com.example.course_schedule_for_chd_v002.util.Constants
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * [v168] 调试维护动作的单测（构建层 S1 丁；只在 testDebug 源集里）。
+ *
+ * 守的是构建层写死的边界：三个动作只清凭据、制造过期现场，**不直接触发静默重登**。
+ * 本类的依赖里没有凭据存储，也没有重登协调器，所以从构造上就触发不了。
+ * 这里的断言把「不得越过的东西」逐项钉住：已登录标记、密码密文、静默重登的开关与记录、轮询开关。
+ * 测试数据全是假的。
+ */
+class DebugMaintenanceTest {
+
+    private companion object {
+        const val TAG = "DebugMaintenance"
+        const val CAS_HOST = "ids.chd.edu.cn"
+        const val CAS_ORIGIN = "https://$CAS_HOST"
+        const val EAMS_HOST = "bkjw.chd.edu.cn"
+        const val EAMS_ORIGIN = Constants.EamsUrls.BASE_URL
+        const val TRON_BASE = "https://course-online.chd.edu.cn"
+
+        const val FAKE_CAS_COOKIES = "CASTGC=FAKE-CAS-TICKET-HHH; SESSION=FAKE-CAS-SESSION-III"
+        const val FAKE_SERVER_BODY = "FAKE-SERVER-BODY-JJJ"
+    }
+
+    /** 网页控件登录态存储的假实现：记下读过、清过哪些域 */
+    private class FakeWebViewCookieStore : DebugMaintenance.WebViewCookieStore {
+        val read = mutableListOf<String>()
+        val cleared = mutableListOf<String>()
+        var cookies: Map<String, String> = mapOf(CAS_ORIGIN to FAKE_CAS_COOKIES)
+
+        override fun read(origin: String): String? {
+            read += origin
+            return cookies[origin]
+        }
+
+        override fun clear(origin: String): Int {
+            cleared += origin
+            return if (cookies.containsKey(origin)) 2 else 0
+        }
+    }
+
+    private val prefs = mockk<UserPreferences>(relaxed = true)
+    private val cookieManager = mockk<CookieManager>(relaxed = true)
+    private val webViewCookies = FakeWebViewCookieStore()
+    private val poller = mockk<TronClassPoller>()
+    private lateinit var maintenance: DebugMaintenance
+
+    @Before
+    fun setUp() {
+        AppLogger.clear()
+        every { prefs.tronClassBaseUrl } returns flowOf(TRON_BASE)
+        maintenance = DebugMaintenance(
+            prefs = prefs,
+            cookieManager = cookieManager,
+            webViewCookies = webViewCookies,
+            poller = { poller },
+            mainDispatcher = Dispatchers.Unconfined,
+            ioDispatcher = Dispatchers.Unconfined
+        )
+    }
+
+    @After
+    fun tearDown() {
+        AppLogger.clear()
+    }
+
+    /** 不得越过的东西：一项都没被调用过 */
+    private fun verifyForbiddenThingsUntouched() {
+        coVerify(exactly = 0) { prefs.updateLoginState(any()) }
+        coVerify(exactly = 0) { prefs.clear() }
+        coVerify(exactly = 0) { prefs.saveSilentReloginEnabled(any()) }
+        coVerify(exactly = 0) { prefs.saveSilentReloginUsername(any()) }
+        coVerify(exactly = 0) { prefs.saveSilentReloginAsked(any()) }
+        coVerify(exactly = 0) { prefs.savePasswordCipher(any()) }
+        coVerify(exactly = 0) { prefs.savePollingEnabled(any()) }
+        coVerify(exactly = 0) { prefs.saveTronClassConnection(any(), any()) }
+    }
+
+    private fun loggedMessages(): List<String> = AppLogger.getAllLogs().filter { it.tag == TAG }.map { it.message }
+
+    // ================ 清除教务登录态 ================
+
+    @Test
+    fun `clearing the eams login state clears exactly the two eams domains`() = runTest {
+        val removed = maintenance.clearEamsLoginState()
+
+        assertEquals(2, removed)
+        // 应用内存里的登录态存储：只清这两个域，不做整体清空
+        verify(exactly = 1) { cookieManager.clearForHost(CAS_HOST) }
+        verify(exactly = 1) { cookieManager.clearForHost(EAMS_HOST) }
+        verify(exactly = 2) { cookieManager.clearForHost(any()) }
+        verify(exactly = 0) { cookieManager.clearAll() }
+        // 网页控件的登录态存储：同样只清这两个域
+        assertEquals(listOf(CAS_ORIGIN, EAMS_ORIGIN), webViewCookies.cleared)
+        assertTrue(webViewCookies.read.isEmpty())
+        // 畅课这边什么都不碰
+        coVerify(exactly = 0) { prefs.clearTronClassCredential() }
+        coVerify(exactly = 0) { prefs.clearTronClassConnection() }
+        coVerify(exactly = 0) { poller.pollOnce() }
+        verifyForbiddenThingsUntouched()
+    }
+
+    @Test
+    fun `clearing the eams login state never reads what the cookies contain`() = runTest {
+        maintenance.clearEamsLoginState()
+
+        // 只清不读：登录态的内容不会经过这一步
+        assertTrue(webViewCookies.read.isEmpty())
+        verifyForbiddenThingsUntouched()
+    }
+
+    // ================ 清除畅课登录态 ================
+
+    @Test
+    fun `clearing the tronclass login state drops the stored credential and keeps the domain`() = runTest {
+        val removed = maintenance.clearTronClassLoginState()
+
+        assertEquals(0, removed)
+        coVerify(exactly = 1) { prefs.clearTronClassCredential() }
+        coVerify(exactly = 0) { prefs.clearTronClassConnection() }
+        assertEquals(listOf(TRON_BASE), webViewCookies.cleared)
+        // 教务与身份服务的登录态不归它管
+        verify(exactly = 0) { cookieManager.clearForHost(any()) }
+        verify(exactly = 0) { cookieManager.clearAll() }
+        assertTrue(webViewCookies.cleared.none { CAS_HOST in it || EAMS_HOST in it })
+        coVerify(exactly = 0) { poller.pollOnce() }
+        verifyForbiddenThingsUntouched()
+    }
+
+    @Test
+    fun `clearing the tronclass login state trims a trailing slash off the configured domain`() = runTest {
+        every { prefs.tronClassBaseUrl } returns flowOf("$TRON_BASE/")
+
+        maintenance.clearTronClassLoginState()
+
+        assertEquals(listOf(TRON_BASE), webViewCookies.cleared)
+    }
+
+    @Test
+    fun `clearing the tronclass login state does nothing without a configured domain`() = runTest {
+        every { prefs.tronClassBaseUrl } returns flowOf(null)
+
+        val removed = maintenance.clearTronClassLoginState()
+
+        assertEquals(0, removed)
+        assertTrue(webViewCookies.cleared.isEmpty())
+        coVerify(exactly = 0) { prefs.clearTronClassCredential() }
+        coVerify(exactly = 0) { prefs.clearTronClassConnection() }
+        verify(exactly = 0) { cookieManager.clearForHost(any()) }
+        verifyForbiddenThingsUntouched()
+    }
+
+    // ================ 立即自检一次 ================
+
+    @Test
+    fun `self check runs exactly one poll with the stored credential and changes nothing`() = runTest {
+        every { poller.pollOnce() } returns TronClassPollResult.NoActiveCheckIn
+
+        val text = maintenance.selfCheckNow()
+
+        assertEquals(TronClassPollResult.NoActiveCheckIn.selfTestText(), text)
+        coVerify(exactly = 1) { poller.pollOnce() }
+        assertTrue(webViewCookies.cleared.isEmpty())
+        assertTrue(webViewCookies.read.isEmpty())
+        verify(exactly = 0) { cookieManager.clearForHost(any()) }
+        coVerify(exactly = 0) { prefs.clearTronClassCredential() }
+        verifyForbiddenThingsUntouched()
+    }
+
+    @Test
+    fun `self check logs only the result category even when the message carries a server body`() = runTest {
+        every { poller.pollOnce() } returns TronClassPollResult.NetworkError("HTTP 500 $FAKE_SERVER_BODY")
+
+        val text = maintenance.selfCheckNow()
+
+        // 屏幕文案沿用连接页的既有写法；日志里不能有服务器的回应片段
+        assertTrue(text.contains(FAKE_SERVER_BODY))
+        assertEquals(listOf("立即自检 NetworkError"), loggedMessages())
+    }
+
+    // ================ 换票链探测的编排 ================
+
+    @Test
+    fun `probe hands the cas cookies and the domain to the probe and stores nothing`() = runTest {
+        val fakeProbe = mockk<TicketChainProbe>()
+        val fakeResult = TicketChainProbe.Result(
+            hops = listOf(TicketChainProbe.Hop(1, "course-online.chd.edu.cn", 200)),
+            outcome = TicketChainProbe.Outcome.ReachedTronClass
+        )
+        every { fakeProbe.probe() } returns fakeResult
+        var seenBase: String? = null
+        var seenCas: String? = null
+        maintenance.newProbe = { base, casCookies, _ ->
+            seenBase = base
+            seenCas = casCookies
+            fakeProbe
+        }
+
+        val result = maintenance.probeTicketChain {}
+
+        assertEquals(fakeResult, result)
+        assertEquals(TRON_BASE, seenBase)
+        assertEquals(FAKE_CAS_COOKIES, seenCas)
+        // 只读统一认证域的登录态，不读别的域，更不清
+        assertEquals(listOf(CAS_ORIGIN), webViewCookies.read)
+        assertTrue(webViewCookies.cleared.isEmpty())
+        coVerify(exactly = 0) { prefs.clearTronClassCredential() }
+        coVerify(exactly = 0) { prefs.saveTronClassConnection(any(), any()) }
+        verify(exactly = 0) { cookieManager.clearForHost(any()) }
+        coVerify(exactly = 0) { poller.pollOnce() }
+        verifyForbiddenThingsUntouched()
+    }
+
+    // ================ 日志：只记数量与类别 ================
+
+    @Test
+    fun `logs of the maintenance actions carry counts and categories only`() = runTest {
+        every { poller.pollOnce() } returns TronClassPollResult.SessionExpired
+
+        maintenance.clearEamsLoginState()
+        maintenance.clearTronClassLoginState()
+        maintenance.selfCheckNow()
+
+        val messages = loggedMessages()
+        assertEquals(
+            listOf(
+                "清除教务登录态 清掉 2 个。已登录标记、密码、开关都没动",
+                "清除畅课登录态 清掉 0 个。域名、身份服务域、轮询开关都没动",
+                "立即自检 SessionExpired"
+            ),
+            messages
+        )
+        messages.forEach { message ->
+            listOf("FAKE-CAS-TICKET-HHH", "FAKE-CAS-SESSION-III", "CASTGC", "SESSION=", "Cookie").forEach {
+                assertFalse("$message 里出现了「$it」", message.contains(it))
+            }
+        }
+    }
+}
