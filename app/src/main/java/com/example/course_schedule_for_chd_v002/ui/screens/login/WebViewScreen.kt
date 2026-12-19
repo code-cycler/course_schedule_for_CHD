@@ -5,6 +5,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -71,9 +72,15 @@ private sealed class LoginStep {
 /**
  * CAS 登录界面 (v73)
  *
- * v164: 课表直读（构建层 S1 甲；契约层 §2.4）。首页和课表页都由网页控件自己加载，
- *      不再拦截网页，也不再注入模拟环境。课表页等页面自己生成课表数据后，用只读脚本读出，
+ * v164: 课表直读（构建层 S1 甲；契约层 §2.4）。不注入模拟环境。
+ *      课表页等页面自己生成课表数据后，用只读脚本读出，
  *      回调传的是读出的 JSON（见 [CourseTableReader]）。读不到时回调 [WebViewScreen.onTableReadFailed]。
+ *
+ * v165: 恢复拦截层，但只做「原样放行」（契约层 §2.4 的退路）。
+ *      真机实测「完全不拦截」不成立：网页控件自己请求首页和课表页时带着 X-Requested-With 请求头，
+ *      教务服务器只给页面主体、不给 <head>，脚本库加载不了，两次加载都报「jQuery 未定义」。
+ *      现在由 [EamsPageFetcher] 代取这两个页面，源码原样交给网页控件，不注入任何东西。
+ *      跳转来的第一次加载拦不到（安卓网页控件不拦跳转中途的请求），所以「1.5 秒后重载一次」保留。
  *
  * v73: 三步获取教学周和课表
  *      - [新增] 进入 eams 首页后，先提取首页 HTML（获取教学周）
@@ -123,6 +130,9 @@ fun WebViewScreen(
     // [v164] 课表直读：等就绪、读数据、超时重载一次。跟着网页控件走，离开页面时取消
     var tableReader by remember { mutableStateOf<CourseTableReader?>(null) }
     var tableReadFailed by remember { mutableStateOf(false) }
+
+    // [v165] 代取首页与课表页（原样放行，不注入）
+    val pageFetcher = remember { EamsPageFetcher() }
 
     // Edge 浏览器 User-Agent (桌面版)
     val edgeUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0"
@@ -346,8 +356,9 @@ fun WebViewScreen(
                                         (currentStep == LoginStep.CAS_LOGIN || currentStep == LoginStep.EAMS_HOME)) {
 
                                         // [v73 fix6] 首页第一次加载是登录跳转来的，页面脚本会报错。
-                                        // [v164] 拦截层去掉后，重载一次仍然要保留：重载后页面才正常渲染出教学周信息。
-                                        //      第一次为什么报错没有查清，见实测记录 R2 §9.1
+                                        // [v165] 报错的原因查清了：这次加载拦不到，是网页控件自己请求的，
+                                        //      请求带着 X-Requested-With 头，服务器只给页面主体、不给 <head>。
+                                        //      重载的那次会被 [EamsPageFetcher] 代取，拿到完整页面，教学周信息才渲染得出来
                                         // [v73 fix6] 添加 1.5 秒延迟，避免服务器返回"请不要过快点击"错误
                                         if (currentStep == LoginStep.CAS_LOGIN && !homePageReloaded) {
                                             homePageReloaded = true
@@ -378,7 +389,7 @@ fun WebViewScreen(
                                     }
 
                                     // [v164] 步骤3：课表页面加载完成 -> 等页面自己生成课表数据 -> 只读脚本读出 -> 回调。
-                                    // 不再拦截网页，也不再注入模拟环境。读失败后点刷新，原地再读一轮
+                                    // 课表页由 [EamsPageFetcher] 代取后原样放行，不注入模拟环境。读失败后点刷新，原地再读一轮
                                     val canStartReading = currentStep == LoginStep.COURSE_TABLE ||
                                         (currentStep == LoginStep.DONE && tableReadFailed)
                                     if (it.contains("courseTableForStd") && canStartReading) {
@@ -415,6 +426,19 @@ fun WebViewScreen(
                                     loadError = "加载失败: ${error?.description}"
                                     WebViewLogger.logError("WebView", "加载错误: ${error?.description}")
                                 }
+                            }
+
+                            // [v165] 只代取首页与课表页，取回原样放行。其余请求（统一认证页面、脚本、图片、数据请求）一律不管
+                            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                                val url = request?.url?.toString() ?: return super.shouldInterceptRequest(view, request)
+                                if (!pageFetcher.shouldFetch(url, request.method ?: "GET", request.isForMainFrame)) {
+                                    return super.shouldInterceptRequest(view, request)
+                                }
+                                WebViewLogger.logDebug("代取", "代取页面，路径: ${EamsPageFetcher.parse(url)?.path}")
+                                // 登录态只从网页控件里取出、随这一次请求带过去，不保存
+                                val html = pageFetcher.fetch(url, CookieManager.getInstance().getCookie(url).orEmpty(), edgeUserAgent)
+                                    ?: return super.shouldInterceptRequest(view, request)
+                                return WebResourceResponse("text/html", "UTF-8", html.byteInputStream())
                             }
 
                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
