@@ -8,6 +8,7 @@ import com.example.course_schedule_for_chd_v002.data.remote.api.EamsApi
 import com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
+import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
 import com.example.course_schedule_for_chd_v002.util.TestDataFactory
 import io.mockk.Ordering
 import io.mockk.Runs
@@ -125,6 +126,8 @@ class CourseRepositoryImplTest {
         val result = repository.fetchSpecifiedSemester("222", "2025-2026-1")
 
         assertTrue(result.isFailure)
+        // [v158] 不再只看报错文字：必须是带类型的过期失败
+        assertTrue(result.exceptionOrNull() is SessionExpiredException)
         assertTrue(result.exceptionOrNull()!!.message!!.contains("登录已过期"))
         coVerify(exactly = 0) { courseDao.insertAll(any()) }
     }
@@ -151,5 +154,102 @@ class CourseRepositoryImplTest {
 
         assertTrue(result.isFailure)
         coVerify(exactly = 0) { courseDao.insertAll(any()) }
+    }
+
+    // ================ [v158] 登录已过期类型：产出与透传 ================
+    //
+    // 过期类型要穿过三处不被压扁：学期列表失败、课表页失败、学期编号解析失败。
+    // 两处登录页判定改成产出这个类型。
+
+    private val spring2026 = "2025-2026-2"
+    private val spring2026Options = listOf(SemesterOption("242", "2025-2026学年第2学期"))
+
+    @Test
+    fun `getRemoteSemesterOptions propagates SessionExpiredException`() = runTest {
+        val expired = SessionExpiredException()
+        coEvery { eamsApi.getSemesterOptions() } returns Result.failure(expired)
+
+        val result = repository.getRemoteSemesterOptions()
+
+        assertTrue(result.exceptionOrNull() === expired)
+    }
+
+    @Test
+    fun `resolveRemoteSemesterId propagates SessionExpiredException from semester list`() = runTest {
+        val expired = SessionExpiredException()
+        coEvery { eamsApi.getSemesterOptions() } returns Result.failure(expired)
+
+        val result = repository.resolveRemoteSemesterId(spring2026)
+
+        // 同一个实例原样传出，没有被换成「无法获取学期列表」
+        assertTrue(result.exceptionOrNull() === expired)
+    }
+
+    @Test
+    fun `resolveRemoteSemesterId passes through other failures unchanged`() = runTest {
+        coEvery { eamsApi.getSemesterOptions() } returns Result.failure(java.io.IOException("网络错误"))
+
+        val result = repository.resolveRemoteSemesterId(spring2026)
+
+        assertEquals("网络错误", result.exceptionOrNull()!!.message)
+    }
+
+    @Test
+    fun `fetchRemoteCoursesOnly propagates SessionExpiredException from semester list`() = runTest {
+        val expired = SessionExpiredException()
+        coEvery { eamsApi.getSemesterOptions() } returns Result.failure(expired)
+
+        val result = repository.fetchRemoteCoursesOnly(spring2026)
+
+        assertTrue(result.exceptionOrNull() === expired)
+        coVerify(exactly = 0) { eamsApi.getCourseTableHtml(any(), any()) }
+    }
+
+    @Test
+    fun `fetchRemoteCoursesOnly propagates SessionExpiredException from course table html`() = runTest {
+        val expired = SessionExpiredException()
+        coEvery { eamsApi.getSemesterOptions() } returns Result.success(spring2026Options)
+        coEvery { eamsApi.getCourseTableHtml("242", null) } returns Result.failure(expired)
+
+        val result = repository.fetchRemoteCoursesOnly(spring2026)
+
+        // 同一个实例原样传出，没有被换成「无法获取课表」
+        assertTrue(result.exceptionOrNull() === expired)
+    }
+
+    @Test
+    fun `fetchRemoteCoursesOnly passes through other failures from course table html`() = runTest {
+        coEvery { eamsApi.getSemesterOptions() } returns Result.success(spring2026Options)
+        coEvery { eamsApi.getCourseTableHtml("242", null) } returns Result.failure(java.io.IOException("网络错误"))
+
+        val result = repository.fetchRemoteCoursesOnly(spring2026)
+
+        assertEquals("网络错误", result.exceptionOrNull()!!.message)
+    }
+
+    @Test
+    fun `fetchRemoteCoursesOnly returns SessionExpiredException when login page`() = runTest {
+        val html = "<html>请登录 cas 统一身份认证</html>"
+        coEvery { eamsApi.getSemesterOptions() } returns Result.success(spring2026Options)
+        coEvery { eamsApi.getCourseTableHtml("242", null) } returns Result.success(html)
+        every { htmlParser.parse(html, spring2026) } returns emptyList()
+
+        val result = repository.fetchRemoteCoursesOnly(spring2026)
+
+        assertTrue(result.exceptionOrNull() is SessionExpiredException)
+    }
+
+    @Test
+    fun `fetchRemoteCoursesOnly returns empty list when semester genuinely has no courses`() = runTest {
+        val html = "<html>课表 TaskActivity table0 空课表</html>"
+        coEvery { eamsApi.getSemesterOptions() } returns Result.success(spring2026Options)
+        coEvery { eamsApi.getCourseTableHtml("242", null) } returns Result.success(html)
+        every { htmlParser.parse(html, spring2026) } returns emptyList()
+
+        val result = repository.fetchRemoteCoursesOnly(spring2026)
+
+        // 课表页结构正常只是没课：不能误判成登录过期
+        assertTrue(result.isSuccess)
+        assertTrue(result.getOrThrow().isEmpty())
     }
 }

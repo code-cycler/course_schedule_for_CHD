@@ -1,6 +1,7 @@
 package com.example.course_schedule_for_chd_v002.data.remote.api
 
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
+import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import com.example.course_schedule_for_chd_v002.util.Constants
 import kotlinx.coroutines.Dispatchers
@@ -459,7 +460,8 @@ class EamsApi(private val client: OkHttpClient) {
                 if (!body.contains("semesters")) {
                     val preview = body.take(300).replace("\n", " ").replace("\r", "")
                     AppLogger.w(TAG, "[获取新学期] 响应不含 semesters（Cookie 可能已过期）。前300字: $preview")
-                    return@withContext Result.failure(Exception("登录已过期，请重新同步"))
+                    // [v158] 带类型的过期失败，调用方按类型分支
+                    return@withContext Result.failure(SessionExpiredException())
                 }
                 AppLogger.w(TAG, "[获取新学期] 响应含 semesters 但解析出 0 条学期（异常）")
             }

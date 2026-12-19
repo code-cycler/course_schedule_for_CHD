@@ -6,6 +6,7 @@ import com.example.course_schedule_for_chd_v002.domain.model.CourseType
 import com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
+import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
 import com.example.course_schedule_for_chd_v002.service.calendar.CalendarSyncService
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -147,6 +148,74 @@ class ScheduleViewModelTest {
 
         assertFalse(called)
         assertEquals("登录已过期", viewModel.uiState.value.fetchSemesterError)
+    }
+
+    // ================ [v158] 登录已过期类型：界面层按类型给固定提示 ================
+    //
+    // 上面两条用例用的是普通异常带「登录已过期」文字：文字原样显示（既有行为不变）。
+    // 下面换成带类型的过期失败：显示带操作提示的固定文案。
+
+    private val expiredHint = "登录已过期，请点右上角「同步」重新登录"
+
+    @Test
+    fun `fetchRemoteSemesterOptions session expired shows re-login hint`() = runTest {
+        coEvery { repository.getRemoteSemesterOptions() } returns Result.failure(SessionExpiredException())
+        viewModel.fetchRemoteSemesterOptions()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isFetchingSemester)
+        assertEquals(expiredHint, state.fetchSemesterError)
+    }
+
+    @Test
+    fun `fetchSpecifiedSemester session expired shows re-login hint and skips onDone`() = runTest {
+        coEvery { repository.fetchSpecifiedSemester(any(), any()) } returns Result.failure(SessionExpiredException())
+
+        var called = false
+        viewModel.fetchSpecifiedSemester("222", "2025-2026-1") { _, _ -> called = true }
+        advanceUntilIdle()
+
+        assertFalse(called)
+        assertEquals(expiredHint, viewModel.uiState.value.fetchSemesterError)
+    }
+
+    @Test
+    fun `acquireNewSemester session expired shows re-login hint`() = runTest {
+        // 先让「学期过期」横幅出现：本地停在很旧的学期，且今天已不在该学期
+        coEvery { repository.getCurrentSemester() } returns "2014-2015-2"
+        coEvery { userPreferences.getSemesterBannerDismissedDateOnce() } returns null
+        coEvery { repository.getAllSemesters() } returns emptyList()
+        viewModel.refreshCurrentTimeInfo()
+        advanceUntilIdle()
+        assertNotNull(viewModel.uiState.value.newSemesterBanner)
+
+        coEvery { repository.getRemoteSemesterOptions() } returns Result.failure(SessionExpiredException())
+        viewModel.acquireNewSemester {}
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isFetchingNewSemester)
+        assertEquals(expiredHint, state.newSemesterError)
+        coVerify(exactly = 0) { repository.fetchSpecifiedSemester(any(), any()) }
+    }
+
+    @Test
+    fun `acquireNewSemester keeps no-data hint when semester absent from list`() = runTest {
+        // 同一路径的另一半：请求成功但列表里没有该学期 → 仍提示「暂无数据」，不算登录过期
+        coEvery { repository.getCurrentSemester() } returns "2014-2015-2"
+        coEvery { userPreferences.getSemesterBannerDismissedDateOnce() } returns null
+        coEvery { repository.getAllSemesters() } returns emptyList()
+        viewModel.refreshCurrentTimeInfo()
+        advanceUntilIdle()
+        assertNotNull(viewModel.uiState.value.newSemesterBanner)
+
+        coEvery { repository.getRemoteSemesterOptions() } returns Result.success(emptyList())
+        viewModel.acquireNewSemester {}
+        advanceUntilIdle()
+
+        assertEquals("教务系统暂无该学期数据，请稍后再试", viewModel.uiState.value.newSemesterError)
+        coVerify(exactly = 0) { repository.fetchSpecifiedSemester(any(), any()) }
     }
 
     // ================ clearAllSchedules ================

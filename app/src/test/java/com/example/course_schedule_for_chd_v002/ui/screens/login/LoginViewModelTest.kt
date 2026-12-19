@@ -3,6 +3,7 @@ package com.example.course_schedule_for_chd_v002.ui.screens.login
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
+import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.inferCurrentSemester
 import app.cash.turbine.test
 import io.mockk.coEvery
@@ -230,6 +231,25 @@ class LoginViewModelTest {
 
         assertEquals(listOf("教务尚未发布 $inferred 课表"), msgs)
         coVerify(exactly = 0) { repository.promoteCurrentSemester(any()) }
+    }
+
+    @Test
+    fun `Step3-5 学期列表因登录已过期失败时跳过补抓且不打断主同步`() = runTest {
+        coEvery { repository.getCurrentSemester() } returns "2014-2015-2"
+        val homeHtml = "<html>本周为第1教学周 2015-2016学年第1学期</html>"
+        every { repository.parseCurrentWeekFromHtml(homeHtml) } returns ("2015-2016-1" to 1)
+        coEvery { repository.parseHtmlToCourses(any(), any()) } returns Result.success(emptyList())
+        coEvery { repository.getRemoteSemesterOptions() } returns Result.failure(SessionExpiredException())
+
+        val (msgs, job) = startCollector(viewModel.uiMessage)
+        viewModel.onCasLoginSuccess("<html>课表</html>", homeHtml)
+        job.cancel()
+
+        // [v158] 主同步照常完成（Step3 升级）；补抓不发生、不升级推断学期、不弹补抓失败提示
+        coVerify { userPreferences.saveCurrentSemester("2015-2016-1") }
+        coVerify(exactly = 0) { repository.fetchSpecifiedSemester(any(), any()) }
+        coVerify(exactly = 0) { repository.promoteCurrentSemester(any()) }
+        assertFalse(msgs.any { it.startsWith("自动获取") })
     }
 
     /**

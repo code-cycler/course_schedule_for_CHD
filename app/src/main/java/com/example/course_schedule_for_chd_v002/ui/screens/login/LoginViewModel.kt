@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
+import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.inferCurrentSemester
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.isSemesterOutdated
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.semesterCode
@@ -137,11 +138,18 @@ class LoginViewModel(
                     if (isSemesterOutdated(realSemester, inferredSemester)) {
                         AppLogger.i("CHD_Semester", "[Step3.5] 教务学期($realSemester) 落后于推断学期($inferredSemester)，尝试自动追加抓取")
                         runCatching {
-                            val remoteId = repository.getRemoteSemesterOptions().getOrNull()
+                            val optionsResult = repository.getRemoteSemesterOptions()
+                            val remoteId = optionsResult.getOrNull()
                                 ?.firstOrNull { ScheduleHtmlParser.parseSemesterString(it.label) == inferredSemester }
                                 ?.remoteId
                             if (remoteId == null) {
-                                AppLogger.w("CHD_Semester", "[Step3.5] 教务学期列表中无 $inferredSemester，跳过追加")
+                                // [v158] 按类型分支：登录已过期与「教务没发布该学期」分开记日志。
+                                // 主同步已完成，两种情况都只跳过追加，不打断流程、不弹提示
+                                if (optionsResult.exceptionOrNull() is SessionExpiredException) {
+                                    AppLogger.w("CHD_Semester", "[Step3.5] 教务登录已过期，跳过追加")
+                                } else {
+                                    AppLogger.w("CHD_Semester", "[Step3.5] 教务学期列表中无 $inferredSemester，跳过追加")
+                                }
                             } else {
                                 repository.fetchSpecifiedSemester(remoteId, inferredSemester)
                                     .fold(

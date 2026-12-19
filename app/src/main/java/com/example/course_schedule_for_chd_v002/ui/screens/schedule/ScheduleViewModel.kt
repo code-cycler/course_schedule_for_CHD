@@ -8,6 +8,7 @@ import com.example.course_schedule_for_chd_v002.domain.model.Campus
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.ReminderSettings
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
+import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
 import com.example.course_schedule_for_chd_v002.service.calendar.CalendarSyncService
 import com.example.course_schedule_for_chd_v002.util.Constants
 import com.example.course_schedule_for_chd_v002.util.TimeUtils
@@ -61,6 +62,9 @@ class ScheduleViewModel(
     companion object {
         /** [v125] 静默同步节流窗（L1 契约第 8 条） */
         private const val SILENT_SYNC_THROTTLE_MS = 15L * 60 * 1000
+
+        /** [v158] 远程学期抓取遇到登录已过期时给用户的操作提示（文案只用来显示） */
+        private const val SESSION_EXPIRED_HINT = "登录已过期，请点右上角「同步」重新登录"
     }
 
     // 日历同步设置状态
@@ -972,6 +976,15 @@ class ScheduleViewModel(
     // ================ [获取新学期] 远程学期抓取 ================
 
     /**
+     * [v158] 远程学期抓取失败的展示文案：登录已过期按类型给带操作提示的固定文案，
+     * 其余沿用异常文字。逻辑按类型分支，文字只用来显示。
+     */
+    private fun remoteFetchErrorText(e: Throwable): String {
+        if (e is SessionExpiredException) return SESSION_EXPIRED_HINT
+        return e.message?.takeIf { it.isNotBlank() } ?: "获取失败"
+    }
+
+    /**
      * [获取新学期] 拉取教务系统候选学期（智能筛选前2+当前+往后1）
      */
     fun fetchRemoteSemesterOptions() {
@@ -995,7 +1008,7 @@ class ScheduleViewModel(
                 }
                 .onFailure { e ->
                     _uiState.update {
-                        it.copy(isFetchingSemester = false, fetchSemesterError = e.message ?: "获取失败")
+                        it.copy(isFetchingSemester = false, fetchSemesterError = remoteFetchErrorText(e))
                     }
                 }
         }
@@ -1018,7 +1031,7 @@ class ScheduleViewModel(
                 }
                 .onFailure { e ->
                     _uiState.update {
-                        it.copy(isFetchingSemester = false, fetchSemesterError = e.message ?: "登录已过期")
+                        it.copy(isFetchingSemester = false, fetchSemesterError = remoteFetchErrorText(e))
                     }
                 }
         }
@@ -1101,7 +1114,9 @@ class ScheduleViewModel(
                 _uiState.update {
                     it.copy(
                         isFetchingNewSemester = false,
-                        newSemesterError = optionsResult.exceptionOrNull()?.message
+                        // [v158] 按类型分支：失败给对应文案；成功但列表里没有该学期，才提示「暂无数据」
+                        newSemesterError = optionsResult.exceptionOrNull()
+                            ?.let { remoteFetchErrorText(it) }
                             ?: "教务系统暂无该学期数据，请稍后再试"
                     )
                 }

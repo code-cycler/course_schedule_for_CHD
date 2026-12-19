@@ -11,6 +11,7 @@ import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
 import com.example.course_schedule_for_chd_v002.domain.repository.LoginResult
+import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import com.example.course_schedule_for_chd_v002.util.Constants
 import com.example.course_schedule_for_chd_v002.util.HtmlCache
@@ -486,8 +487,9 @@ class CourseRepositoryImpl(
             if (entities.isEmpty()) {
                 val looksLikeLoginPage = html.contains("登录") || html.contains("cas")
                         || (!html.contains("TaskActivity") && !html.contains("table0"))
+                // [v158] 登录页判定产出带类型的过期失败；给用户的提示由界面层按类型组织
                 return if (looksLikeLoginPage) {
-                    Result.failure(Exception("登录已过期，请重新同步"))
+                    Result.failure(SessionExpiredException())
                 } else {
                     Result.success(0)
                 }
@@ -511,8 +513,8 @@ class CourseRepositoryImpl(
         return try {
             // [R5] cookie 兜底同步（对齐 getRemoteSemesterOptions/fetchSpecifiedSemester 的前置动作）
             runCatching { cookieManager.syncFromWebView(Constants.EamsUrls.HOME_PAGE) }
-            val options = eamsApi.getSemesterOptions().getOrNull()
-                ?: return Result.failure(Exception("无法获取学期列表"))
+            // [v158] 失败原样透传（含登录已过期的类型），不再压成「无法获取学期列表」
+            val options = eamsApi.getSemesterOptions().getOrElse { return Result.failure(it) }
             val remoteId = options.firstOrNull {
                 ScheduleHtmlParser.parseSemesterString(it.label) == semester
             }?.remoteId
@@ -525,17 +527,17 @@ class CourseRepositoryImpl(
 
     override suspend fun fetchRemoteCoursesOnly(semester: String): Result<List<Course>> {
         return try {
-            val remoteId = resolveRemoteSemesterId(semester).getOrNull()
-                ?: return Result.failure(Exception("学期解析失败"))
-            val html = eamsApi.getCourseTableHtml(remoteId, null).getOrNull()
-                ?: return Result.failure(Exception("无法获取课表"))
+            // [v158] 两处失败原样透传（含登录已过期的类型），不再压成「学期解析失败」「无法获取课表」
+            val remoteId = resolveRemoteSemesterId(semester).getOrElse { return Result.failure(it) }
+            val html = eamsApi.getCourseTableHtml(remoteId, null).getOrElse { return Result.failure(it) }
             val entities = htmlParser.parse(html, semester)
             if (entities.isEmpty()) {
                 // 登录页判定（与 fetchSpecifiedSemester 一致）：cookie 过期时教务返回登录页而非课表
                 val looksLikeLoginPage = html.contains("登录") || html.contains("cas")
                         || (!html.contains("TaskActivity") && !html.contains("table0"))
+                // [v158] 登录页判定产出带类型的过期失败
                 return if (looksLikeLoginPage) {
-                    Result.failure(Exception("登录已过期"))
+                    Result.failure(SessionExpiredException())
                 } else {
                     Result.success(emptyList())
                 }
