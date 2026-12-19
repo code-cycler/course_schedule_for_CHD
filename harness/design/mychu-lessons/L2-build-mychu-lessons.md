@@ -163,8 +163,10 @@
    - AES-CBC，Pkcs7 填充，输出 Base64。随机源可注入，单测用固定种子。随机字母表取自登录页公开脚本。
 3. `CasApi` 改造：
    - 取登录页时解析：`lt`（可为空）、`execution`、`_eventId`、`cllt`、`dllt`、`rmShown`、加密盐。缺 `execution` 或盐，判「登录页改版」。
+     - 〔2026-12-19 真机订正〕这些只从**密码登录表单**取：同时有可见密码框（`name=passwordText`）和加密盐的那个表单。公开登录页上有四个表单，手机验证码登录表单排在密码表单前面，也带一份同名的盐。取「第一个带盐的表单」会取到它的 `cllt=dynamicLogin`，服务器回「验证码错误」。密码表单自报的登录方式不是 `userNameLogin`，也判「登录页改版」。
    - 验证码预判：请求 `checkNeedCaptcha.htl`，只传学号，读 `isNeed`。
    - 提交字段：`username`、`password`（已加密）、`lt`、`execution`、`_eventId`、`cllt`、`dllt`、`rmShown`。
+     - 〔2026-12-19 真机订正〕字段照浏览器提交密码表单时的样子：另带一个空的 `captcha`；`rmShown` 只在密码表单里有它时才带（真页面的密码表单里没有）。
    - 结果分六类，见接口规格。
 4. 专用网络客户端：从现有客户端派生，只去掉「记完整请求体」的拦截器。超时改成连接 10 秒、读取 15 秒。账号密码只经它发出。它沿用应用现有的登录态存储，新登录态直接落在那里。
 5. 告知与输入框：
@@ -421,7 +423,7 @@
 
 | 名称 | 入参 | 出参与错误 |
 |---|---|---|
-| `CasApi.getLoginPage(serviceUrl)` | 教务首页地址 | 成功：隐藏字段与盐。缺 `execution` 或盐 → `PageChanged`。网络异常 → `Network` |
+| `CasApi.getLoginPage(serviceUrl)` | 教务首页地址 | 成功：隐藏字段与盐。缺 `execution` 或盐 → `PageChanged`。网络异常 → `Network`。〔2026-12-19 真机订正〕认不出密码登录表单、或它的登录方式不是账号密码，也 → `PageChanged` |
 | `CasApi.checkNeedCaptcha(username)` | 学号 | 是否需要验证码。网络异常 → `Network` |
 | `CasApi.login(username, encrypted, page, serviceUrl)` | 学号、加密后的密码、隐藏字段、首页地址 | `CasLoginOutcome` 六类 |
 | `CasPasswordEncryptor.encrypt(plain, salt, random)` | 明文密码、盐、随机源 | Base64 字符串。纯函数 |
@@ -431,9 +433,9 @@
 | 类型 | 怎么判定 |
 |---|---|
 | `Success` | 跟随后落在教务域 |
-| `WrongPassword` | 仍停在登录页，且页面有错误提示元素 |
-| `CaptchaRequired` | 登录页出现验证码标记，或预判接口说需要 |
-| `PageChanged` | 解析不到隐藏字段或盐 |
+| `WrongPassword` | 仍停在登录页，且页面有错误提示元素。〔2026-12-19 真机订正〕提示里有文字，而且说的不是验证码。真实失败页的状态码是 401，文字同时填在 `#showErrorTip` 与 `#formErrorTip` |
+| `CaptchaRequired` | 登录页出现验证码标记，或预判接口说需要。〔2026-12-19 真机订正〕或错误提示的文字带「验证码」（真实失败页实录是「验证码错误」） |
+| `PageChanged` | 解析不到隐藏字段或盐。〔2026-12-19 真机订正〕或认不出密码登录表单，或它的登录方式不是账号密码 |
 | `Network` | 超时、域名解析失败等输入输出异常 |
 | `Unknown` | 其它 |
 
@@ -634,3 +636,4 @@
 |---|---|---|
 | 2026-12-19 | 初版落盘。来源：入口校准面板、预答问卷、落盘前确认面板 | 人，确认「可以写入」 |
 | 2026-12-19 | 开工规矩第 2 条修订：本地提交按 `delegation.md` 的 D2 放权，迭代号由 AI 顺延；推送、合并、打标签仍先问人 | 人，指令「放权本地commit信息拟写与提交」 |
+| 2026-12-19 | 登录客户端三处真机订正：隐藏字段只从密码登录表单取、提交字段照浏览器（带空 `captcha`、按需带 `rmShown`）、失败分类看提示文字。起因：真机验证时三次保存都被判成密码错误，取证发现取到了排在前面的手机验证码表单 | 人，审查面板答复「按拟定注记修订」 |
