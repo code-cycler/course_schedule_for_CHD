@@ -10,9 +10,11 @@ class CasLoginPage(
     val lt: String?,           // 登录令牌，可为空
     val execution: String,     // 执行标识，缺了判「登录页改版」
     val eventId: String,       // 事件标识，通常是 "submit"
-    val cllt: String,
+    val cllt: String,         // 登录方式，只认「账号密码登录」
     val dllt: String,
-    val rmShown: String,
+    // 密码表单里有这一项才带它的值，没有就是空
+    // （[v163] 真机实录：密码表单里没有它，浏览器提交密码表单时也不带）
+    val rmShown: String?,
     val salt: String,          // 加密盐（登录页的 pwdEncryptSalt），缺了判「登录页改版」
     val needCaptcha: Boolean   // 登录页的验证码标记：内嵌脚本里 needCaptcha 为真
 )

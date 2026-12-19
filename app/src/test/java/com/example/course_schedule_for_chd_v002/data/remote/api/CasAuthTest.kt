@@ -40,10 +40,16 @@ class CasAuthTest {
         const val USERNAME = "FAKE_STUDENT_0001"
         const val ENCRYPTED = "FAKE_ENCRYPTED_PASSWORD_XYZ"
         const val SALT = "ABCDEFGHJKMNPQRS"
+        const val PHONE_SALT = "SRQPNMKJHGFEDCBA"
         const val EXECUTION = "e1s1FAKE"
+        const val PHONE_EXECUTION = "e2s2PHONE"
         const val LT = "LT-FAKE"
         const val LOGIN_STATE = "FAKE_COOKIE_VALUE"
-        const val WRONG_PASSWORD_TEXT = "用户名或密码错误"
+        const val PASSWORD_LOGIN = "userNameLogin"
+
+        // 真实失败页上的两句提示（2026-12-19 用不存在的假账号测得；[v163]）
+        const val WRONG_PASSWORD_TEXT = "该账号非常用账号或用户名密码有误"
+        const val CAPTCHA_ERROR_TEXT = "验证码错误"
     }
 
     private lateinit var mockServer: MockWebServer
@@ -86,17 +92,21 @@ class CasAuthTest {
     // ================ 工具 ================
 
     /**
-     * 仿公开登录页的结构：先一个别的登录表单，再密码登录表单（加密盐在这里），
-     * 最后是平时没文字的错误提示元素，和一段内嵌脚本
+     * 仿公开登录页的结构（[v163] 按真页面重排）：依次是通行密钥、手机验证码、账号密码、扫码四个登录表单。
+     * 手机验证码表单排在账号密码表单前面，也带一份盐，取错了就会提交成别的登录方式。
+     * 各表单的执行标识与盐互不相同，取错立刻能看出来。
+     * 最后是平时没文字的错误提示元素（真实失败页的文字同时填在前两个里），和一段内嵌脚本
      */
     private fun loginPageHtml(
         execution: String? = EXECUTION,
         salt: String? = SALT,
         lt: String? = LT,
-        cllt: String? = "userNameLogin",
+        cllt: String? = PASSWORD_LOGIN,
         needCaptcha: String = "\"\"",
         errorTip: String = "",
-        extraScript: String = ""
+        extraScript: String = "",
+        passwordBoxName: String? = "passwordText",
+        rmShown: String? = null
     ): String = buildString {
         append("<html><body>")
         append("""<form method="post" id="loginFromId" action="/authserver/login">""")
@@ -104,35 +114,64 @@ class CasAuthTest {
         append("""<input type="hidden" name="cllt" value="fidoLogin"/>""")
         append("""<input type="hidden" name="dllt" value="generalLogin"/>""")
         append("""<input type="hidden" name="lt" value=""/>""")
-        append("""<input type="hidden" name="execution" value="OTHER_FORM_EXECUTION"/></form>""")
+        append("""<input type="hidden" name="execution" value="FIDO_EXECUTION"/></form>""")
+        append("""<form method="post" id="phoneFromId" action="/authserver/login">""")
+        append("""<input type="text" name="username" id="username"/>""")
+        append("""<input type="text" name="captcha" id="captcha"/>""")
+        append("""<input type="hidden" name="_eventId" value="submit"/>""")
+        append("""<input type="hidden" name="cllt" value="dynamicLogin"/>""")
+        append("""<input type="hidden" name="dllt" value="generalLogin"/>""")
+        append("""<input type="hidden" name="lt" value=""/>""")
+        append("""<input type="hidden" id="pwdEncryptSalt" value="$PHONE_SALT"/>""")
+        append("""<input type="hidden" name="execution" value="$PHONE_EXECUTION"/></form>""")
         append("""<form method="post" id="pwdFromId" action="/authserver/login">""")
         append("""<input type="text" name="username" id="username"/>""")
-        append("""<input type="password" name="passwordText" id="password"/>""")
+        if (passwordBoxName != null) {
+            append("""<input type="password" name="$passwordBoxName" id="password" maxlength="32"/>""")
+        }
         append("""<input type="hidden" name="password" id="saltPassword"/>""")
+        append("""<input type="text" name="captcha" id="captcha" maxlength="10"/>""")
         append("""<input type="hidden" name="_eventId" value="submit"/>""")
         if (cllt != null) append("""<input type="hidden" name="cllt" value="$cllt"/>""")
         append("""<input type="hidden" name="dllt" value="generalLogin"/>""")
         if (lt != null) append("""<input type="hidden" name="lt" value="$lt"/>""")
         if (salt != null) append("""<input type="hidden" id="pwdEncryptSalt" value="$salt"/>""")
         if (execution != null) append("""<input type="hidden" name="execution" value="$execution"/>""")
+        if (rmShown != null) append("""<input type="hidden" name="rmShown" value="$rmShown"/>""")
         append("</form>")
-        append("""<span id="showErrorTip" class="form-error">$errorTip</span>""")
+        append("""<form method="post" id="qrLoginForm" action="/authserver/login">""")
+        append("""<input type="hidden" name="lt" value=""/>""")
+        append("""<input type="hidden" name="uuid" value=""/>""")
+        append("""<input type="hidden" name="cllt" value="qrLogin"/>""")
+        append("""<input type="hidden" name="dllt" value="generalLogin"/>""")
+        append("""<input type="hidden" name="execution" value="QR_EXECUTION"/>""")
+        append("""<input type="hidden" name="_eventId" value="submit"/>""")
+        append("""<input type="hidden" name="rmShown" value="QR_RM_SHOWN"/></form>""")
+        append("""<span id="showErrorTip">$errorTip</span>""")
+        append("""<div id="formErrorTip" class="form-errorTip">$errorTip&nbsp;</div>""")
         append("""<div id="pwdErrorTip" class="item-error-tip"></div>""")
         append("""<div id="nameErrorTip" class="item-error-tip"></div>""")
+        append("""<div id="captchaErrorTip" class="item-error-tip"></div>""")
+        append("""<div id="dynamicErrorTip" class="item-error-tip"></div>""")
         append("<script>var captchaSwitch = \"2\"; var needCaptcha = $needCaptcha; $extraScript</script>")
         append("</body></html>")
     }
 
-    private fun page(needCaptcha: Boolean = false) = CasLoginPage(
+    private fun page(needCaptcha: Boolean = false, rmShown: String? = null) = CasLoginPage(
         lt = LT,
         execution = EXECUTION,
         eventId = "submit",
-        cllt = "userNameLogin",
+        cllt = PASSWORD_LOGIN,
         dllt = "generalLogin",
-        rmShown = "",
+        rmShown = rmShown,
         salt = SALT,
         needCaptcha = needCaptcha
     )
+
+    /** 排一次失败登录：提交后停在登录页（真实失败页的状态码是 401），页面带着给定的提示 */
+    private fun enqueueFailedLogin(errorTip: String) {
+        mockServer.enqueue(MockResponse().setResponseCode(401).setBody(loginPageHtml(errorTip = errorTip)))
+    }
 
     /** 排一次成功登录：提交后跳到教务域 */
     private fun enqueueSuccessfulLogin() {
@@ -169,8 +208,8 @@ class CasAuthTest {
     private fun assertNoSecretsInLogs() {
         assertTrue("日志不应为空", logs.isNotEmpty())
         val forbidden = listOf(
-            USERNAME, ENCRYPTED, SALT, EXECUTION, LT, LOGIN_STATE,
-            "userNameLogin", WRONG_PASSWORD_TEXT, "ST-FAKE"
+            USERNAME, ENCRYPTED, SALT, PHONE_SALT, EXECUTION, PHONE_EXECUTION, LT, LOGIN_STATE,
+            PASSWORD_LOGIN, WRONG_PASSWORD_TEXT, CAPTCHA_ERROR_TEXT, "ST-FAKE"
         )
         logs.forEach { line ->
             forbidden.forEach { secret ->
@@ -182,18 +221,18 @@ class CasAuthTest {
     // ================ 取登录页 ================
 
     @Test
-    fun `getLoginPage reads hidden fields and salt from the password form only`() = runTest {
+    fun `getLoginPage reads hidden fields and salt from the password form even though the phone form comes first`() = runTest {
         mockServer.enqueue(MockResponse().setBody(loginPageHtml()))
 
         val page = casApi.getLoginPage(serviceUrl).getOrThrow()
 
-        // 取的是密码登录表单里的值，不是另一个表单的
+        // 取的是密码登录表单里的值。手机验证码表单排在前面、也带盐，它的值一个都不能来
         assertEquals(EXECUTION, page.execution)
         assertEquals("submit", page.eventId)
-        assertEquals("userNameLogin", page.cllt)
+        assertEquals(PASSWORD_LOGIN, page.cllt)
         assertEquals("generalLogin", page.dllt)
         assertEquals(LT, page.lt)
-        assertEquals("", page.rmShown)
+        assertNull(page.rmShown)
         assertEquals(SALT, page.salt)
         assertFalse(page.needCaptcha)
 
@@ -206,14 +245,48 @@ class CasAuthTest {
     }
 
     @Test
-    fun `getLoginPage keeps lt null when absent and leaves other forms values out`() = runTest {
-        mockServer.enqueue(MockResponse().setBody(loginPageHtml(lt = null, cllt = null)))
+    fun `getLoginPage keeps lt null when the password form has no lt`() = runTest {
+        mockServer.enqueue(MockResponse().setBody(loginPageHtml(lt = null)))
 
         val page = casApi.getLoginPage(serviceUrl).getOrThrow()
 
+        // 密码表单里没有令牌就是空；不能拿别的表单的
         assertNull(page.lt)
-        // 密码表单里没有 cllt，就留空；不能拿另一个表单的 fidoLogin
-        assertEquals("", page.cllt)
+    }
+
+    @Test
+    fun `getLoginPage reports PageChanged when the password form declares another login type or none`() = runTest {
+        // [v163] 真机实录的病根：取到了手机验证码表单，登录方式成了 dynamicLogin。
+        // 现在登录方式不是「账号密码」就宁可判改版，也不提交
+        for (cllt in listOf<String?>(null, "dynamicLogin", "qrLogin")) {
+            mockServer.enqueue(MockResponse().setBody(loginPageHtml(cllt = cllt)))
+
+            val error = casApi.getLoginPage(serviceUrl).exceptionOrNull()
+
+            assertTrue("登录方式=$cllt 时应判登录页改版", error is CasPageChangedException)
+        }
+    }
+
+    @Test
+    fun `getLoginPage reports PageChanged when no form has both a password box and a salt`() = runTest {
+        // 可见密码框改了名：认不出密码登录表单
+        mockServer.enqueue(MockResponse().setBody(loginPageHtml(passwordBoxName = null)))
+        assertTrue(casApi.getLoginPage(serviceUrl).exceptionOrNull() is CasPageChangedException)
+
+        // 密码表单里没有盐，只有手机验证码表单带盐：不能拿它的盐来用
+        mockServer.enqueue(MockResponse().setBody(loginPageHtml(salt = null)))
+        assertTrue(casApi.getLoginPage(serviceUrl).exceptionOrNull() is CasPageChangedException)
+    }
+
+    @Test
+    fun `getLoginPage takes rmShown only from the password form`() = runTest {
+        // 扫码表单里有一项 rmShown，密码表单里没有：不取
+        mockServer.enqueue(MockResponse().setBody(loginPageHtml()))
+        assertNull(casApi.getLoginPage(serviceUrl).getOrThrow().rmShown)
+
+        // 密码表单里有了才取
+        mockServer.enqueue(MockResponse().setBody(loginPageHtml(rmShown = "1")))
+        assertEquals("1", casApi.getLoginPage(serviceUrl).getOrThrow().rmShown)
     }
 
     @Test
@@ -357,7 +430,7 @@ class CasAuthTest {
     }
 
     @Test
-    fun `login submits exactly the eight fields with the encrypted password`() = runTest {
+    fun `login submits exactly the fields a browser sends for the password form`() = runTest {
         enqueueSuccessfulLogin()
 
         casApi.login(USERNAME, ENCRYPTED, page(), serviceUrl)
@@ -366,16 +439,17 @@ class CasAuthTest {
         assertEquals("POST", post.method)
         assertEquals("/authserver/login", urlOf(post).encodedPath)
         assertEquals(serviceUrl, urlOf(post).queryParameter("service"))
+        // 照浏览器提交密码表单的样子：带一个空的验证码框，不带密码表单里没有的 rmShown
         assertEquals(
             mapOf(
                 "username" to USERNAME,
                 "password" to ENCRYPTED,
-                "lt" to LT,
-                "execution" to EXECUTION,
+                "captcha" to "",
                 "_eventId" to "submit",
-                "cllt" to "userNameLogin",
+                "cllt" to PASSWORD_LOGIN,
                 "dllt" to "generalLogin",
-                "rmShown" to ""
+                "lt" to LT,
+                "execution" to EXECUTION
             ),
             formOf(post)
         )
@@ -385,6 +459,15 @@ class CasAuthTest {
         assertEquals("/eams/home.action", urlOf(followUp).encodedPath)
         assertEquals("ST-FAKE", urlOf(followUp).queryParameter("ticket"))
         assertEquals(2, mockServer.requestCount)
+    }
+
+    @Test
+    fun `login sends rmShown only when the password form has it`() = runTest {
+        enqueueSuccessfulLogin()
+
+        casApi.login(USERNAME, ENCRYPTED, page(rmShown = "1"), serviceUrl)
+
+        assertEquals("1", formOf(takeRequest())["rmShown"])
     }
 
     @Test
@@ -398,6 +481,23 @@ class CasAuthTest {
 
         assertEquals(CasLoginOutcome.WrongPassword, casApi.login(USERNAME, ENCRYPTED, page(), serviceUrl))
         assertEquals(2, mockServer.requestCount)
+    }
+
+    @Test
+    fun `login reports WrongPassword on the real failure page shape`() = runTest {
+        // [v163] 真实失败页：状态码 401，停在登录页，两个提示元素里是同一句账号或密码有误
+        enqueueFailedLogin(WRONG_PASSWORD_TEXT)
+
+        assertEquals(CasLoginOutcome.WrongPassword, casApi.login(USERNAME, ENCRYPTED, page(), serviceUrl))
+        assertEquals(1, mockServer.requestCount)
+    }
+
+    @Test
+    fun `login reports CaptchaRequired when the error tip is about the captcha`() = runTest {
+        // 验证码不对时服务器回的也是 401 加登录页，只有文字不同。这种错改密码没有用，不能报成密码错误
+        enqueueFailedLogin(CAPTCHA_ERROR_TEXT)
+
+        assertEquals(CasLoginOutcome.CaptchaRequired, casApi.login(USERNAME, ENCRYPTED, page(), serviceUrl))
     }
 
     @Test
@@ -456,6 +556,9 @@ class CasAuthTest {
         casApi.getLoginPage(serviceUrl).getOrThrow()
         assertTrue(casApi.checkNeedCaptcha(USERNAME).getOrThrow())
         assertEquals(CasLoginOutcome.Success, casApi.login(USERNAME, ENCRYPTED, page(), serviceUrl))
+        // 第三轮：提交后验证码错误
+        mockServer.enqueue(MockResponse().setResponseCode(401).setBody(loginPageHtml(errorTip = CAPTCHA_ERROR_TEXT)))
+        assertEquals(CasLoginOutcome.CaptchaRequired, casApi.login(USERNAME, ENCRYPTED, page(rmShown = "1"), serviceUrl))
 
         assertNoSecretsInLogs()
     }

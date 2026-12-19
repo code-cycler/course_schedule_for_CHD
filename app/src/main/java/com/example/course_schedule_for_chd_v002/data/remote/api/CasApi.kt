@@ -24,12 +24,12 @@ sealed class CasLoginOutcome {
         override fun toString() = "Success"
     }
 
-    /** 仍停在登录页，且页面有错误提示元素 */
+    /** 仍停在登录页，错误提示里有文字，而且说的不是验证码 */
     object WrongPassword : CasLoginOutcome() {
         override fun toString() = "WrongPassword"
     }
 
-    /** 登录页出现验证码标记，或预判接口说需要 */
+    /** 登录页出现验证码标记，或预判接口说需要，或错误提示说的是验证码 */
     object CaptchaRequired : CasLoginOutcome() {
         override fun toString() = "CaptchaRequired"
     }
@@ -107,6 +107,16 @@ class CasApi(
         private const val CHECK_CAPTCHA_PATH = "/checkNeedCaptcha.htl"
         private const val DEFAULT_EVENT_ID = "submit"
 
+        /** 密码登录表单自报的登录方式（隐藏字段 cllt 的值）。不是它就不提交 */
+        private const val PASSWORD_LOGIN_CLLT = "userNameLogin"
+
+        /**
+         * 错误提示里带这个词，说明卡在验证码上，改密码没有用。
+         * 真实失败页实录（[v163]，2026-12-19 用不存在的假账号测）：验证码不对时提示是「验证码错误」，
+         * 账号或密码不对时是「该账号非常用账号或用户名密码有误」。两种文字填在同一批元素里，只能靠文字分
+         */
+        private const val CAPTCHA_TIP_KEYWORD = "验证码"
+
         /**
          * 登录页的验证码标记：内嵌脚本里由服务端渲染的变量 needCaptcha 为真。
          * 公开登录页未登录时是空串（2026-12-19 只读核实）。只认变量声明，不认脚本代码里的赋值
@@ -115,7 +125,7 @@ class CasApi(
 
         /**
          * 登录页的错误提示元素。它们平时都在、但没有文字，出错时才由服务端填入。
-         * 标识取自公开登录页（2026-12-19 只读核实）；真实的失败页还没见过，真机验证时核对
+         * 真实失败页实录（[v163]）：状态码是 401，文字同时填在 #showErrorTip 与 #formErrorTip，其余四个仍为空
          */
         private val ERROR_TIP_SELECTORS = listOf(
             "#showErrorTip", "#pwdErrorTip", "#nameErrorTip",
@@ -187,7 +197,8 @@ class CasApi(
     }
 
     /**
-     * 提交登录表单
+     * 提交登录表单。字段照浏览器提交密码表单时的样子，不多不少
+     * （[v163] 真机实录：字段取错表单，服务器按别的登录方式处理，回了「验证码错误」）
      * @param username 学号
      * @param encryptedPassword 已加密的密码（[CasPasswordEncryptor.encrypt] 的输出）
      * @param page 取登录页拿到的隐藏字段与盐
@@ -202,16 +213,19 @@ class CasApi(
     ): CasLoginOutcome = withContext(Dispatchers.IO) {
         val started = clock()
         val outcome = try {
-            val formBody = FormBody.Builder()
+            val builder = FormBody.Builder()
                 .add("username", username)
                 .add("password", encryptedPassword)
-                .add("lt", page.lt.orEmpty())
-                .add("execution", page.execution)
+                // 可见的验证码框，不需要填时浏览器也会提交一个空值
+                .add("captcha", "")
                 .add("_eventId", page.eventId)
                 .add("cllt", page.cllt)
                 .add("dllt", page.dllt)
-                .add("rmShown", page.rmShown)
-                .build()
+                .add("lt", page.lt.orEmpty())
+                .add("execution", page.execution)
+            // 密码表单里有这一项才提交，没有就不带
+            page.rmShown?.let { builder.add("rmShown", it) }
+            val formBody = builder.build()
             val request = Request.Builder().url(loginUrl(serviceUrl)).post(formBody).build()
             client.newCall(request).execute().use { response ->
                 val finalUrl = response.request.url
@@ -246,45 +260,60 @@ class CasApi(
     private fun elapsedMs(started: Long): Long = (clock() - started) / 1_000_000
 
     /**
-     * 解析登录页：隐藏字段与盐只从含加密盐的那个表单里取。
-     * 页面上还有别的登录表单（比如通行密钥登录），它们的取值不能混进来
-     * @return 缺 `execution` 或盐时返回空
+     * 解析登录页：隐藏字段与盐只从密码登录表单里取。
+     *
+     * 密码登录表单 = 同时有可见密码框（name=passwordText）和加密盐的那个表单。不能取「第一个带盐的表单」：
+     * 公开登录页上有四个表单，排在密码表单前面的手机验证码登录表单也带一份同名的盐，
+     * 它的隐藏字段 cllt 是 dynamicLogin。从它取值，服务器就按手机验证码登录处理
+     * （[v163] 真机实录：三次保存都被判成密码错误，其实是这个原因）
+     *
+     * @return 找不到密码登录表单、缺 `execution`、缺盐、或登录方式不是账号密码时返回空
      */
     internal fun parseLoginPage(html: String): CasLoginPage? {
         val doc = Jsoup.parse(html)
-        val saltInput = doc.select("input#pwdEncryptSalt").first() ?: return null
-        val salt = saltInput.attr("value").trim()
+        val form = doc.select("form").firstOrNull {
+            it.selectFirst("input[name=passwordText]") != null && it.selectFirst("input#pwdEncryptSalt") != null
+        } ?: return null
+        val salt = form.selectFirst("input#pwdEncryptSalt")?.attr("value")?.trim().orEmpty()
         if (salt.isEmpty()) return null
-        // 加密盐所在的表单；它不在任何表单里时才看全页
-        val scope: Element = saltInput.parents().firstOrNull { it.tagName() == "form" } ?: doc
 
-        fun hidden(name: String): String =
-            scope.select("input[name=$name]").firstOrNull { it.hasAttr("value") }?.attr("value")?.trim().orEmpty()
+        fun input(name: String): Element? =
+            form.select("input[name=$name]").firstOrNull { it.hasAttr("value") }
+
+        fun hidden(name: String): String = input(name)?.attr("value")?.trim().orEmpty()
 
         val execution = hidden("execution")
         if (execution.isEmpty()) return null
+        // 登录方式对不上就是页面改版：按别的方式提交，服务器不会当密码登录处理
+        val cllt = hidden("cllt")
+        if (cllt != PASSWORD_LOGIN_CLLT) return null
         return CasLoginPage(
             lt = hidden("lt").ifEmpty { null },
             execution = execution,
             eventId = hidden("_eventId").ifEmpty { DEFAULT_EVENT_ID },
-            cllt = hidden("cllt"),
+            cllt = cllt,
             dllt = hidden("dllt"),
-            rmShown = hidden("rmShown"),
+            rmShown = input("rmShown")?.attr("value")?.trim(),
             salt = salt,
             needCaptcha = NEED_CAPTCHA_REGEX.containsMatchIn(html)
         )
     }
 
     /**
-     * 仍停在登录页时的失败分类：先看验证码标记，再看错误提示有没有文字
+     * 仍停在登录页时的失败分类，依次看三样：验证码标记 → 错误提示里有没有文字 → 文字说的是不是验证码。
+     * 提示有文字但不是验证码，按密码错误算
      */
     internal fun classifyLoginPage(html: String): CasLoginOutcome {
         if (NEED_CAPTCHA_REGEX.containsMatchIn(html)) return CasLoginOutcome.CaptchaRequired
-        val doc = Jsoup.parse(html)
-        val hasErrorText = ERROR_TIP_SELECTORS.any { selector ->
-            doc.select(selector).any { it.text().isNotBlank() }
+        val tips = Jsoup.parse(html)
+            .let { doc -> ERROR_TIP_SELECTORS.flatMap { doc.select(it) } }
+            .map { it.text() }
+            .filter { it.isNotBlank() }
+        return when {
+            tips.isEmpty() -> CasLoginOutcome.Unknown
+            tips.any { it.contains(CAPTCHA_TIP_KEYWORD) } -> CasLoginOutcome.CaptchaRequired
+            else -> CasLoginOutcome.WrongPassword
         }
-        return if (hasErrorText) CasLoginOutcome.WrongPassword else CasLoginOutcome.Unknown
     }
 
     /** 读预判接口的返回。读不懂返回空 */

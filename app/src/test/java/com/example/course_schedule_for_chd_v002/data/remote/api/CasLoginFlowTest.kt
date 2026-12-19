@@ -37,7 +37,7 @@ class CasLoginFlowTest {
         eventId = "submit",
         cllt = "userNameLogin",
         dllt = "generalLogin",
-        rmShown = "",
+        rmShown = null,
         salt = salt,
         needCaptcha = needCaptcha
     )
