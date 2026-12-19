@@ -1,0 +1,288 @@
+# 入口按构建类型隔开：实测补丁相对主工作树的全部改动
+# 生成于 2026-12-18 02:44。二维码和数字码两条线都在内。
+# 这是为测量写的补丁，不是可直接合入的实现：没写测试、没改手册、没处理通知行为。
+
+## 一、改动的现有文件
+--- app/src/main/java/com/example/course_schedule_for_chd_v002/ui/navigation/AppNavigation.kt	2026-11-04 01:40:31
++++ app/src/main/java/com/example/course_schedule_for_chd_v002/ui/navigation/AppNavigation.kt	2026-12-18 02:38:19
+@@ -27,8 +27,6 @@
+ import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreen
+ import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.ManualScreen
+ import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.TronClassConnectScreen
+-import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrScanTestScreen
+-import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitScreen
+ import com.example.course_schedule_for_chd_v002.util.LogExporter
+ import com.example.course_schedule_for_chd_v002.util.LogExporter.CrashLogSummary
+ import com.example.course_schedule_for_chd_v002.ui.screens.login.LoginViewModel
+@@ -87,7 +85,7 @@
+ 
+     // [v152] E3 QR 深链首帧导航：通知 extras 带来的 qr_submit 目标（launchSingleTop 幂等，
+     // 与 ScheduleRoot 跳板的先后竞态都收敛到合法栈形：schedule 之下压 qr_submit）
+-    LaunchedEffect(qrSubmitRollcallId) {
++    if (com.example.course_schedule_for_chd_v002.util.BuildFlags.QR_UI) LaunchedEffect(qrSubmitRollcallId) {
+         qrSubmitRollcallId?.let { id ->
+             AppLogger.i(TAG, "[NAV] QR 深链导航 qr_submit rollcall=$id hint=$qrSubmitCourseHint")
+             navController.navigate(Screen.QrSubmit.createRoute(id, qrSubmitCourseHint)) {
+@@ -150,10 +148,10 @@
+             CheckInAssistScreen(
+                 onBack = { navController.popBackStack() },
+                 onNavigateToConnect = { navController.navigate(Screen.TronClassConnect.route) },
+-                onNavigateToQrScanTest = { navController.navigate(Screen.QrScanTest.route) },
++                onNavigateToQrScanTest = { if (com.example.course_schedule_for_chd_v002.util.BuildFlags.QR_UI) navController.navigate(Screen.QrScanTest.route) },
+                 // [v152] E3 手动提交入口：条目点击 → qr_submit 深链（带 rollcallId + courseHint）
+                 onNavigateToQrSubmit = { rollcallId, courseHint ->
+-                    navController.navigate(Screen.QrSubmit.createRoute(rollcallId, courseHint))
++                    if (com.example.course_schedule_for_chd_v002.util.BuildFlags.QR_UI) navController.navigate(Screen.QrSubmit.createRoute(rollcallId, courseHint))
+                 },
+                 // [v152] E5 分区 3 使用手册入口
+                 onNavigateToManual = { navController.navigate(Screen.Manual.route) }
+@@ -170,37 +168,8 @@
+             TronClassConnectScreen(onBack = { navController.popBackStack() })
+         }
+ 
+-        // [v152] E1 识别栈实测闸门：QR 拍码/相册识别回填原文
+-        composable(Screen.QrScanTest.route) {
+-            QrScanTestScreen(onBack = { navController.popBackStack() })
+-        }
+-
+-        // [v152] E3 二维码代提交屏（三入口 + 深链一致性警示 + 首次确认）
+-        composable(
+-            route = Screen.QrSubmit.route,
+-            arguments = listOf(
+-                navArgument(Screen.QrSubmit.ROLLCALL_ARG) {
+-                    type = NavType.StringType
+-                    // 路径参数必填；NONE 占位由屏内归一为 null（手动入口无深链 id 场景）
+-                    defaultValue = Screen.QrSubmit.NONE
+-                },
+-                navArgument(Screen.QrSubmit.COURSE_HINT_ARG) {
+-                    type = NavType.StringType
+-                    defaultValue = "" // query 参数可选（Navigation 对 query 值自动 decode）
+-                }
+-            )
+-        ) { backStackEntry ->
+-            val rollcallId = backStackEntry.arguments?.getString(Screen.QrSubmit.ROLLCALL_ARG)
+-                ?.takeIf { it.isNotBlank() && it != Screen.QrSubmit.NONE }
+-            val courseHint = backStackEntry.arguments?.getString(Screen.QrSubmit.COURSE_HINT_ARG)
+-                ?.takeIf { it.isNotBlank() }
+-            AppLogger.i(TAG, "[NAV] 进入 QrSubmit rollcall=$rollcallId hint=$courseHint")
+-            QrSubmitScreen(
+-                deepLinkRollcallId = rollcallId,
+-                courseHint = courseHint,
+-                onBack = { navController.popBackStack() }
+-            )
+-        }
++        // 【实测补丁】二维码两页按构建类型注册：调试包注册，正式包不注册（见各源集的 QrRoutes.kt）
++        qrRoutes(onBack = { navController.popBackStack() })
+ 
+         // 登录界面
+         composable(Screen.Login.route) {
+--- app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/CheckInAssistScreen.kt	2026-11-04 01:38:30
++++ app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/CheckInAssistScreen.kt	2026-12-18 02:38:19
+@@ -419,6 +419,7 @@
+ 
+             Spacer(Modifier.height(16.dp))
+ 
++            if (com.example.course_schedule_for_chd_v002.util.BuildFlags.QR_UI) {
+             // ===== [v152] E3 手动提交（二维码代提交入口组；E5 重组为独立分区，置于历史之前）=====
+             SectionHeader("手动提交（二维码）", "检出未自动处理的签到，点按拍码补交")
+             if (state.manualSubmitEntries.isEmpty()) {
+@@ -469,6 +470,7 @@
+                 style = MaterialTheme.typography.bodySmall,
+                 color = MaterialTheme.colorScheme.onSurfaceVariant
+             )
++            }
+ 
+             Spacer(Modifier.height(16.dp))
+ 
+@@ -945,11 +947,13 @@
+                         modifier = Modifier.fillMaxWidth()
+                     ) { Text("导出日志（含触发管线事件）") }
+                     Spacer(Modifier.height(8.dp))
++                    if (com.example.course_schedule_for_chd_v002.util.BuildFlags.QR_UI) {
+                     // [v152] E1 识别栈实测闸门入口
+                     OutlinedButton(
+                         onClick = onNavigateToQrScanTest,
+                         modifier = Modifier.fillMaxWidth()
+                     ) { Text("QR 识别测试") }
++                    }
+                 }
+             }
+ 
+--- app/src/main/java/com/example/course_schedule_for_chd_v002/service/checkin/polling/PollingService.kt	2026-11-04 00:38:40
++++ app/src/main/java/com/example/course_schedule_for_chd_v002/service/checkin/polling/PollingService.kt	2026-12-18 02:42:26
+@@ -311,11 +311,14 @@
+                                         // 后台引导横幅叠加复发）；普通 HIGH 通知非全屏（数字窗口
+                                         // 5 分钟，直输回执压到 ~10 秒级）
+                                         handledByAuto = true
++                                        // 【实测补丁】正式包不带数字码直输入口
++                                        if (com.example.course_schedule_for_chd_v002.util.BuildFlags.NUMBER_UI) {
+                                         NumberCodeNotifications.postGuidanceWithRemoteInput(
+                                             this, rollcallId, matchedHint,
+                                             autoResult.notificationTitle() + (matchedHint?.let { "：$it" } ?: ""),
+                                             "${autoResult.notificationReason()}。点下方「输入数字码」可直接代提交"
+                                         )
++                                        }
+                                         AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 数字直输引导通知（不回落旧管线）")
+                                     }
+                                     is AutoCheckInResult.Skipped.QrDetected -> {
+--- app/src/main/AndroidManifest.xml	2026-11-03 23:31:55
++++ app/src/main/AndroidManifest.xml	2026-12-18 02:42:26
+@@ -28,10 +28,6 @@
+     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+     <!-- [v140] 签到辅助 v3 C5：全屏强通知（息屏点亮全屏提醒签到；Android 14+ 用户可撤销→代码降级回退横幅） -->
+     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+-    <!-- [v152] E1 识别栈实测闸门：QR 拍码识别（CameraX 预览/分析帧采集） -->
+-    <uses-permission android:name="android.permission.CAMERA" />
+-    <!-- 相机为可选能力（无相机设备仍可用相册/粘贴入口），不作为安装过滤条件 -->
+-    <uses-feature android:name="android.hardware.camera" android:required="false" />
+ 
+     <application
+         android:name=".CourseApplication"
+@@ -68,14 +64,6 @@
+             android:turnScreenOn="true"
+             android:theme="@style/Theme.Course_schedule_for_CHD_v002" />
+ 
+-        <!-- [v151] F3 数字码代提交：首次使用一次性风险确认页（full-screen intent 拉起，续传已输码） -->
+-        <activity
+-            android:name=".service.checkin.auto.NumberConfirmActivity"
+-            android:exported="false"
+-            android:excludeFromRecents="true"
+-            android:showWhenLocked="true"
+-            android:turnScreenOn="true"
+-            android:theme="@style/Theme.Course_schedule_for_CHD_v002" />
+ 
+         <!-- FileProvider：分享课表图片 / 日志文件 -->
+         <provider
+@@ -123,10 +111,6 @@
+             </intent-filter>
+         </receiver>
+ 
+-        <!-- [v151] F3 数字码代提交：RemoteInput 直输回执接收器（通知 action 触发，exported=false） -->
+-        <receiver
+-            android:name=".service.checkin.auto.NumberCodeActionReceiver"
+-            android:exported="false" />
+     </application>
+ 
+ </manifest>
+--- app/build.gradle.kts	2026-11-03 22:22:46
++++ app/build.gradle.kts	2026-12-18 02:22:49
+@@ -212,11 +212,11 @@
+     implementation(libs.jsoup)
+ 
+     // [v152] E1 识别栈实测闸门：ML Kit QR 条码识别 + CameraX 相机流（三步闸门不过即退 zxing-embedded 备选链）
+-    implementation(libs.mlkit.barcode.scanning)
+-    implementation(libs.androidx.camera.core)
+-    implementation(libs.androidx.camera.camera2)
+-    implementation(libs.androidx.camera.lifecycle)
+-    implementation(libs.androidx.camera.view)
++    debugImplementation(libs.mlkit.barcode.scanning)
++    debugImplementation(libs.androidx.camera.core)
++    debugImplementation(libs.androidx.camera.camera2)
++    debugImplementation(libs.androidx.camera.lifecycle)
++    debugImplementation(libs.androidx.camera.view)
+ 
+     // Room 数据库
+     implementation(libs.room.runtime)
+
+## 二、挪到调试源集的文件（内容未改，只挪位置）
+#   app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/qr/QrAnalyzer.kt
+#   app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/qr/QrScanTestScreen.kt
+#   app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/qr/QrSubmitScreen.kt
+
+## 三、新增文件（全文）
+
+--- 新增：app/src/debug/AndroidManifest.xml
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 【实测补丁】相机权限只在调试包声明（二维码拍码） -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <application>
+        <!-- 【实测补丁】数字码确认页与直输接收器只在调试包声明 -->
+        <activity
+            android:name=".service.checkin.auto.NumberConfirmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.Course_schedule_for_CHD_v002" />
+        <receiver
+            android:name=".service.checkin.auto.NumberCodeActionReceiver"
+            android:exported="false" />
+    </application>
+</manifest>
+
+--- 新增：app/src/debug/kotlin/com/example/course_schedule_for_chd_v002/ui/navigation/QrRoutes.kt
+package com.example.course_schedule_for_chd_v002.ui.navigation
+
+// 【实测补丁】调试包：注册两个二维码页面（从 AppNavigation.kt 原样搬来，只进调试源集）
+
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavType
+import androidx.navigation.compose.composable
+import androidx.navigation.navArgument
+import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrScanTestScreen
+import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitScreen
+import com.example.course_schedule_for_chd_v002.util.AppLogger
+
+private const val TAG = "QrRoutes"
+
+fun NavGraphBuilder.qrRoutes(onBack: () -> Unit) {
+            // [v152] E1 识别栈实测闸门：QR 拍码/相册识别回填原文
+            composable(Screen.QrScanTest.route) {
+                QrScanTestScreen(onBack = onBack)
+            }
+
+            // [v152] E3 二维码代提交屏（三入口 + 深链一致性警示 + 首次确认）
+            composable(
+                route = Screen.QrSubmit.route,
+                arguments = listOf(
+                    navArgument(Screen.QrSubmit.ROLLCALL_ARG) {
+                        type = NavType.StringType
+                        // 路径参数必填；NONE 占位由屏内归一为 null（手动入口无深链 id 场景）
+                        defaultValue = Screen.QrSubmit.NONE
+                    },
+                    navArgument(Screen.QrSubmit.COURSE_HINT_ARG) {
+                        type = NavType.StringType
+                        defaultValue = "" // query 参数可选（Navigation 对 query 值自动 decode）
+                    }
+                )
+            ) { backStackEntry ->
+                val rollcallId = backStackEntry.arguments?.getString(Screen.QrSubmit.ROLLCALL_ARG)
+                    ?.takeIf { it.isNotBlank() && it != Screen.QrSubmit.NONE }
+                val courseHint = backStackEntry.arguments?.getString(Screen.QrSubmit.COURSE_HINT_ARG)
+                    ?.takeIf { it.isNotBlank() }
+                AppLogger.i(TAG, "[NAV] 进入 QrSubmit rollcall=$rollcallId hint=$courseHint")
+                QrSubmitScreen(
+                    deepLinkRollcallId = rollcallId,
+                    courseHint = courseHint,
+                    onBack = onBack
+                )
+            }
+}
+
+--- 新增：app/src/release/kotlin/com/example/course_schedule_for_chd_v002/ui/navigation/QrRoutes.kt
+package com.example.course_schedule_for_chd_v002.ui.navigation
+
+import androidx.navigation.NavGraphBuilder
+
+// 【实测补丁】正式包：不注册二维码页面，按路由名跳过来也不会到达任何页面
+fun NavGraphBuilder.qrRoutes(onBack: () -> Unit) {}
+
+--- 新增：app/src/debug/kotlin/com/example/course_schedule_for_chd_v002/util/BuildFlags.kt
+package com.example.course_schedule_for_chd_v002.util
+
+// 【实测补丁】按构建类型各放一份的编译期常量（调试包）。正式包为 false 时，相关分支由混淆直接裁掉
+object BuildFlags {
+    const val NUMBER_UI =true
+    const val QR_UI = true
+}
+
+--- 新增：app/src/release/kotlin/com/example/course_schedule_for_chd_v002/util/BuildFlags.kt
+package com.example.course_schedule_for_chd_v002.util
+
+// 【实测补丁】按构建类型各放一份的编译期常量（正式包）。正式包为 false 时，相关分支由混淆直接裁掉
+object BuildFlags {
+    const val NUMBER_UI =false
+    const val QR_UI = false
+}

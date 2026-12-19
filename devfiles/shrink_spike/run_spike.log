@@ -1,0 +1,29 @@
+===== S1: 相机层挪到调试源集后，正式包编译在哪断 =====
+215:    debugImplementation(libs.mlkit.barcode.scanning)
+216:    debugImplementation(libs.androidx.camera.core)
+217:    debugImplementation(libs.androidx.camera.camera2)
+218:    debugImplementation(libs.androidx.camera.lifecycle)
+219:    debugImplementation(libs.androidx.camera.view)
+QrAnalyzer.kt
+QrScanTestScreen.kt
+QrSubmitScreen.kt
+S1 gradle exit=1
+接缝错误行数:        0
+--- 按文件汇总 ---
+
+===== S2: 调试开关后面的类，正式包里是否被裁掉 =====
+43:        compose = true
+44:        buildConfig = true
+Application 类: app/src/main/java/com/example/course_schedule_for_chd_v002/CourseApplication.kt
+51:            com.example.course_schedule_for_chd_v002.util.SpikeProbeDebug.touch()
+53:        com.example.course_schedule_for_chd_v002.util.SpikeProbeAlways.touch()
+S2 gradle exit=1
+* Try:
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+
+BUILD FAILED in 3s
+29 actionable tasks: 29 executed
+APK: 
+--- mapping 里的探针类（期望：Debug 无、Always 有）---
+--- dex 里的标记字符串（期望：DEBUG_GATED 为 0、ALWAYS 为 1 以上）---
+===== DONE =====

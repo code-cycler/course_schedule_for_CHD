@@ -1,0 +1,280 @@
+S4 补丁已打上
+   app/src/main/java/com/example/course_schedule_for_chd_v002/ui/navigation/AppNavigation.kt
+   app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/CheckInAssistScreen.kt
+   app/src/main/AndroidManifest.xml
+   app/src/debug/kotlin/com/example/course_schedule_for_chd_v002/ui/navigation/QrRoutes.kt
+   app/src/release/kotlin/com/example/course_schedule_for_chd_v002/ui/navigation/QrRoutes.kt
+   app/src/debug/kotlin/com/example/course_schedule_for_chd_v002/util/BuildFlags.kt
+   app/src/release/kotlin/com/example/course_schedule_for_chd_v002/util/BuildFlags.kt
+   app/src/debug/AndroidManifest.xml
+===== S4a: 隔开入口后的正式包 =====
+S4a gradle exit=0
+BUILD SUCCESSFUL in 1m 56s
+44 actionable tasks: 17 executed, 27 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.4.1/userguide/configuration_cache_enabling.html
+APK: app/build/outputs/apk/release/课程表_CHD_v2.4_release_20261218_024015.apk
+-rw-r--r--@ 1 miao  staff  17513174 Dec 18 02:40 app/build/outputs/apk/release/课程表_CHD_v2.4_release_20261218_024015.apk
+--- 正式包申请的权限 ---
+package: name='com.example.course_schedule_for_chd_v002' versionCode='1' versionName='2.4' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
+uses-permission: name='android.permission.READ_CALENDAR'
+uses-permission: name='android.permission.WRITE_CALENDAR'
+uses-permission: name='android.permission.ACCESS_FINE_LOCATION'
+uses-permission: name='android.permission.ACCESS_COARSE_LOCATION'
+uses-permission: name='android.permission.ACCESS_MOCK_LOCATION'
+uses-permission: name='android.permission.FOREGROUND_SERVICE'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_LOCATION'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_DATA_SYNC'
+uses-permission: name='android.permission.FOREGROUND_SERVICE_SPECIAL_USE'
+uses-permission: name='android.permission.POST_NOTIFICATIONS'
+uses-permission: name='android.permission.RECEIVE_BOOT_COMPLETED'
+uses-permission: name='android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'
+uses-permission: name='android.permission.USE_FULL_SCREEN_INTENT'
+uses-permission: name='android.permission.WAKE_LOCK'
+uses-permission: name='com.example.course_schedule_for_chd_v002.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
+application-label:'课程表_CHD'
+--- 正式包内条目里与相机、扫码有关的名字 ---
+0
+--- 映射里相机与扫码库的行数（基线 2150）---
+0
+--- 与基线逐类对比 ---
+基线类数 15696，新类数 13134，减少 2683，新增 121
+--- 新增（应只有实测补丁引入的）---
+   androidx.activity.ComponentActivity$activityResultRegistry$1$$ExternalSyntheticLambda1
+   androidx.activity.compose.ActivityResultRegistryKt$rememberLauncherForActivityResult$1$1$$ExternalSyntheticLambda0
+   androidx.activity.compose.OnBackInstance
+   androidx.activity.result.ActivityResultRegistry$$ExternalSyntheticLambda0
+   androidx.appcompat.app.AppLocalesStorageHelper$SerialExecutor$$ExternalSyntheticLambda0
+   androidx.appcompat.app.AppLocalesStorageHelper$ThreadPerTaskExecutor
+   androidx.appcompat.widget.ActionMenuPresenter$OpenOverflowRunnable
+   androidx.appcompat.widget.DrawableUtils$$ExternalSyntheticApiModelOutline0
+   androidx.appcompat.widget.Toolbar$1
+   androidx.arch.core.executor.DefaultTaskExecutor$1
+   androidx.collection.MutableIntIntMap$$ExternalSyntheticOutline0
+   androidx.compose.foundation.layout.WindowInsetsNestedScrollConnection$$ExternalSyntheticApiModelOutline9
+   androidx.compose.foundation.layout.WindowInsetsSides$$ExternalSyntheticOutline0
+   androidx.compose.foundation.text.input.internal.HandwritingGestureApi34$$ExternalSyntheticApiModelOutline1
+   androidx.compose.runtime.collection.MutableVectorKt$$ExternalSyntheticBUOutline0
+   androidx.compose.ui.graphics.layer.GraphicsLayerV29$$ExternalSyntheticApiModelOutline28
+   androidx.compose.ui.platform.AndroidComposeView$$ExternalSyntheticApiModelOutline0
+   androidx.compose.ui.platform.RenderNodeApi29$$ExternalSyntheticApiModelOutline20
+   androidx.compose.ui.text.TextInclusionStrategy$Companion$$ExternalSyntheticLambda2
+   androidx.concurrent.futures.ListenableFutureKt
+   androidx.core.app.NotificationCompatBuilder$Api31Impl
+   androidx.core.content.res.ResourcesCompat$FontCallback$$ExternalSyntheticLambda1
+   androidx.core.graphics.TypefaceCompat$$ExternalSyntheticApiModelOutline11
+   androidx.core.provider.FontRequestWorker$2
+   androidx.core.provider.RequestExecutor$DefaultThreadFactory
+   androidx.core.provider.RequestExecutor$HandlerExecutor
+   androidx.core.view.WindowInsetsCompat$BuilderImpl30$$ExternalSyntheticApiModelOutline0
+   androidx.drawerlayout.widget.DrawerLayout$ViewDragCallback
+   androidx.emoji2.text.EmojiCompatInitializer$LoadEmojiCompatRunnable
+   androidx.emoji2.text.EmojiProcessor$MarkExclusionCallback
+   androidx.fragment.app.DefaultSpecialEffectsController$$ExternalSyntheticLambda1
+   androidx.navigation.NamedNavArgumentKt
+   androidx.navigation.NavArgument$Builder
+   androidx.navigation.NavType$Companion$BoolType$1
+   androidx.profileinstaller.ProfileInstaller$1
+   androidx.tracing.TraceApi18Impl
+   androidx.tracing.TraceApi29Impl
+   androidx.work.OperationKt$$ExternalSyntheticLambda1
+   androidx.work.impl.Schedulers$$ExternalSyntheticLambda1
+   androidx.work.impl.WorkerWrapper$Builder
+   androidx.work.impl.background.systemjob.SystemJobInfoConverter$$ExternalSyntheticApiModelOutline1
+   androidx.work.impl.utils.CancelWorkRunnable$$ExternalSyntheticLambda0
+   androidx.work.impl.utils.IdGenerator
+   com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences$ensureLocationMemoryMigratedOnce$$inlined$map$1
+   com.example.course_schedule_for_chd_v002.di.NetworkModuleKt$$ExternalSyntheticLambda5
+   com.example.course_schedule_for_chd_v002.service.checkin.CheckInGuidance
+   com.example.course_schedule_for_chd_v002.service.checkin.CheckInNotificationListener$onListenerConnected$1
+   com.example.course_schedule_for_chd_v002.service.checkin.FullScreenAlertActivity$$ExternalSyntheticLambda1
+   com.example.course_schedule_for_chd_v002.service.checkin.FullScreenAlertActivity$$ExternalSyntheticLambda4
+   com.example.course_schedule_for_chd_v002.service.checkin.FullScreenAlertActivity$$ExternalSyntheticLambda6
+   com.example.course_schedule_for_chd_v002.service.mocklocation.MockLocationController$$ExternalSyntheticApiModelOutline11
+   com.example.course_schedule_for_chd_v002.ui.navigation.AppNavigationKt$$ExternalSyntheticLambda11
+   com.example.course_schedule_for_chd_v002.ui.navigation.AppNavigationKt$$ExternalSyntheticLambda2
+   com.example.course_schedule_for_chd_v002.ui.navigation.AppNavigationKt$$ExternalSyntheticLambda9
+   com.example.course_schedule_for_chd_v002.ui.navigation.AppNavigationKt$AppNavigation$6$1$6$1$1$1
+   com.example.course_schedule_for_chd_v002.ui.navigation.AppNavigationKt$AppNavigation$6$1$6$1$1$1$emit$1
+   com.example.course_schedule_for_chd_v002.ui.navigation.AppNavigationKt$AppNavigation$6$1$6$2$1$1
+   com.example.course_schedule_for_chd_v002.ui.navigation.AppNavigationKt$AppNavigation$6$1$6$3$1
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda19
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda22
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda29
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda30
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda38
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda39
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda43
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda45
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda46
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda53
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda61
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda62
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda63
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda65
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda66
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda75
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda76
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$CheckInAssistScreen$6$1
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistViewModel$prepareShareIntent$intent$1$1
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.ComposableSingletons$CheckInAssistScreenKt$$ExternalSyntheticLambda30
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.LocationEditorSheetKt$$ExternalSyntheticLambda15
+   com.example.course_schedule_for_chd_v002.ui.screens.schedule.ComposableSingletons$ScheduleScreenKt$$ExternalSyntheticLambda13
+   com.example.course_schedule_for_chd_v002.ui.screens.schedule.ComposableSingletons$ScheduleScreenKt$$ExternalSyntheticLambda2
+   com.example.course_schedule_for_chd_v002.ui.screens.schedule.ScheduleScreenKt$$ExternalSyntheticLambda15
+   com.example.course_schedule_for_chd_v002.ui.screens.schedule.ScheduleViewModel$acquireNewSemester$1
+   com.example.course_schedule_for_chd_v002.util.AppLogger$getPreviousSessionLogFile$$inlined$sortedBy$1
+   kotlin.collections.CollectionsKt___CollectionsJvmKt$$ExternalSyntheticOutline0
+   kotlinx.atomicfu.AtomicFU
+   kotlinx.coroutines.CancellableContinuationImplAtomicFieldUpdaterHelper
+   kotlinx.coroutines.CompletableDeferredKt
+   kotlinx.coroutines.CompletedWithCancellation
+   kotlinx.coroutines.CoroutineContextKt$foldCopies$1
+   kotlinx.coroutines.CoroutineContextKt$foldCopies$folded$1
+   kotlinx.coroutines.CoroutineContextKt$hasCopyableElements$1
+   kotlinx.coroutines.CoroutineDispatcher$Key$1
+   kotlinx.coroutines.ExecutorCoroutineDispatcher$Key$1
+   kotlinx.coroutines.InternalCompletionHandler
+   kotlinx.coroutines.InternalCompletionHandler$UserSupplied
+   kotlinx.coroutines.JobCancellingNode
+   kotlinx.coroutines.JobKt__FutureKt
+   kotlinx.coroutines.JobSupport$addLastAtomic$$inlined$addLastIf$1
+   kotlinx.coroutines.channels.BufferedChannel$onUndeliveredElementReceiveCancellationConstructor$1$1
+   kotlinx.coroutines.channels.BufferedChannel$onUndeliveredElementReceiveCancellationConstructor$1$1$1
+   kotlinx.coroutines.flow.FlowKt__DistinctKt
+   kotlinx.coroutines.flow.FlowKt__DistinctKt$defaultAreEquivalent$1
+   kotlinx.coroutines.flow.FlowKt__ErrorsKt$retryWhen$$inlined$unsafeFlow$1
+   kotlinx.coroutines.flow.FlowKt__ShareKt
+   kotlinx.coroutines.flow.FlowKt__ShareKt$launchSharing$1$1
+   kotlinx.coroutines.flow.internal.SafeCollector$collectContextSize$1
+   kotlinx.coroutines.flow.internal.SafeCollector_commonKt$checkContext$result$1
+   kotlinx.coroutines.internal.AtomicOp
+   kotlinx.coroutines.internal.ConcurrentKt
+   kotlinx.coroutines.internal.LockFreeLinkedListNode$CondAddOp
+   kotlinx.coroutines.internal.OpDescriptor
+   kotlinx.coroutines.internal.ThreadContextKt$countAll$1
+   kotlinx.coroutines.internal.ThreadContextKt$findOne$1
+   kotlinx.coroutines.internal.ThreadContextKt$updateState$1
+   kotlinx.coroutines.sync.MutexImpl$CancellableContinuationWithOwner$resume$2
+   kotlinx.coroutines.sync.SemaphoreImpl
+   kotlinx.coroutines.sync.SemaphoreImpl$addAcquireToQueue$createNewSegment$1
+   kotlinx.coroutines.sync.SemaphoreImpl$tryResumeNextFromQueue$createNewSegment$1
+   org.osmdroid.tileprovider.MapTilePreCache
+   org.osmdroid.util.UrlBackoff
+--- 被裁掉的类里，属于本项目代码的 ---
+   com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences$saveQrSubmitConfirmed$2
+   com.example.course_schedule_for_chd_v002.di.NetworkModuleKt$$ExternalSyntheticLambda1
+   com.example.course_schedule_for_chd_v002.service.checkin.FullScreenAlertActivity$$ExternalSyntheticLambda2
+   com.example.course_schedule_for_chd_v002.service.checkin.FullScreenAlertActivity$$ExternalSyntheticLambda5
+   com.example.course_schedule_for_chd_v002.service.checkin.FullScreenAlertActivity$$ExternalSyntheticLambda7
+   com.example.course_schedule_for_chd_v002.service.checkin.FullScreenAlertActivity$$ExternalSyntheticOutline1
+   com.example.course_schedule_for_chd_v002.service.checkin.polling.ClassWindowScheduler$$ExternalSyntheticLambda1
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter$Result
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter$Result$AlreadyClosed
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter$Result$Network
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter$Result$QrExpired
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter$Result$Rejected
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter$Result$SessionExpired
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter$Result$Submitted
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter$submit$2
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitterKt
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrPayloadParser
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrPayloadParser$ParseResult
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrPayloadParser$ParseResult$Invalid
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrPayloadParser$ParseResult$ParsedQrPayload
+   com.example.course_schedule_for_chd_v002.ui.navigation.AppNavigationKt$$ExternalSyntheticLambda16
+   com.example.course_schedule_for_chd_v002.ui.navigation.AppNavigationKt$$ExternalSyntheticLambda27
+   com.example.course_schedule_for_chd_v002.ui.navigation.AppNavigationKt$AppNavigation$6$1$9$1$1$1
+   com.example.course_schedule_for_chd_v002.ui.navigation.AppNavigationKt$AppNavigation$6$1$9$1$1$1$emit$1
+   com.example.course_schedule_for_chd_v002.ui.navigation.AppNavigationKt$AppNavigation$6$1$9$2$1$1
+   com.example.course_schedule_for_chd_v002.ui.navigation.AppNavigationKt$AppNavigation$6$1$9$3$1
+   com.example.course_schedule_for_chd_v002.ui.navigation.Screen$QrSubmit
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda33
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda34
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda41
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda47
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda48
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda49
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda55
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda64
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda67
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda70
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda78
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreenKt$$ExternalSyntheticLambda79
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.ComposableSingletons$CheckInAssistScreenKt$$ExternalSyntheticLambda32
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.ComposableSingletons$TronClassConnectScreenKt$$ExternalSyntheticLambda6
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.ManualScreenKt$$ExternalSyntheticLambda5
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.TronClassConnectViewModel$resolveOrg$1
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.CameraQrAnalyzer
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.ComposableSingletons$QrScanTestScreenKt
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.ComposableSingletons$QrScanTestScreenKt$$ExternalSyntheticLambda3
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.ComposableSingletons$QrSubmitScreenKt
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.ComposableSingletons$QrSubmitScreenKt$$ExternalSyntheticLambda2
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrScanTestScreenKt
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrScanTestScreenKt$$ExternalSyntheticLambda10
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrScanTestScreenKt$$ExternalSyntheticLambda2
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrScanTestScreenKt$$ExternalSyntheticLambda5
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrScanTestScreenKt$$ExternalSyntheticLambda8
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrScanTestScreenKt$QrScanTestScreen$1$1
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrScanTestScreenKt$QrScanTestScreen$2$1
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrScanTestScreenKt$QrScanTestScreen$lambda$35$lambda$34$$inlined$onDispose$1
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrScanTestScreenKt$cameraProvider$2$1
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitScreenKt
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitScreenKt$$ExternalSyntheticLambda13
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitScreenKt$$ExternalSyntheticLambda6
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitScreenKt$$ExternalSyntheticLambda7
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitScreenKt$QrSubmitScreen$3$1
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitViewModel$1
+   com.example.course_schedule_for_chd_v002.ui.screens.schedule.ScheduleViewModel$onWeekSelected$1$cachedDisplayCourses$1
+   com.example.course_schedule_for_chd_v002.util.SpikeProbeAlways
+--- 被裁掉的第三方类：2618 个，按包前缀汇总 ---
+    1184  com.google.android.gms
+     366  androidx.camera.camera2.pipe
+     155  androidx.camera.core.impl
+     145  androidx.camera.camera2.compat
+     111  com.google.android.datatransport
+      84  androidx.camera.camera2.impl
+      48  androidx.camera.camera2.adapter
+      42  androidx.camera.core.processing
+      36  androidx.camera.core.internal
+      32  androidx.camera.camera2.config
+      25  com.google.mlkit.common
+      25  com.google.mlkit.vision
+      18  androidx.camera.core.featuregroup
+      18  com.google.photos.vision
+      17  com.google.firebase.components
+--- 新包里仍在的二维码与数字码相关类 ---
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.AutoCheckInResult$Skipped$QrDetected
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.ComposableSingletons$NumberConfirmActivityKt
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeActionReceiver
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeActionReceiver$Companion
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeActionReceiver$Companion$performSubmitAndNotify$1
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeActionReceiver$onReceive$1
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeActionReceiverKt
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Companion
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result$AlreadyClosed
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result$Network
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result$Rejected
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result$SessionExpired
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result$Submitted
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result$WrongCode
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$submit$2
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberConfirmActivity
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberConfirmActivity$$ExternalSyntheticLambda0
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberConfirmActivity$$ExternalSyntheticLambda3
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberConfirmActivity$$ExternalSyntheticLambda5
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberConfirmActivity$Companion
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter$Companion
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitUiState
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitViewModel
+
+===== S4b: 调试包侧能否编译 =====
+S4b gradle exit=0
+BUILD SUCCESSFUL in 5s
+7 actionable tasks: 2 executed, 5 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.4.1/userguide/configuration_cache_enabling.html
+===== S4 DONE =====

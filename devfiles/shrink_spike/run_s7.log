@@ -1,0 +1,26 @@
+===== S7A: 主工作树原样 =====
+运行目录: /private/tmp/chd_spike/S7A
+gradle exit=0
+BUILD SUCCESSFUL in 33s
+26 actionable tasks: 26 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.4.1/userguide/configuration_cache_enabling.html
+结果文件 51 个；用例 474；失败 0；错误 0；跳过 0
+
+===== S7B: 入口隔开后 =====
+S4 补丁已打上
+   app/src/main/java/com/example/course_schedule_for_chd_v002/ui/navigation/AppNavigation.kt
+   app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/CheckInAssistScreen.kt
+   app/src/main/AndroidManifest.xml
+   app/src/debug/kotlin/com/example/course_schedule_for_chd_v002/ui/navigation/QrRoutes.kt
+   app/src/release/kotlin/com/example/course_schedule_for_chd_v002/ui/navigation/QrRoutes.kt
+   app/src/debug/kotlin/com/example/course_schedule_for_chd_v002/util/BuildFlags.kt
+   app/src/release/kotlin/com/example/course_schedule_for_chd_v002/util/BuildFlags.kt
+   app/src/debug/AndroidManifest.xml
+S5 补丁已打上
+运行目录: /private/tmp/chd_spike/S7B
+gradle exit=0
+BUILD SUCCESSFUL in 15s
+26 actionable tasks: 26 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.4.1/userguide/configuration_cache_enabling.html
+结果文件 51 个；用例 474；失败 0；错误 0；跳过 0
+===== S7 DONE =====

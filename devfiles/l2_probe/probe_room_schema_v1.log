@@ -1,0 +1,32 @@
+[自检通过] 在隔离副本里操作: /private/tmp/chd_l2_probe/S1
+[改动完成] exportSchema = true；ksp room.schemaLocation 已加
+===== 只跑调试包的 KSP 任务 =====
+Starting a Gradle Daemon (subsequent builds will be faster)
+
+> Configure project :app
+WARNING: The option setting 'android.disallowKotlinSourceSets=false' is experimental.
+The current default is 'true'.
+
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:processDebugNavigationResources
+> Task :app:parseDebugLocalResources
+> Task :app:generateDebugRFile
+> Task :app:kspDebugKotlin
+
+BUILD SUCCESSFUL in 11s
+6 actionable tasks: 6 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.4.1/userguide/configuration_cache_enabling.html
+gradle 退出码: 0
+===== 生成的结构文件 =====
+app/schemas/com.example.course_schedule_for_chd_v002.data.local.database.AppDatabase/5.json
+[结果] 结构文件已生成
+文件行数: 255
+包含的建表语句数: 4
+"tableName": "checkin_history"
+"tableName": "checkin_locations"
+"tableName": "courses"
+"version": 5
+脚本退出码: 0

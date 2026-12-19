@@ -1,0 +1,67 @@
+Starting a Gradle Daemon, 4 stopped Daemons could not be reused, use --status for details
+
+> Configure project :app
+WARNING: The option setting 'android.disallowKotlinSourceSets=false' is experimental.
+The current default is 'true'.
+
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:processDebugNavigationResources
+> Task :app:javaPreCompileDebug
+> Task :app:parseDebugLocalResources
+> Task :app:mapDebugSourceSetPaths
+> Task :app:checkDebugAarMetadata
+> Task :app:compileDebugNavigationResources
+> Task :app:generateDebugRFile
+> Task :app:mergeDebugResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:javaPreCompileDebugUnitTest
+> Task :app:processDebugManifestForPackage
+> Task :app:processDebugResources
+> Task :app:kspDebugKotlin
+
+> Task :app:compileDebugKotlin
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/data/local/database/AppDatabase.kt:154:25 Type argument for reified type parameter 'T' was inferred to the intersection of ['Comparable<*>?' & 'Serializable?']. Reification of an intersection type results in the common supertype being used. This may lead to subtle issues and an explicit type argument is encouraged. This will become an error in a future release.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/data/local/database/AppDatabase.kt:244:25 Type argument for reified type parameter 'T' was inferred to the intersection of ['Comparable<*>?' & 'Serializable?']. Reification of an intersection type results in the common supertype being used. This may lead to subtle issues and an explicit type argument is encouraged. This will become an error in a future release.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/service/checkin/polling/PollingService.kt:226:55 Condition is always 'true'.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/CourseReportDialog.kt:179:25 'fun Divider(modifier: Modifier = ..., thickness: Dp = ..., color: Color = ...): Unit' is deprecated. Renamed to HorizontalDivider.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/CourseReportDialog.kt:257:25 'fun Divider(modifier: Modifier = ..., thickness: Dp = ..., color: Color = ...): Unit' is deprecated. Renamed to HorizontalDivider.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/CourseReportDialog.kt:300:41 'fun Divider(modifier: Modifier = ..., thickness: Dp = ..., color: Color = ...): Unit' is deprecated. Renamed to HorizontalDivider.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/SettingsDrawer.kt:209:44 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/SettingsDrawer.kt:234:44 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/SettingsDrawer.kt:260:44 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/SettingsDrawer.kt:305:9 'fun Divider(modifier: Modifier = ..., thickness: Dp = ..., color: Color = ...): Unit' is deprecated. Renamed to HorizontalDivider.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/SettingsDrawer.kt:405:48 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/SettingsDrawer.kt:738:9 'fun Divider(modifier: Modifier = ..., thickness: Dp = ..., color: Color = ...): Unit' is deprecated. Renamed to HorizontalDivider.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/WeekSelector.kt:52:44 'val Icons.Filled.KeyboardArrowLeft: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowLeft.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/WeekSelector.kt:86:44 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/CheckInAssistScreen.kt:801:30 'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes MenuAnchorType and enabled parameters.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/LocationEditorSheet.kt:303:30 'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes MenuAnchorType and enabled parameters.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/LocationEditorSheet.kt:395:30 'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes MenuAnchorType and enabled parameters.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/MapPickerScreen.kt:3:8 'class PreferenceManager : Any' is deprecated. Deprecated in Java.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/MapPickerScreen.kt:118:31 'class PreferenceManager : Any' is deprecated. Deprecated in Java.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/MapPickerScreen.kt:118:49 'static fun getDefaultSharedPreferences(p0: Context!): SharedPreferences!' is deprecated. Deprecated in Java.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/login/WebViewScreen.kt:252:29 'var databaseEnabled: Boolean' is deprecated. Deprecated in Java.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/schedule/ScheduleScreen.kt:252:26 'val LocalLifecycleOwner: ProvidableCompositionLocal<LifecycleOwner>' is deprecated. Moved to lifecycle-runtime-compose library in androidx.lifecycle.compose package.
+w: file:///private/tmp/chd_spike/S7A/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/schedule/ScheduleScreen.kt:492:50 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+
+> Task :app:compileDebugJavaWithJavac NO-SOURCE
+> Task :app:processDebugJavaRes
+> Task :app:bundleDebugClassesToRuntimeJar
+> Task :app:bundleDebugClassesToCompileJar
+> Task :app:kspDebugUnitTestKotlin
+> Task :app:compileDebugUnitTestKotlin
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processDebugUnitTestJavaRes
+OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+> Task :app:testDebugUnitTest
+
+BUILD SUCCESSFUL in 33s
+26 actionable tasks: 26 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.4.1/userguide/configuration_cache_enabling.html

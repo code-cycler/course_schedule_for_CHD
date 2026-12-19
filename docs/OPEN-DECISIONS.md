@@ -10,7 +10,7 @@
 > - getStudentId 用错 URL 拿 500（"获取其他学期"长期失败、误报 Cookie 过期）— 2026-07-13 修复。`getStudentId()` 原 GET `courseTableForStd!courseTable.action`（须 POST），改 GET `courseTableForStd.action`（不带感叹号）。详见 [SEMESTER-SWITCH.md](./SEMESTER-SWITCH.md)「getStudentId 坑」。
 > - POST `!courseTable.action` 缺 `setting.kind=std` 致 500（`Resource type:null`）— 2026-07-14 修复。`getCourseTableHtml` formBuilder 加 `.add("setting.kind", "std")`。详见 [SEMESTER-SWITCH.md](./SEMESTER-SWITCH.md)「setting.kind 坑」。
 > - ScheduleViewModelTest 套件腐烂（原基于 v37/v61 旧 API、整个类 @Ignore）— 2026-07 重写（commit 419ea3c），基于当前 API，7 个 @Test 全绿，去掉 @Ignore。
-> - LoginScreen + 表单登录死代码 — 2026-06 删除（`LoginScreen.kt` / `CasApi.kt` / `CasLoginPage.kt` + `LoginViewModel` 表单方法 + `ICourseRepository.login` + `LoginResult` + 对应测试）。命令行编译验证通过。
+> - LoginScreen + 表单登录死代码 — 2026-06 删除（`LoginScreen.kt` / `CasApi.kt` / `CasLoginPage.kt` + `LoginViewModel` 表单方法 + `ICourseRepository.login` + `LoginResult` + 对应测试）。命令行编译验证通过。**〔2026-12-18 订正〕** 2026-07-12 一次合并修复（提交 `b7e44b5`）把 `CasApi.kt`、`CasLoginPage.kt`、`CasAuthTest.kt` 与 `ICourseRepository.login` 带回，界面层未回归，本条记录此后失实。现状处置见 [ADR-0016](./adr/0016-silent-relogin-launch.md)：作底子改造为静默重登。
 > - AGP 9.0 命令行构建失败 — 2026-06 解决。根因：Gradle daemon 缓存了旧 JVM 的代理配置（`127.0.0.1:7890`）；处置：`./gradlew --stop` 重启 daemon + `settings.gradle.kts` 加阿里云镜像 + 补 `local.properties`（SDK 路径，gitignore）。
 > - 重启后"获取其他学期"提示登录已过期 — 2026-07-14 修复（v113）。根因：OkHttp `cookieStore` 纯内存重启丢 + 登录未 `CookieManager.flush()` 写盘。处置：`syncFromWebView` 内 `flush()` + ScheduleRoot 跳板启动同步 + `fetchSpecifiedSemester` 前兜底同步。详见 [SEMESTER-SWITCH.md](./SEMESTER-SWITCH.md)「cookie 持久化坑」。
 > - 非当前学期表头日期错 — 2026-07-14 修复（v113）。根因：`semesterStartDate` 全局单值只存当前学期的，`fetchSpecifiedSemester` 不存指定学期开始日期。处置：删 `fetchSpecifiedSemester` 的 `saveCurrentSemester`；`ScheduleViewModel` 判断 `semester == currentSemester`，非当前学期 `weekStartDate=null`+`actualCurrentWeek=null`（表头只显示周几）。详见 [SEMESTER-SWITCH.md](./SEMESTER-SWITCH.md)「非当前学期表头日期坑」。
@@ -42,6 +42,8 @@
 ## 静默同步更新检测覆盖率受 cookie 存活窗口限制 — 预期管理已落文档，实际覆盖率待实测
 
 **Status:** deferred（grill-W01 Q2，2026-09-13）
+**2026-12-18 更新：** 决策层面已解决——静默重登启动（[ADR-0016](./adr/0016-silent-relogin-launch.md)）解除登录态时效限制；同时给静默同步加命中率留痕，一个月后回看数据。实现与回看见 [TODO.md](../TODO.md)「借鉴 MyCHU 改进与签到收缩」节。下方 deferred 时期的原文保留。
+**2026-12-18 契约层更新：** 重登救不回时（需要验证码、密码错误、登录页改版），课表页给一条可关闭的轻提示，不再完全静默；网络异常仍然静默。这修订了下方「静默失败语义不变」的占位做法。留痕落在独立小文件，按天数保留不少于 35 天，随日志导出。回看日期 2027-01-18。见 [契约层文档](../harness/design/mychu-lessons/L1-contract-mychu-lessons.md) §2.1 与 §2.2。
 **Why deferred:** cannot anticipate（CAS session 实际存活时长未知——数小时到数天不等，且教务系统策略可变）。v113 修的只是「cookie 重启不丢」，session 时效本身无法由 App 延长。
 **Current placeholder:** 设计已按用户裁决落地预期管理——L0 风险节说明「覆盖率取决于 cookie 存活窗口，冷启动多为静默 no-op」+ 设置开关文案「需近期登录过教务系统后生效」（TODO R2）。静默失败语义不变（无 toast/无引导）。
 **Reversibility:** 高——若实测覆盖率过低，可改「过期轻提示引导重登」（破坏静默）或接受现状，纯行为开关级改动。
@@ -108,6 +110,7 @@
 ## A2' 观察期计数（ADR-0008/0010：连续两次真实课堂成功）— 雷达 1/2
 
 **Status:** deferred（计数跟踪）
+**2026-12-18 更新：** 范围冻结（[ADR-0015](./adr/0015-checkin-scope-freeze.md)）后，数字与二维码的计数关闭，只跟踪雷达。雷达链保留三条验收：雷达第二次真实课堂成功、在场超范围坐标的降级提醒、本部校区锚点校准。
 **Why deferred:** ADR-0010 决策 6 要求数字/雷达链各需连续两次真实课堂成功；2026-11-03 雷达首验通过（669129 SUBMITTED，v150 匹配桥修复前靠节次推断兜底命中）。
 **Current placeholder:** 雷达 1/2；数字 0/2（链路悬置）。下次真实课堂雷达点名自动提交成功即满 2；失败则重计并按日志归因。
 **Reversibility:** 观察期计数本身无回退语义。
@@ -118,6 +121,7 @@
 ## 同学间数字码共享广播机制 — 用户悬置（构想已记录）
 
 **Status:** deferred（2026-11-03 feature-number-checkin-boundary W00 补充声明：用户构想，「具体方案后续再考虑」）
+**2026-12-18 更新：** 数字链已随范围冻结（[ADR-0015](./adr/0015-checkin-scope-freeze.md)）停止开发。本构想维持悬置留痕，探针观测继续；解冻前提是用户先裁决解冻范围。
 **Why deferred:** 设计要素全未定——通信载体（服务器中转 / P2P）、隐私边界（谁可见谁的码）、滥用防线（外班蹭签、假码污染）、可靠性；且属多用户协作功能，与现有纯单机架构差异大。
 **Current placeholder:** 仅构想留痕：在场同学经本 App 上报本课数字码 → 通信同步到其他 App 实例 → 代提交。TODO.md 已记设计连接项；不动工、不预先设计，等用户发起。
 **Reversibility:** 高——纯新方向，零现有代码依赖。
@@ -128,6 +132,7 @@
 ## api_version 降级旁路观测 — student_rollcalls 旧版本参数（数字码泄漏残留检查）
 
 **Status:** deferred（观测项；2026-11-03 feature-number-checkin-boundary W00 补充声明指令加入）
+**2026-12-18 更新：** 探针保留（[ADR-0015](./adr/0015-checkin-scope-freeze.md) 决策 4），本观测继续。范围冻结后即使发现旁路也不动工，只留痕。
 **Why deferred:** 只能在真实数字签到窗口内观测（平时无进行中签到可读）；THU 情报提示厂商级修补通常覆盖版本面，预期大概率仍 null——价值 = 低成本排除「版本共存期旧接口漏修」这一最常见遗留旁路形态。
 **Current placeholder:** 下次真实数字签到时，探针对 `student_rollcalls` 附旧 `api_version` 参数 GET 一次（只读 GET、每 rollcall ≤3 次纪律内、cookie 不入日志）；结果落 [B6](../harness/design/checkin-assist-v2/B6-number-checkin-boundary-research.md) 补记。人工情报源并行：[THU repo Issues](https://github.com/hot-YUser/auto-rollcall-thu-tronclass/issues)（公告明示「重大发现欢迎开 Issue」；不做自动监控，人工偶发查看）。
 **Reversibility:** 观测项无回退语义。
@@ -148,7 +153,38 @@
 ## 假设 K（二维码 data 学生端可见性）— 优先级上调（THU 情报）— QR 链已启动（兜底链不等 K）
 
 **Status:** deferred（裁决项维持 pending；2026-11-03 晚 `feature-qr-checkin-export-ui` L0 W00 要点 2：THU 情报 = 预期管理不提前否决，QR 主体交付改为兜底链先行——**K 的裁决不再阻塞交付**，见 [ADR-0014](./adr/0014-qr-checkin-launch-export-governance.md)）
+**2026-12-18 更新：** 范围冻结修订了下方占位方案的落点——K 过 → 只记录留痕，自动链不动工；是否解冻由用户另行裁决。探针保留，观测继续（[ADR-0015](./adr/0015-checkin-scope-freeze.md) 决策 4）。
 **Why deferred:** 假设 K 本身 pending 探针数据（v4 L0 假设台账）。**2026-11-03 THU 源码精读补强否证信号**：QR data 由服务器端生成、学生端任何 API 不回传（金钥爆破/AES-HMAC 演算/IDOR/BOLA/340 租户普查全败）；但 CHD 租户未验证，探针数据免费，维持裁决。
 **Current placeholder:** 现有 RollcallProbe 预案已覆盖（新 rollcall 发现即三连探针，QR 签到自然被采 lite/detail/student 形态）——无需改代码。QR 兜底链（拍码/相册/粘贴）按 ADR-0014 决策 1 先行落地；K 过 → 自动链动工 + A2'' QR 计数起算，K 败 → 兜底链即终态（不缩水）。
 **Reversibility:** 高——纯观测 + 条件分支。
 **Trigger — revisit when:** 下次真实二维码签到（探针数据到手即裁决）。
+
+---
+
+## 借鉴 MyCHU 的其余改进项 — 伞形挂起（mychu-lessons 轮未纳入）
+
+**Status:** deferred（2026-12-18，mychu-lessons L0 W00 批量区 B6 整包采纳）
+**Why deferred:** 主线裁决为「可靠性优先」——这些项不直接提升课表数据常新或雷达自动签到的可用性，本轮不投入。
+**Current placeholder:** 清单与每项的重访触发条件见 [R1 调研报告](../harness/design/mychu-lessons/R1-mychu-benchmark-research.md) §3，共九项：本地编辑分层、节假日调休、提醒与导出、首页焦点、换账号清数据、固定东八区、导出互通、自动构建流水线、应用内更新。两点边界：桌面小部件留在 TODO，不进本清单；需要自建服务端的项（远程功能开关、好友课表）不做，也不进本清单（单机架构冲突）。
+**Reversibility:** 高——纯新增方向，零现有代码依赖。
+**Trigger — revisit when:** R1 §3 表中任一项的触发条件出现；或用户发起其中任一项的设计。
+
+---
+
+## 畅课登录凭据明文存在偏好里 — 要不要并入密钥库保护
+
+**Status:** deferred（2026-12-18，mychu-lessons 契约层 W00 批量区 B7 整包采纳）
+**Why deferred:** 范围外——本轮主线是课表常新与雷达签到不掉链，它不属于其中任何一条；目前没有已知的泄露后果。
+**Current placeholder:** `checkin_tronclass_token` 明文存在偏好文件（`UserPreferences.kt:65`）。本轮只给教务密码做密钥库加密，不动它。
+**Reversibility:** 高——沿用为教务密码新增的凭据存储即可，纯新增改动。
+**Trigger — revisit when:** 用户提出要把畅课凭据也加密；或发现导出物里带出了畅课凭据。
+
+---
+
+## 导出日志不打码，日常日志里出现过教务会话标识 — 要不要导出前统一打码
+
+**Status:** deferred（2026-12-18，mychu-lessons 契约层 W00 批量区 B7 整包采纳）
+**Why deferred:** 范围外；打码规则要逐类定，属于脱敏边界，`delegation.md` 把脱敏导出边界列为永不下放的禁区。
+**Current placeholder:** 导出器原样导出运行日志。新代码（静默重登链路）只写结果分类，不写凭据与响应原文，由 [契约层文档](../harness/design/mychu-lessons/L1-contract-mychu-lessons.md) §2.1 的日志红线约束。
+**Reversibility:** 高——加一个导出前的打码步骤即可。
+**Trigger — revisit when:** 要把日志发给别人排查之前；或用户提出。

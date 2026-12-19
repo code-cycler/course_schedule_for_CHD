@@ -1,6 +1,6 @@
 # ADR 0014：QR 签到链正式启动 + 签到数据导出治理（脱敏红线）
 
-**状态：** Accepted（2026-11-03，design-questionnaire `feature-qr-checkin-export-ui` L0 W00 要点 3/11/18 勾选，要点 3/11 为单向门显式勾选）
+**状态：** Accepted（2026-11-03，design-questionnaire `feature-qr-checkin-export-ui` L0 W00 要点 3/11/18 勾选，要点 3/11 为单向门显式勾选；**2026-12-18 范围冻结：决策 1、2 被 [ADR-0015](./0015-checkin-scope-freeze.md) 取代，决策 3 至 6 继续有效**）
 
 ## 背景
 

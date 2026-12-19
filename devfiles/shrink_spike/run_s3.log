@@ -1,0 +1,22 @@
+补丁已打上: /tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/login/WebViewScreen.kt
+构建配置已改: /tmp/chd_spike/S3/app/build.gradle.kts
+应用名覆盖已建: /tmp/chd_spike/S3/app/src/debug/res/values/strings.xml
+===== S3: 构建「免注入」实验调试包 =====
+S3 gradle exit=0
+
+BUILD SUCCESSFUL in 32s
+38 actionable tasks: 38 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.4.1/userguide/configuration_cache_enabling.html
+APK: app/build/outputs/apk/debug/课程表_CHD_v2.4_debug_20261218_024058.apk
+-rw-r--r--@ 1 miao  staff  52933845 Dec 18 02:40 app/build/outputs/apk/debug/课程表_CHD_v2.4_debug_20261218_024058.apk
+--- 包名与应用名核对 ---
+package: name='com.example.course_schedule_for_chd_v002.spike' versionCode='1' versionName='2.4-spike' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+application-label:'课程表·实验'
+--- 装机前三查 ---
+目标: app/build/outputs/apk/debug/课程表_CHD_v2.4_debug_20261218_024058.apk
+[OK] 条目数 621
+[OK] 无跨 dex 重复类
+[OK] FlowRow 签名与 BOM 2024.09.00（foundation-layout 1.7.x）一致
+全部通过 ✓
+三查 exit=0
+===== S3 DONE =====

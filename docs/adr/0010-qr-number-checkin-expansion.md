@@ -1,6 +1,6 @@
 # ADR 0010：扩展自动签到至数字/二维码（代提交），修订 ADR-0008 对应条款
 
-**状态：** Accepted（2026-10-29，checkin-assist-v4 L0 W00 要点 14 显式勾选；2026-11-03 决策 2「不下发」分支落定 + 决策 4 理由升级，见 [ADR-0013](./0013-number-checkin-remoteinput.md)）
+**状态：** Accepted（2026-10-29，checkin-assist-v4 L0 W00 要点 14 显式勾选；2026-11-03 决策 2「不下发」分支落定 + 决策 4 理由升级，见 [ADR-0013](./0013-number-checkin-remoteinput.md)；**2026-12-18 范围冻结：决策 1、2、3、6 被 [ADR-0015](./0015-checkin-scope-freeze.md) 取代，决策 4、5 继续有效**）
 
 ## 背景
 

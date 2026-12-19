@@ -1,0 +1,84 @@
+Starting a Gradle Daemon (subsequent builds will be faster)
+
+> Configure project :app
+WARNING: The option setting 'android.disallowKotlinSourceSets=false' is experimental.
+The current default is 'true'.
+
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :app:generateDebugResources
+> Task :app:packageDebugResources
+> Task :app:processDebugNavigationResources
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :app:javaPreCompileDebug
+> Task :app:parseDebugLocalResources
+> Task :app:mergeDebugAssets
+> Task :app:generateDebugRFile
+> Task :app:compressDebugAssets
+> Task :app:generateDebugGlobalSynthetics
+> Task :app:desugarDebugFileDependencies
+> Task :app:mapDebugSourceSetPaths
+> Task :app:checkDebugDuplicateClasses
+> Task :app:checkDebugAarMetadata
+> Task :app:compileDebugNavigationResources
+> Task :app:mergeLibDexDebug
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :app:mergeDebugResources
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:mergeDebugJniLibFolders
+> Task :app:processDebugManifestForPackage
+> Task :app:mergeDebugNativeLibs
+> Task :app:validateSigningDebug
+> Task :app:writeDebugAppMetadata
+
+> Task :app:stripDebugDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libbarhopper_v3.so, libimage_processing_util_jni.so, libsurface_util_jni.so. Run with --info option to learn more.
+
+> Task :app:writeDebugSigningConfigVersions
+> Task :app:processDebugResources
+> Task :app:mergeExtDexDebug
+> Task :app:kspDebugKotlin
+
+> Task :app:compileDebugKotlin
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/data/local/database/AppDatabase.kt:154:25 Type argument for reified type parameter 'T' was inferred to the intersection of ['Comparable<*>?' & 'Serializable?']. Reification of an intersection type results in the common supertype being used. This may lead to subtle issues and an explicit type argument is encouraged. This will become an error in a future release.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/data/local/database/AppDatabase.kt:244:25 Type argument for reified type parameter 'T' was inferred to the intersection of ['Comparable<*>?' & 'Serializable?']. Reification of an intersection type results in the common supertype being used. This may lead to subtle issues and an explicit type argument is encouraged. This will become an error in a future release.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/service/checkin/polling/PollingService.kt:226:55 Condition is always 'true'.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/CourseReportDialog.kt:179:25 'fun Divider(modifier: Modifier = ..., thickness: Dp = ..., color: Color = ...): Unit' is deprecated. Renamed to HorizontalDivider.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/CourseReportDialog.kt:257:25 'fun Divider(modifier: Modifier = ..., thickness: Dp = ..., color: Color = ...): Unit' is deprecated. Renamed to HorizontalDivider.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/CourseReportDialog.kt:300:41 'fun Divider(modifier: Modifier = ..., thickness: Dp = ..., color: Color = ...): Unit' is deprecated. Renamed to HorizontalDivider.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/SettingsDrawer.kt:209:44 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/SettingsDrawer.kt:234:44 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/SettingsDrawer.kt:260:44 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/SettingsDrawer.kt:305:9 'fun Divider(modifier: Modifier = ..., thickness: Dp = ..., color: Color = ...): Unit' is deprecated. Renamed to HorizontalDivider.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/SettingsDrawer.kt:405:48 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/SettingsDrawer.kt:738:9 'fun Divider(modifier: Modifier = ..., thickness: Dp = ..., color: Color = ...): Unit' is deprecated. Renamed to HorizontalDivider.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/WeekSelector.kt:52:44 'val Icons.Filled.KeyboardArrowLeft: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowLeft.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/components/WeekSelector.kt:86:44 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/CheckInAssistScreen.kt:801:30 'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes MenuAnchorType and enabled parameters.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/LocationEditorSheet.kt:303:30 'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes MenuAnchorType and enabled parameters.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/LocationEditorSheet.kt:395:30 'fun Modifier.menuAnchor(): Modifier' is deprecated. Use overload that takes MenuAnchorType and enabled parameters.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/MapPickerScreen.kt:3:8 'class PreferenceManager : Any' is deprecated. Deprecated in Java.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/MapPickerScreen.kt:118:31 'class PreferenceManager : Any' is deprecated. Deprecated in Java.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/checkinassist/MapPickerScreen.kt:118:49 'static fun getDefaultSharedPreferences(p0: Context!): SharedPreferences!' is deprecated. Deprecated in Java.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/login/WebViewScreen.kt:268:29 'var databaseEnabled: Boolean' is deprecated. Deprecated in Java.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/schedule/ScheduleScreen.kt:252:26 'val LocalLifecycleOwner: ProvidableCompositionLocal<LifecycleOwner>' is deprecated. Moved to lifecycle-runtime-compose library in androidx.lifecycle.compose package.
+w: file:///private/tmp/chd_spike/S3/app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/schedule/ScheduleScreen.kt:492:50 'val Icons.Filled.KeyboardArrowRight: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.KeyboardArrowRight.
+
+> Task :app:compileDebugJavaWithJavac NO-SOURCE
+> Task :app:processDebugJavaRes
+> Task :app:mergeDebugJavaResource
+> Task :app:dexBuilderDebug
+> Task :app:mergeProjectDexDebug
+> Task :app:packageDebug
+> Task :app:createDebugApkListingFileRedirect
+> Task :app:assembleDebug
+
+> Task :app:renameApk
+[OK] Renamed: /private/tmp/chd_spike/S3/app/build/outputs/apk/debug/课程表_CHD_v2.4_debug_20261218_133446.apk
+
+BUILD SUCCESSFUL in 32s
+38 actionable tasks: 38 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.4.1/userguide/configuration_cache_enabling.html

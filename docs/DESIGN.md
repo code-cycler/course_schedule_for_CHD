@@ -16,7 +16,7 @@
 - 登录要走学校 CAS 单点登录（`ids.chd.edu.cn`），还要处理 Cookie。
 
 **不做什么（非目标）**：
-- 不做账号密码的纯接口登录——CAS 有验证码/风控，纯接口不稳定，**实际登录只走 WebView**（让用户在 WebView 里登录，App 偷取渲染后的 HTML）。
+- 不做账号密码的纯接口登录——CAS 有验证码/风控，纯接口不稳定，**实际登录只走 WebView**（让用户在 WebView 里登录，App 偷取渲染后的 HTML）。〔2026-12-18 修订：静默重登已启动，见 [ADR-0016](./adr/0016-silent-relogin-launch.md)。主登录仍走 WebView；登录态过期后的后台恢复改走纯接口。实现落地时改写本条。〕
 - 不做实时教务（选课、查成绩）——只做课表展示。
 - 不做跨校通用——校区时间表只内置了「渭水 / 本部」两个。
 
@@ -288,6 +288,12 @@ util/                      AppForegroundTracker
 - **页面重组**（E5 破坏式）：六分区 + 手动提交区共 7 分组；四状态只读芯片；开发者选项默认折叠（9 工具藏不删）；ManualScreen 手册 6 节 49 条（controlName/what/whenToUse/result）；真删清单以自适应间隔文案对齐 `adaptiveTickMs` 两档为首。
 - **坑**：`am start --es` 值含空格会被远端 shell 拆参（courseHint 用无空格词）；「导出日志」产物在 `Download/CHD课程表/logs/` 子目录（查顶层 Download 会漏）；uiautomator 滚动方向 = swipe 起点→终点（起点下终点上才是向下滚）。
 - **挂起项**（自然观察）：A2‴ 三入口真实窗口（= 假设 Q 时效裁决）、假设 K 探针（ProbeSampleStore 已接线）、A1‴ 终验（真实 QR 签到 source 运行时取值 = 假设 R）。
+
+## 7⅞′. 借鉴 MyCHU 改进与签到收缩（设计 2026-12-18 至 19，实现未开工）
+
+三层设计见 `harness/design/mychu-lessons/`：[目标层](../harness/design/mychu-lessons/L0-vision-mychu-lessons.md)、[契约层](../harness/design/mychu-lessons/L1-contract-mychu-lessons.md)、[构建层](../harness/design/mychu-lessons/L2-build-mychu-lessons.md)。决策见 [ADR-0015](./adr/0015-checkin-scope-freeze.md)、[ADR-0016](./adr/0016-silent-relogin-launch.md)、[ADR-0017](./adr/0017-course-table-direct-read.md)。实现任务清单在本地功能清单的 F027 至 F050，共 24 条。
+
+设计轮收尾（2026-12-19，用户裁决）：实现期单线程。自用验证不适用，因为设计产物是 App 功能设计，不是工具或模板。对抗压测本轮未做，留到构建层阶段 S1 的四项验证之后，再对实现计划做小范围压测。本节只是占位，完整补记放在实现收尾的阶段 S4。
 
 ## 7. 心智模型（改代码时的地图）
 

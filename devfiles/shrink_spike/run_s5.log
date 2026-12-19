@@ -1,0 +1,59 @@
+S5 补丁已打上
+===== S5a: 二维码与数字码入口都隔开后的正式包 =====
+S5a gradle exit=1
+app/src/release/kotlin/com/example/course_schedule_for_chd_v002/util/BuildFlags.kt:5:27 Unresolved reference 'False'.
+48:* What went wrong:
+49-Execution failed for task ':app:compileReleaseKotlin'.
+50-> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+51-   > Compilation error. See log for more details
+52-
+53-* Try:
+54-> Run with --stacktrace option to get the stack trace.
+55-> Run with --info or --debug option to get more log output.
+56-> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+
+BUILD FAILED in 1s
+33 actionable tasks: 6 executed, 27 up-to-date
+APK: app/build/outputs/apk/release/课程表_CHD_v2.4_release_20261218_024015.apk
+-rw-r--r--@ 1 miao  staff  17513174 Dec 18 02:40 app/build/outputs/apk/release/课程表_CHD_v2.4_release_20261218_024015.apk
+--- 正式包清单里的组件名（看确认页和接收器在不在）---
+--- 和只隔开二维码那一版（S4）逐类对比 ---
+基线类数 13134，新类数 13134，减少 0，新增 0
+--- 新增（应只有实测补丁引入的）---
+--- 被裁掉的类里，属于本项目代码的 ---
+--- 被裁掉的第三方类：0 个，按包前缀汇总 ---
+--- 新包里仍在的二维码与数字码相关类 ---
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.AutoCheckInResult$Skipped$QrDetected
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.ComposableSingletons$NumberConfirmActivityKt
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeActionReceiver
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeActionReceiver$Companion
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeActionReceiver$Companion$performSubmitAndNotify$1
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeActionReceiver$onReceive$1
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeActionReceiverKt
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Companion
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result$AlreadyClosed
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result$Network
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result$Rejected
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result$SessionExpired
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result$Submitted
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result$WrongCode
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$submit$2
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberConfirmActivity
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberConfirmActivity$$ExternalSyntheticLambda0
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberConfirmActivity$$ExternalSyntheticLambda3
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberConfirmActivity$$ExternalSyntheticLambda5
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberConfirmActivity$Companion
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter$Companion
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitUiState
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitViewModel
+
+===== S5b: 调试包侧能否编译 =====
+S5b gradle exit=1
+app/src/debug/kotlin/com/example/course_schedule_for_chd_v002/util/BuildFlags.kt:5:27 Unresolved reference 'True'.
+
+BUILD FAILED in 1s
+7 actionable tasks: 2 executed, 5 up-to-date
+===== S5 DONE =====

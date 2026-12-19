@@ -1,0 +1,799 @@
+{
+ "_说明": "真机实测取到的课表数据对象的结构样本。2026-12-18，荣耀 SER-AN00，免注入。已脱敏：课程名、教师、教室、各类编号全部替换为等长占位符；周位图原样保留。",
+ "unitCounts": 77,
+ "year": 2026,
+ "endAtSat": false,
+ "activities": [
+  [
+   {
+    "teacherId": "XXXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00011111111000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   },
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000000111111000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00011111111000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   },
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000000111111000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XX",
+    "roomName": "XXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000011000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XX",
+    "roomName": "XXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000011000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000011111110000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000011111110000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "01111111100000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "01111111100000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXX",
+    "teacherName": "XX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XX",
+    "roomName": "XXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000011111111110000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXX",
+    "teacherName": "XX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XX",
+    "roomName": "XXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000011111111110000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXX",
+    "teacherName": "XX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XX",
+    "roomName": "XXXXXXXXXXXXXX",
+    "vaildWeeks": "00000001111011111000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXX",
+    "teacherName": "XX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XX",
+    "roomName": "XXXXXXXXXXXXXX",
+    "vaildWeeks": "00000001111011111000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00011111111000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   },
+   {
+    "teacherId": "XXXX",
+    "teacherName": "XX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXX",
+    "roomName": "XXXXXXX",
+    "vaildWeeks": "00000000000000000100000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   },
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000000111111000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00011111111000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   },
+   {
+    "teacherId": "XXXX",
+    "teacherName": "XX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXX",
+    "roomName": "XXXXXXX",
+    "vaildWeeks": "00000000000000000100000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   },
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000000111111000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000011111110000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   },
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "01111111100000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000011111110000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   },
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "01111111100000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXX",
+    "teacherName": "XXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXX",
+    "roomName": "XXXXXXX",
+    "vaildWeeks": "00011111110000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXX",
+    "teacherName": "XXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXX",
+    "roomName": "XXXXXXX",
+    "vaildWeeks": "00011111110000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXX",
+    "teacherName": "XXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXX",
+    "roomName": "XXXXXXX",
+    "vaildWeeks": "00011111110000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [
+   {
+    "teacherId": "XXXX",
+    "teacherName": "XX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XX",
+    "roomName": "XXXXXXXXXXXXXX",
+    "vaildWeeks": "00000001111111111000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXX",
+    "teacherName": "XX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XX",
+    "roomName": "XXXXXXXXXXXXXX",
+    "vaildWeeks": "00000001111111111000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXX",
+    "teacherName": "XX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XX",
+    "roomName": "XXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000011101100010000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXX",
+    "teacherName": "XX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XX",
+    "roomName": "XXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000011101100010000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XX",
+    "roomName": "XXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000011000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XX",
+    "roomName": "XXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000011000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [],
+  [],
+  [],
+  [
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XX",
+    "roomName": "XXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000011000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XX",
+    "roomName": "XXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000011000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000011111110000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000011111110000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00011111111000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   },
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000000111111000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00011111111000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   },
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "00000000000111111000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "01111111100000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [
+   {
+    "teacherId": "XXXXXXXXXX",
+    "teacherName": "XXXXXXXXXXXXXXXXXXXX",
+    "courseId": "XXXXXXXXXXXXXXXXXX",
+    "courseName": "XXXXXXXXXXXXXXXXXXXX",
+    "lessonNo": "XXXXXXXXXXX",
+    "roomId": "XXXX",
+    "roomName": "XXXXXXXXXXXXXXXXXXXX",
+    "vaildWeeks": "01111111100000000000000000000000000000000000000000000",
+    "taskId": null,
+    "remark": "",
+    "assistantName": "",
+    "experiItemName": ""
+   }
+  ],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  [],
+  []
+ ],
+ "marshalContents": [
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  null,
+  null,
+  null,
+  null,
+  null,
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  null,
+  null,
+  null,
+  null,
+  null,
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  null,
+  null,
+  null,
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null
+ ]
+}

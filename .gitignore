@@ -139,6 +139,8 @@ credentials/
 # ================================
 .claude/
 .codex/
+.zcode/
+.video_agent/
 
 # ================================
 # 其他
@@ -156,3 +158,10 @@ user_report/
 
 *.dm
 devfiles/.zcode/
+
+# 本地实测材料：默认不入库，只放行已脱敏的两处（其中的日志也放行）
+devfiles/*
+!devfiles/l2_probe/
+!devfiles/shrink_spike/
+!devfiles/l2_probe/*.log
+!devfiles/shrink_spike/*.log

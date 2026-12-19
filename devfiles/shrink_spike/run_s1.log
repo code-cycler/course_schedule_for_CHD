@@ -1,0 +1,14 @@
+===== S1: 相机层挪到调试源集后，正式包编译在哪断 =====
+S1 gradle exit=1
+接缝错误行数: 4
+--- 按文件汇总（次数 文件）---
+   4 app/src/main/java/com/example/course_schedule_for_chd_v002/ui/navigation/AppNavigation.kt
+--- 错误类型汇总 ---
+   4 Unresolved reference '…'.
+
+--- S1b: 调试包侧能否编译（文件在调试源集、依赖只在调试包）---
+S1b gradle exit=0
+BUILD SUCCESSFUL in 17s
+7 actionable tasks: 7 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.4.1/userguide/configuration_cache_enabling.html
+===== S1 DONE =====

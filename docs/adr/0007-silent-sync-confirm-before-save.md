@@ -1,6 +1,6 @@
 # ADR 0007：启动静默同步「先展示后确认」（检测到差异不自动入库）
 
-**状态：** Accepted（2026-09-13，ux-perf-export L0 闸门用户裁决 + L1 契约确认）
+**状态：** Accepted（2026-09-13，ux-perf-export L0 闸门用户裁决 + L1 契约确认）。〔2026-12-18 修订注：静默重登启动后，「登录过期且重登救不回」改为课表页一条可关闭的轻提示，其余失败（无更新、网络异常）仍然静默。见 [ADR-0016](./0016-silent-relogin-launch.md)「契约层细化」与 [mychu-lessons 契约层文档](../../harness/design/mychu-lessons/L1-contract-mychu-lessons.md) §2.1〕
 
 ## 背景
 

@@ -1,0 +1,271 @@
+# 实验包相对主工作树的全部改动（构建于 2026-12-18 02:40）
+# 用途：免注入对照实验。包名加 .spike 后缀，与日常应用并装。
+
+--- app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/login/WebViewScreen.kt	2026-07-12 11:42:44
++++ app/src/main/java/com/example/course_schedule_for_chd_v002/ui/screens/login/WebViewScreen.kt	2026-12-18 02:40:25
+@@ -15,7 +15,9 @@
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+ import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.PaddingValues
+ import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.height
+ import androidx.compose.foundation.layout.WindowInsets
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.fillMaxSize
+@@ -39,6 +41,7 @@
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.DisposableEffect
+ import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateListOf
+ import androidx.compose.runtime.mutableStateOf
+ import androidx.compose.runtime.remember
+ import androidx.compose.runtime.setValue
+@@ -111,6 +114,13 @@
+     // [v73 fix5] 新增：首页是否已重新加载（用于让 shouldInterceptRequest 能拦截到首页）
+     var homePageReloaded by remember { mutableStateOf(false) }
+ 
++    // 【实验包专用】免注入开关与诊断结果（只在实验包里有，不进主工作树）
++    var noInject by remember { mutableStateOf(false) }
++    var spikeHome by remember { mutableStateOf("") }
++    var spikeReport by remember { mutableStateOf("") }
++    // 加载失败的资源（地址 + 错误码），显示在底部结果区，免得为了看结论还得连电脑
++    val spikeFailures = remember { mutableStateListOf<String>() }
++
+     // Edge 浏览器 User-Agent (桌面版)
+     val edgeUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0"
+ 
+@@ -180,6 +190,20 @@
+                             modifier = Modifier.padding(top = 2.dp)
+                         )
+                     }
++                }
++
++                // 【实验包专用】免注入开关
++                Button(
++                    onClick = { noInject = !noInject },
++                    enabled = !isLoading,
++                    colors = ButtonDefaults.buttonColors(
++                        containerColor = if (noInject) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondaryContainer,
++                        contentColor = if (noInject) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onSecondaryContainer
++                    ),
++                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
++                    modifier = Modifier.height(28.dp)
++                ) {
++                    Text(text = if (noInject) "免注入:开" else "免注入:关", fontSize = 11.sp, maxLines = 1)
+                 }
+ 
+                 // 刷新按钮
+@@ -334,7 +358,17 @@
+                                             currentStep = LoginStep.COURSE_TABLE
+                                             val courseTableUrl = "${Constants.EamsUrls.BASE_URL}eams/courseTableForStd.action"
+                                             WebViewLogger.logNavigation("课表", "加载课表页面: $courseTableUrl")
+-                                            view.loadUrl(courseTableUrl)
++                                            if (noInject) {
++                                                // 【实验包专用】先记首页结论，再跳课表页
++                                                val homeHasWeek = html.contains("本周为") && html.contains("教学周")
++                                                view.evaluateJavascript(SPIKE_ENV_JS) { env ->
++                                                    spikeHome = "首页(免注入): 教学周信息=${if (homeHasWeek) "已渲染" else "未渲染"}，环境=$env"
++                                                    AppLogger.i(TAG_SPIKE, "[首页诊断] $spikeHome")
++                                                    view.loadUrl(courseTableUrl)
++                                                }
++                                            } else {
++                                                view.loadUrl(courseTableUrl)
++                                            }
+                                         }
+                                         return
+                                     }
+@@ -342,6 +376,15 @@
+                                     // [v73] 步骤3：课表页面加载完成 -> 先注入脚本，再动态等待渲染后提取 HTML 并回调
+                                     if (it.contains("courseTableForStd") && currentStep == LoginStep.COURSE_TABLE) {
+                                         WebViewLogger.logSuccess("课表", "课表页面加载完成，注入脚本...")
++                                        if (noInject) {
++                                            // 【实验包专用】免注入：不注入脚本，等页面自己的脚本渲染后出诊断；不回调入库
++                                            WebViewLogger.logSuccess("实验", "课表页面加载完成，免注入，等待渲染后出诊断...")
++                                            currentStep = LoginStep.DONE
++                                            isLoggedIn = true
++                                            val wv = view ?: return
++                                            wv.postDelayed({ runSpikeDiagnostics(wv) { report -> spikeReport = report } }, 300L)
++                                            return
++                                        }
+ 
+                                         // [v73 fix3] 直接使用 evaluateJavascript 注入脚本
+                                         val injectScript = ScriptInjector.getPureJavaScript()
+@@ -372,6 +415,10 @@
+ 
+                             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                                 super.onReceivedError(view, request, error)
++                                if (noInject) {
++                                    AppLogger.i(TAG_SPIKE, "[资源加载失败] 主框=${request?.isForMainFrame == true} code=${error?.errorCode} ${error?.description} url=${request?.url}")
++                                    spikeFailures.add("code=${error?.errorCode} ${request?.url.toString().take(90)}")
++                                }
+                                 if (request?.isForMainFrame == true) {
+                                     isLoading = false
+                                     loadError = "加载失败: ${error?.description}"
+@@ -379,6 +426,14 @@
+                                 }
+                             }
+ 
++                            override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, response: WebResourceResponse?) {
++                                super.onReceivedHttpError(view, request, response)
++                                if (noInject) {
++                                    AppLogger.i(TAG_SPIKE, "[HTTP错误] ${response?.statusCode} ${request?.url}")
++                                    spikeFailures.add("HTTP ${response?.statusCode} ${request?.url.toString().take(90)}")
++                                }
++                            }
++
+                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                 return false
+                             }
+@@ -450,7 +505,13 @@
+                                         }
+ 
+                                         // 注入脚本
+-                                        val modifiedHtml = ScriptInjector.injectIntoHtml(html)
++                                        val modifiedHtml = if (noInject) {
++                                            // 【实验包专用】免注入：首页与课表页原样返回，不塞假环境
++                                            WebViewLogger.logDebug("实验", "免注入：首页与课表页原样返回")
++                                            html
++                                        } else {
++                                            ScriptInjector.injectIntoHtml(html)
++                                        }
+ 
+                                         WebViewLogger.logDebug("拦截", "注入后 HTML 长度: ${modifiedHtml.length}")
+ 
+@@ -506,7 +567,9 @@
+                 .padding(horizontal = 16.dp, vertical = 12.dp)
+         ) {
+             Text(
+-                text = if (isLoggedIn) {
++                text = if (spikeReport.isNotEmpty() || spikeFailures.isNotEmpty()) {
++                    (listOf(spikeHome, spikeReport).filter { it.isNotBlank() } + spikeFailures.takeLast(6).map { "加载失败: $it" }).joinToString("\n")
++                } else if (isLoggedIn) {
+                     "登录成功，正在获取课表数据..."
+                 } else {
+                     "请在上方页面中登录系统，登录成功后将自动获取课表"
+@@ -754,5 +817,104 @@
+     @JavascriptInterface
+     fun onError(message: String, source: String, line: Int) {
+         WebViewLogger.logJsError(message, source, line)
++    }
++}
++
++// ==================== 【实验包专用】免注入对照实验 ====================
++// 以下代码只存在于隔离副本构建的实验包里，不进主工作树。
++// 目的：不塞假环境时，教务首页和课表页能否靠页面自己的脚本渲染，课表数据对象能否直接读。
++
++private const val TAG_SPIKE = "SPIKE_NOINJECT"
++
++/** 环境探针：页面上有没有 jQuery / beangle / underscore */
++private const val SPIKE_ENV_JS = """
++    (function() {
++        try {
++            return JSON.stringify({ jQuery: typeof jQuery, dollar: typeof $, beangle: typeof beangle, underscore: typeof _ });
++        } catch (e) { return 'err:' + e.message; }
++    })();
++"""
++
++/** 课表页诊断脚本：课表数据对象 table0 是否由页面自己的脚本生成 */
++private const val SPIKE_TABLE_JS = """
++    (function() {
++        var r = {};
++        try {
++            r.table0 = (typeof table0 === 'undefined') ? 'undefined' : ((table0 === null) ? 'null' : typeof table0);
++            r.activities = (typeof table0 !== 'undefined' && table0 && table0.activities) ? table0.activities.length : -1;
++            r.activityKeys = (r.activities > 0 && table0.activities[0]) ? Object.keys(table0.activities[0]).join(',') : '';
++            try { r.json = JSON.stringify(table0); } catch (e) { r.jsonErr = e.message; }
++        } catch (e) { r.err = e.message; }
++        try { r.env = { jQuery: typeof jQuery, dollar: typeof $, beangle: typeof beangle, underscore: typeof _ }; } catch (e) {}
++        try {
++            r.td = document.querySelectorAll('td').length;
++            r.scripts = Array.prototype.filter.call(document.scripts, function(s) { return !!s.src; })
++                .map(function(s) { return s.src.replace(/^https?:\/\/[^/]+/, '').slice(0, 70); });
++        } catch (e) {}
++        return JSON.stringify(r);
++    })();
++"""
++
++/** 【实验包专用】课表页诊断：最多等约 16 秒看 table0 何时生成；table0 原样存到缓存目录备查 */
++private fun runSpikeDiagnostics(view: WebView, onReport: (String) -> Unit) {
++    val startedAt = android.os.SystemClock.elapsedRealtime()
++    var attempts = 0
++    val maxAttempts = 15
++    val runnable = object : Runnable {
++        override fun run() {
++            view.evaluateJavascript(SPIKE_TABLE_JS) { raw ->
++                // evaluateJavascript 回传的是「JSON 字符串再被 JSON 编码一次」，先剥掉外层引号
++                val inner = raw?.let {
++                    runCatching { org.json.JSONTokener(it).nextValue() as? String }.getOrNull()
++                } ?: raw.orEmpty()
++                val obj = runCatching { org.json.JSONObject(inner) }.getOrNull()
++                val ready = obj?.let { it.optInt("activities", -1) > 0 } == true
++                if ((obj != null && ready) || attempts >= maxAttempts) {
++                    onReport(formatSpikeReport(view, obj, inner, ready, attempts, android.os.SystemClock.elapsedRealtime() - startedAt))
++                } else {
++                    attempts++
++                    view.postDelayed(this, 1000L)
++                }
++            }
++        }
+     }
++    view.postDelayed(runnable, 1500L)
+ }
++
++private fun formatSpikeReport(
++    view: WebView,
++    obj: org.json.JSONObject?,
++    inner: String,
++    ready: Boolean,
++    attempts: Int,
++    elapsedMs: Long
++): String {
++    if (obj == null) {
++        AppLogger.i(TAG_SPIKE, "[课表页诊断] 脚本返回异常: ${inner.take(300)}")
++        return "课表页: 诊断脚本返回异常 ${inner.take(120)}"
++    }
++    val json = obj.optString("json")
++    val saved = json.isNotEmpty() && runCatching {
++        java.io.File(view.context.cacheDir, "spike_table0.json").writeText(json)
++    }.isSuccess
++    val scripts = obj.optJSONArray("scripts")?.let { arr ->
++        (0 until arr.length()).map { arr.optString(it) }
++    }.orEmpty()
++    val report = buildString {
++        append("课表页(免注入): ")
++        append(if (ready) "页面自己生成了课表数据对象" else "等待超时，课表数据对象未生成")
++        append("（用时 ${elapsedMs / 1000.0} 秒，第 ${attempts + 1} 次检测）\n")
++        append("table0=${obj.opt("table0")}，活动条数=${obj.opt("activities")}，表格单元格=${obj.opt("td")}\n")
++        append("环境=${obj.optJSONObject("env")}\n")
++        append("外链脚本 ${scripts.size} 个: ${scripts.take(8).joinToString(" | ")}")
++        if (json.isNotEmpty()) {
++            append("\ntable0 JSON 长度=${json.length}").append(if (saved) "，已存 cache/spike_table0.json" else "，存文件失败")
++        }
++        obj.optString("activityKeys").takeIf { it.isNotEmpty() }?.let { append("\n活动字段: $it") }
++        obj.optString("err").takeIf { it.isNotEmpty() }?.let { append("\n脚本异常: $it") }
++        obj.optString("jsonErr").takeIf { it.isNotEmpty() }?.let { append("\nJSON 序列化异常: $it") }
++    }
++    AppLogger.i(TAG_SPIKE, "[课表页诊断] $inner")
++    WebViewLogger.logSuccess("实验", report)
++    return report
++}
+--- app/build.gradle.kts	2026-11-03 22:22:46
++++ app/build.gradle.kts	2026-12-18 02:40:25
+@@ -25,6 +25,11 @@
+     }
+ 
+     buildTypes {
++        debug {
++            // 【实验包专用】并装：换包名，不覆盖手机上的日常应用
++            applicationIdSuffix = ".spike"
++            versionNameSuffix = "-spike"
++        }
+         release {
+             // 启用代码压缩和资源压缩
+             isMinifyEnabled = true
+--- /dev/null
++++ app/src/debug/res/values/strings.xml（新增）
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 【实验包专用】桌面上显示成另一个名字，和日常应用区分 -->
+    <string name="app_name">课程表·实验</string>
+</resources>

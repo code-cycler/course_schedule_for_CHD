@@ -1,6 +1,6 @@
 # ADR 0013：数字签到边界定案——「无信息」路径排除实证收口，RemoteInput 手输代提交链启动
 
-**状态：** Accepted（2026-11-03；design-questionnaire `feature-number-checkin-boundary` L0 W00 要点 1/2/4/5/6/7 勾选，入口校准闸门确认 L0 裁决单层 + F2/F3 拆分独立裁决）
+**状态：** Accepted（2026-11-03；design-questionnaire `feature-number-checkin-boundary` L0 W00 要点 1/2/4/5/6/7 勾选，入口校准闸门确认 L0 裁决单层 + F2/F3 拆分独立裁决；**2026-12-18 范围冻结：决策 3、4、5 被 [ADR-0015](./0015-checkin-scope-freeze.md) 取代，决策 6 部分保留**）
 
 ## 背景
 

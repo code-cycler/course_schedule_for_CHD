@@ -1,0 +1,101 @@
+===== S2: 调试开关后面的类，正式包里是否被裁掉 =====
+S2 gradle exit=0
+
+BUILD SUCCESSFUL in 1m 22s
+46 actionable tasks: 7 executed, 39 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.4.1/userguide/configuration_cache_enabling.html
+APK: app/build/outputs/apk/release/课程表_CHD_v2.4_release_20261218_023219.apk
+-rw-r--r--@ 1 miao  staff  25050130 Dec 18 02:32 app/build/outputs/apk/release/课程表_CHD_v2.4_release_20261218_023219.apk
+--- 生效的混淆配置文件 ---
+30:            isMinifyEnabled = true
+31:            isShrinkResources = true
+32:            proguardFiles(
+--- 项目自带 keep 规则 ---
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+-keepattributes *Annotation*
+-assumenosideeffects class android.util.Log {
+    public static *** d(...);
+    public static *** v(...);
+    public static *** i(...);
+}
+-dontwarn java.beans.BeanInfo
+-dontwarn java.beans.FeatureDescriptor
+-dontwarn java.beans.IntrospectionException
+-dontwarn java.beans.Introspector
+-dontwarn java.beans.PropertyDescriptor
+-dontwarn org.yaml.snakeyaml.**
+-dontwarn retrofit2.Platform$Java8
+-keep interface ** extends retrofit2.Call { *; }
+-keepclassmembers,allowshrinking,allowobfuscation class * {
+    @retrofit2.http.* <methods>;
+}
+-keep,allowobfuscation,allowshrinking class retrofit2.Response
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-keep class okhttp3.** { *; }
+-keep interface okhttp3.** { *; }
+-keep class org.jsoup.** { *; }
+-keepclassmembers class org.jsoup.** { *; }
+-keep class com.example.course_schedule_for_chd_v002.data.local.database.entity.** { *; }
+-keep class com.example.course_schedule_for_chd_v002.data.local.database.CourseDao { *; }
+-keep class * extends androidx.room.RoomDatabase
+-keep @androidx.room.Entity class *
+-dontwarn androidx.room.paging.**
+-keep class org.koin.** { *; }
+-keep interface org.koin.** { *; }
+-keep class com.example.course_schedule_for_chd_v002.di.** { *; }
+-keep class com.example.course_schedule_for_chd_v002.CourseApplication { *; }
+-keep class com.example.course_schedule_for_chd_v002.util.CrashHandler { *; }
+-keep class kotlin.** { *; }
+-keep class kotlin.Metadata { *; }
+-dontwarn kotlin.**
+-keepclassmembers class **$WhenMappings {
+    <fields>;
+}
+-keepclassmembers class kotlin.Metadata {
+    public <methods>;
+}
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-keepclassmembers class kotlinx.coroutines.** {
+    volatile <fields>;
+}
+-keep class androidx.datastore.** { *; }
+-dontwarn androidx.compose.**
+-keep class androidx.compose.** { *; }
+-keep class com.example.course_schedule_for_chd_v002.domain.model.** { *; }
+-keep class com.example.course_schedule_for_chd_v002.data.remote.dto.** { *; }
+-keep class **$$serializer { *; }
+-keepclassmembers class **$$serializer {
+    <fields>;
+}
+-keep public class * extends android.view.View {
+--- mapping 里的探针类（期望：Debug 为 0、Always 为 1 以上）---
+Debug:  0
+Always: 3
+--- usage.txt（被裁类清单）里的探针 ---
+com.example.course_schedule_for_chd_v002.util.SpikeProbeAlways:
+com.example.course_schedule_for_chd_v002.util.SpikeProbeDebug
+com.example.course_schedule_for_chd_v002.util.SpikeProbeAlways
+--- mapping 里的相机与扫码类行数 ---
+2150
+--- mapping 里二维码与数字码相关的类 ---
+com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeActionReceiver
+com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeActionReceiverKt
+com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter
+com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberConfirmActivity
+com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter
+com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitterKt
+com.example.course_schedule_for_chd_v002.service.checkin.qr.QrPayloadParser
+com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.CameraQrAnalyzer
+com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrScanTestScreenKt
+com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitScreenKt
+com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitUiState
+com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitViewModel
+--- dex 里的标记字符串（期望：DEBUG_GATED 为 0、ALWAYS 为 1 以上）---
+DEBUG_GATED: 0
+ALWAYS:      1
+--- 基线正式包 dex 里二维码与数字码相关字符串数 ---
+45
+===== S2 DONE =====

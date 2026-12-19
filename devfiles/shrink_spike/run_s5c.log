@@ -1,0 +1,74 @@
+运行目录: /private/tmp/chd_spike/S1
+调试包专用依赖行数（应为 5）: 7
+===== S5a: 二维码与数字码入口都隔开后的正式包 =====
+S5a gradle exit=0
+BUILD SUCCESSFUL in 24s
+44 actionable tasks: 9 executed, 35 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.4.1/userguide/configuration_cache_enabling.html
+APK: app/build/outputs/apk/release/课程表_CHD_v2.4_release_20261218_024650.apk
+-rw-r--r--@ 1 miao  staff  17480330 Dec 18 02:46 app/build/outputs/apk/release/课程表_CHD_v2.4_release_20261218_024650.apk
+--- 正式包权限里的相机（应为空）---
+--- 正式包清单里本项目与相机、扫码库的组件 ---
+com.example.course_schedule_for_chd_v002.MainActivity
+com.example.course_schedule_for_chd_v002.service.checkin.BootRebindReceiver
+com.example.course_schedule_for_chd_v002.service.checkin.CheckInNotificationListener
+com.example.course_schedule_for_chd_v002.service.checkin.FullScreenAlertActivity
+com.example.course_schedule_for_chd_v002.service.checkin.polling.PollingService
+com.example.course_schedule_for_chd_v002.service.mocklocation.MockLocationService
+--- 映射里相机与扫码库的行数（基线 2150）---
+0
+--- 和只隔开二维码那一版（S4）逐类对比 ---
+基线类数 13134，新类数 13107，减少 31，新增 4
+--- 新增（应只有实测补丁引入的）---
+   androidx.core.app.NotificationCompatBuilder
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.TronClassConnectViewModel$onTokenCaptured$1
+   com.example.course_schedule_for_chd_v002.ui.screens.schedule.ComposableSingletons$ScheduleScreenKt$$ExternalSyntheticLambda14
+   com.example.course_schedule_for_chd_v002.ui.screens.schedule.ScheduleScreenKt$$ExternalSyntheticLambda71
+--- 被裁掉的类里，属于本项目代码的 ---
+   com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences$saveNumberSubmitConfirmed$2
+   com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences$special$$inlined$map$21$2$1
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.ComposableSingletons$NumberConfirmActivityKt
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeActionReceiver
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeActionReceiver$Companion
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeActionReceiver$Companion$performSubmitAndNotify$1
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeActionReceiver$onReceive$1
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeActionReceiverKt
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result$AlreadyClosed
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result$Network
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result$Rejected
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result$SessionExpired
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result$Submitted
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Result$WrongCode
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$submit$2
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberConfirmActivity
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberConfirmActivity$$ExternalSyntheticLambda0
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberConfirmActivity$$ExternalSyntheticLambda3
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberConfirmActivity$$ExternalSyntheticLambda5
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberConfirmActivity$Companion
+   com.example.course_schedule_for_chd_v002.ui.screens.schedule.ComposableSingletons$ScheduleScreenKt$$ExternalSyntheticLambda13
+--- 被裁掉的第三方类：9 个，按包前缀汇总 ---
+       1  androidx.core.app.NotificationCompat$Action$Builder
+       1  androidx.core.app.RemoteInput
+       1  androidx.core.app.RemoteInput$Api20Impl
+       1  androidx.core.app.RemoteInput$Api26Impl
+       1  androidx.core.app.RemoteInput$Builder
+       1  androidx.lifecycle.LifecycleCoroutineScope
+       1  androidx.lifecycle.LifecycleCoroutineScopeImpl
+       1  androidx.lifecycle.LifecycleKt
+       1  androidx.lifecycle.LifecycleOwnerKt
+--- 新包里仍在的二维码与数字码相关类 ---
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.AutoCheckInResult$Skipped$QrDetected
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter
+   com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter$Companion
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter
+   com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter$Companion
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitUiState
+   com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitViewModel
+
+===== S5b: 调试包侧能否编译 =====
+S5b gradle exit=0
+BUILD SUCCESSFUL in 1s
+7 actionable tasks: 2 executed, 5 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.4.1/userguide/configuration_cache_enabling.html
+===== S5 DONE =====
