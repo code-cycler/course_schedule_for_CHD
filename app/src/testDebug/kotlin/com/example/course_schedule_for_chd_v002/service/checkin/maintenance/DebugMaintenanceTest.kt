@@ -35,9 +35,11 @@ class DebugMaintenanceTest {
     private companion object {
         const val TAG = "DebugMaintenance"
         const val CAS_HOST = "ids.chd.edu.cn"
-        const val CAS_ORIGIN = "https://$CAS_HOST"
+        /** 统一认证的登录页地址。读、清它的登录态都要给到这个路径：登录态挂在 /authserver 下，用域根读不到 */
+        const val CAS_LOGIN_URL = "https://$CAS_HOST/authserver/login"
         const val EAMS_HOST = "bkjw.chd.edu.cn"
-        const val EAMS_ORIGIN = Constants.EamsUrls.BASE_URL
+        /** 教务首页地址。教务的登录态挂在 /eams 下 */
+        const val EAMS_HOME_URL = Constants.EamsUrls.HOME_PAGE
         const val TRON_BASE = "https://course-online.chd.edu.cn"
 
         const val FAKE_CAS_COOKIES = "CASTGC=FAKE-CAS-TICKET-HHH; SESSION=FAKE-CAS-SESSION-III"
@@ -48,11 +50,18 @@ class DebugMaintenanceTest {
     private class FakeWebViewCookieStore : DebugMaintenance.WebViewCookieStore {
         val read = mutableListOf<String>()
         val cleared = mutableListOf<String>()
-        var cookies: Map<String, String> = mapOf(CAS_ORIGIN to FAKE_CAS_COOKIES)
+        /**
+         * 键是完整的地址。假实现按地址精确匹配：路径给得不对就取不到、也清不掉，
+         * 和真实存储按路径匹配登录态是一个道理
+         */
+        var cookies: Map<String, String> = mapOf(
+            CAS_LOGIN_URL to FAKE_CAS_COOKIES,
+            EAMS_HOME_URL to "JSESSIONID=FAKE-EAMS-SESSION-KKK"
+        )
 
-        override fun read(origin: String): String? {
-            read += origin
-            return cookies[origin]
+        override fun read(url: String): String? {
+            read += url
+            return cookies[url]
         }
 
         override fun clear(origin: String): Int {
@@ -106,14 +115,15 @@ class DebugMaintenanceTest {
     fun `clearing the eams login state clears exactly the two eams domains`() = runTest {
         val removed = maintenance.clearEamsLoginState()
 
-        assertEquals(2, removed)
+        assertEquals(4, removed)
         // 应用内存里的登录态存储：只清这两个域，不做整体清空
         verify(exactly = 1) { cookieManager.clearForHost(CAS_HOST) }
         verify(exactly = 1) { cookieManager.clearForHost(EAMS_HOST) }
         verify(exactly = 2) { cookieManager.clearForHost(any()) }
         verify(exactly = 0) { cookieManager.clearAll() }
         // 网页控件的登录态存储：同样只清这两个域
-        assertEquals(listOf(CAS_ORIGIN, EAMS_ORIGIN), webViewCookies.cleared)
+        // 地址给到登录态所在的路径
+        assertEquals(listOf(CAS_LOGIN_URL, EAMS_HOME_URL), webViewCookies.cleared)
         assertTrue(webViewCookies.read.isEmpty())
         // 畅课这边什么都不碰
         coVerify(exactly = 0) { prefs.clearTronClassCredential() }
@@ -140,7 +150,7 @@ class DebugMaintenanceTest {
         assertEquals(0, removed)
         coVerify(exactly = 1) { prefs.clearTronClassCredential() }
         coVerify(exactly = 0) { prefs.clearTronClassConnection() }
-        assertEquals(listOf(TRON_BASE), webViewCookies.cleared)
+        assertEquals(listOf("$TRON_BASE/"), webViewCookies.cleared)
         // 教务与身份服务的登录态不归它管
         verify(exactly = 0) { cookieManager.clearForHost(any()) }
         verify(exactly = 0) { cookieManager.clearAll() }
@@ -155,7 +165,7 @@ class DebugMaintenanceTest {
 
         maintenance.clearTronClassLoginState()
 
-        assertEquals(listOf(TRON_BASE), webViewCookies.cleared)
+        assertEquals(listOf("$TRON_BASE/"), webViewCookies.cleared)
     }
 
     @Test
@@ -223,14 +233,33 @@ class DebugMaintenanceTest {
         assertEquals(fakeResult, result)
         assertEquals(TRON_BASE, seenBase)
         assertEquals(FAKE_CAS_COOKIES, seenCas)
-        // 只读统一认证域的登录态，不读别的域，更不清
-        assertEquals(listOf(CAS_ORIGIN), webViewCookies.read)
+        // 只读统一认证域的登录态，不读别的域，更不清。地址要带登录页的路径：用域根读不到 CASTGC
+        assertEquals(listOf(CAS_LOGIN_URL), webViewCookies.read)
         assertTrue(webViewCookies.cleared.isEmpty())
         coVerify(exactly = 0) { prefs.clearTronClassCredential() }
         coVerify(exactly = 0) { prefs.saveTronClassConnection(any(), any()) }
         verify(exactly = 0) { cookieManager.clearForHost(any()) }
         coVerify(exactly = 0) { poller.pollOnce() }
         verifyForbiddenThingsUntouched()
+    }
+
+    // ================ 清除时路径的各层候选 ================
+
+    @Test
+    fun `path candidates cover every level with and without a trailing slash`() {
+        // 教务首页：要覆盖 /eams 下的、/eams/ 下的、根路径下的登录态
+        assertEquals(
+            listOf("/eams/home.action", "/eams/home.action/", "/eams", "/eams/", "/"),
+            pathCandidates("/eams/home.action")
+        )
+        // 统一认证登录页：要覆盖 /authserver 下的登录态
+        assertEquals(
+            listOf("/authserver/login", "/authserver/login/", "/authserver", "/authserver/", "/"),
+            pathCandidates("/authserver/login")
+        )
+        // 只有根路径、或者地址不带路径
+        assertEquals(listOf("/"), pathCandidates("/"))
+        assertEquals(listOf("/"), pathCandidates(""))
     }
 
     // ================ 日志：只记数量与类别 ================
@@ -246,7 +275,7 @@ class DebugMaintenanceTest {
         val messages = loggedMessages()
         assertEquals(
             listOf(
-                "清除教务登录态 清掉 2 个。已登录标记、密码、开关都没动",
+                "清除教务登录态 清掉 4 个。已登录标记、密码、开关都没动",
                 "清除畅课登录态 清掉 0 个。域名、身份服务域、轮询开关都没动",
                 "立即自检 SessionExpired"
             ),

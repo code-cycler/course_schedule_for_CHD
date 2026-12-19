@@ -26,7 +26,10 @@ import java.util.concurrent.TimeUnit
  */
 class TicketChainProbe(
     private val tronClassBaseUrl: String,
-    /** 统一认证域的登录态，按 Cookie 请求头的写法。由调用方在主线程从网页控件的登录态存储里读出来 */
+    /**
+     * [v169] 统一认证域的登录态，按 Cookie 请求头的写法。由调用方在主线程从网页控件的登录态存储里读出来。
+     * 读取时要用会请求到的路径：统一认证的登录态大多挂在 /authserver 路径下，用域根地址读不到
+     */
     private val casCookies: String?,
     client: OkHttpClient? = null,
     /** 日志标签。测试里换成专属的，好把这一次的日志挑出来做金丝雀断言 */
@@ -50,11 +53,24 @@ class TicketChainProbe(
     /** 走不通的原因。名字会进日志，所以只描述类别，不带任何地址 */
     enum class FailReason { NoNextLocation, DomainNotAllowed, InsecureTarget, HopsExhausted, NoResponse }
 
-    data class Result(val hops: List<Hop>, val outcome: Outcome, val reason: FailReason? = null) {
-        /** 屏幕上显示的终态一句话 */
+    data class Result(
+        val hops: List<Hop>,
+        val outcome: Outcome,
+        val reason: FailReason? = null,
+        /** 到统一认证域的那一跳有没有带着它的登录态。不进日志，只给屏幕上的终态文案用 */
+        val casCookiesCarried: Boolean = false
+    ) {
+        /**
+         * 屏幕上显示的终态一句话。
+         * 停在统一认证登录页有两种原因，要分清：没带登录态去，是探测没取到；带了但统一认证不认，才是登录态真的过期
+         */
         fun summary(): String = when (outcome) {
             Outcome.ReachedTronClass -> "终态：走通（${hops.size} 跳）"
-            Outcome.CasLoginPage -> "终态：教务登录态已过期，停在统一认证登录页。先同步一次课表"
+            Outcome.CasLoginPage -> if (casCookiesCarried) {
+                "终态：停在统一认证登录页。带了现有的登录态，但统一认证不认。先同步一次课表再探测"
+            } else {
+                "终态：停在统一认证登录页。这一跳没有带统一认证的登录态，是探测没取到，不是登录态过期"
+            }
             Outcome.ChainFailed -> "终态：走不通（${reason?.let(::text) ?: "原因未知"}）"
             Outcome.NotConfigured -> "终态：未配置畅课域名，先到连接页连一次"
         }
@@ -83,6 +99,7 @@ class TicketChainProbe(
             .addQueryParameter("api_version", API_VERSION)
             .build()
         val hops = mutableListOf<Hop>()
+        var casCookiesCarried = false
 
         for (index in 1..MAX_HOPS) {
             val target = next ?: break
@@ -98,6 +115,7 @@ class TicketChainProbe(
                     if (index == 1) header("X-Requested-With", "XMLHttpRequest")
                     jars[host]?.takeIf { it.isNotEmpty() }?.let { jar ->
                         header("Cookie", jar.entries.joinToString("; ") { "${it.key}=${it.value}" })
+                        if (host == CAS_HOST) casCookiesCarried = true
                     }
                 }
                 .build()
@@ -116,7 +134,7 @@ class TicketChainProbe(
                         response.isSuccessful && host == tronHost ->
                             return finish(hops, Outcome.ReachedTronClass)
                         host == CAS_HOST && response.code == 200 && target.encodedPath.contains(CAS_LOGIN_PATH) ->
-                            return finish(hops, Outcome.CasLoginPage)
+                            return finish(hops, Outcome.CasLoginPage, casCookiesCarried = casCookiesCarried)
                         location == null ->
                             return finish(hops, Outcome.ChainFailed, FailReason.NoNextLocation)
                         else -> {
@@ -147,9 +165,14 @@ class TicketChainProbe(
     }
 
     /** 记终态日志并返回 */
-    private fun finish(hops: List<Hop>, outcome: Outcome, reason: FailReason? = null): Result {
+    private fun finish(
+        hops: List<Hop>,
+        outcome: Outcome,
+        reason: FailReason? = null,
+        casCookiesCarried: Boolean = false
+    ): Result {
         AppLogger.i(tag, "终态 $outcome${reason?.let { " $it" } ?: ""}")
-        return Result(hops, outcome, reason)
+        return Result(hops, outcome, reason, casCookiesCarried)
     }
 
     /**

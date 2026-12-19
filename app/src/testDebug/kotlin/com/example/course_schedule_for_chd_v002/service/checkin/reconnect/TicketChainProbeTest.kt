@@ -250,7 +250,7 @@ class TicketChainProbeTest {
     // ================ 三种不走通的终态 ================
 
     @Test
-    fun `cas login page means the eams login state has expired too`() {
+    fun `stopping at the cas login page while carrying cookies means cas rejected them`() {
         server.enqueue(redirect(302, IDP_LOGIN))
         server.enqueue(redirect(303, CAS_LOGIN, IDP_COOKIE_V1))
         server.enqueue(MockResponse().setResponseCode(200).setBody("<html>login page</html>"))
@@ -259,9 +259,23 @@ class TicketChainProbeTest {
 
         assertEquals(3, result.hops.size)
         assertEquals(Outcome.CasLoginPage, result.outcome)
-        assertTrue(result.summary().startsWith("终态：教务登录态已过期"))
+        assertTrue(result.casCookiesCarried)
+        assertEquals("终态：停在统一认证登录页。带了现有的登录态，但统一认证不认。先同步一次课表再探测", result.summary())
         // 停在登录页，不再往下走
         assertEquals(3, recordedRequests().size)
+    }
+
+    @Test
+    fun `stopping at the cas login page without carrying cookies says so instead of blaming expiry`() {
+        server.enqueue(redirect(302, IDP_LOGIN))
+        server.enqueue(redirect(303, CAS_LOGIN, IDP_COOKIE_V1))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("<html>login page</html>"))
+
+        val result = probe(casCookies = null)
+
+        assertEquals(Outcome.CasLoginPage, result.outcome)
+        assertFalse(result.casCookiesCarried)
+        assertEquals("终态：停在统一认证登录页。这一跳没有带统一认证的登录态，是探测没取到，不是登录态过期", result.summary())
     }
 
     @Test

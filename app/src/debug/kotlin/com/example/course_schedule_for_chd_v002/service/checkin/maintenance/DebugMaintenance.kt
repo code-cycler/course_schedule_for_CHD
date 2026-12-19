@@ -41,11 +41,17 @@ class DebugMaintenance(
 
     /** 网页控件登录态存储的抽象。实现里的读写都放在主线程做（构建层 S3c：读写在主线程执行） */
     interface WebViewCookieStore {
-        /** 读一个域的登录态，按 Cookie 请求头的写法。没有就返回空 */
-        fun read(origin: String): String?
+        /**
+         * 读一个地址能带上的登录态，按 Cookie 请求头的写法。没有就返回空。
+         * 登录态按路径匹配：路径挂在 /authserver 下的，用域根地址读不到。所以入参要给到会请求的路径
+         */
+        fun read(url: String): String?
 
-        /** 清掉一个域的登录态，返回实际清掉的键数 */
-        fun clear(origin: String): Int
+        /**
+         * 清掉一个域的登录态，返回实际清掉的键数。
+         * 入参同样要给到该域登录态所在的路径，比如统一认证的登录页、教务的首页
+         */
+        fun clear(url: String): Int
     }
 
     /**
@@ -59,19 +65,22 @@ class DebugMaintenance(
     suspend fun probeTicketChain(onHop: (TicketChainProbe.Hop) -> Unit): TicketChainProbe.Result {
         val base = prefs.tronClassBaseUrl.first()
         val casCookies = withContext(mainDispatcher) {
-            webViewCookies.read("https://${TicketChainProbe.CAS_HOST}")
+            // 按统一认证登录页的路径读。它的登录态挂在 /authserver 路径下，用域根地址读不到
+            // [v169] 2026-12-20 真机：用域根读，CASTGC 被漏掉，探测空手去了统一认证，被带到登录页
+            webViewCookies.read("https://${TicketChainProbe.CAS_HOST}${TicketChainProbe.CAS_LOGIN_PATH}")
         }
         return withContext(ioDispatcher) { newProbe(base, casCookies, onHop).probe() }
     }
 
     /** 清除教务登录态。返回清掉的键数 */
     suspend fun clearEamsLoginState(): Int {
-        val eamsOrigin = Constants.EamsUrls.BASE_URL
-        val eamsHost = eamsOrigin.toHttpUrlOrNull()?.host ?: return 0
+        val eamsHost = Constants.EamsUrls.BASE_URL.toHttpUrlOrNull()?.host ?: return 0
         cookieManager.clearForHost(TicketChainProbe.CAS_HOST)
         cookieManager.clearForHost(eamsHost)
         val removed = withContext(mainDispatcher) {
-            webViewCookies.clear("https://${TicketChainProbe.CAS_HOST}") + webViewCookies.clear(eamsOrigin)
+            // [v169] 地址要给到登录态所在的路径。用域根读不到键名，也就删不掉（统一认证在 /authserver 下，教务在 /eams 下）
+            webViewCookies.clear("https://${TicketChainProbe.CAS_HOST}${TicketChainProbe.CAS_LOGIN_PATH}") +
+                webViewCookies.clear(Constants.EamsUrls.HOME_PAGE)
         }
         AppLogger.i(TAG, "清除教务登录态 清掉 $removed 个。已登录标记、密码、开关都没动")
         return removed
@@ -85,7 +94,7 @@ class DebugMaintenance(
             return 0
         }
         prefs.clearTronClassCredential()
-        val removed = withContext(mainDispatcher) { webViewCookies.clear(base) }
+        val removed = withContext(mainDispatcher) { webViewCookies.clear("$base/") }
         AppLogger.i(TAG, "清除畅课登录态 清掉 $removed 个。域名、身份服务域、轮询开关都没动")
         return removed
     }
@@ -104,28 +113,56 @@ object AndroidWebViewCookieStore : DebugMaintenance.WebViewCookieStore {
 
     private val manager get() = android.webkit.CookieManager.getInstance()
 
-    override fun read(origin: String): String? = manager.getCookie(origin)?.takeIf { it.isNotBlank() }
+    override fun read(url: String): String? = manager.getCookie(url)?.takeIf { it.isNotBlank() }
 
-    override fun clear(origin: String): Int {
-        val before = names(origin)
+    override fun clear(url: String): Int {
+        val parsed = android.net.Uri.parse(url)
+        val host = parsed.host ?: return 0
+        val root = "${parsed.scheme}://$host/"
+        // [v169] 键名取两处的并集：传入的地址、域根。登录态按路径匹配，只读一处会漏
+        val targets = listOf(url, root).distinct()
+        val before = targets.flatMap(::names).distinct()
         if (before.isEmpty()) return 0
-        val host = android.net.Uri.parse(origin).host ?: return 0
         val parent = host.substringAfter('.', missingDelimiterValue = host)
-        for (name in before) {
-            // 系统接口不给出每个登录态自带的域属性。所以不带域、本域、带点本域、父域、带点父域各写一次过期
-            val domainAttributes = listOf("", "; Domain=$host", "; Domain=.$host", "; Domain=$parent", "; Domain=.$parent")
-            for (attribute in domainAttributes) {
-                manager.setCookie(origin, "$name=; Max-Age=0; Path=/$attribute")
+        // 系统接口不给出每个登录态自带的域属性，所以不带域、本域、带点本域、父域、带点父域各写一次
+        val domainAttributes = listOf("", "; Domain=$host", "; Domain=.$host", "; Domain=$parent", "; Domain=.$parent")
+        for (target in targets) {
+            // 删除时路径必须与原登录态的相同才覆盖得掉，所以路径的各层前缀也都各写一次
+            for (path in pathCandidates(android.net.Uri.parse(target).path.orEmpty())) {
+                for (name in before) {
+                    for (attribute in domainAttributes) {
+                        manager.setCookie(target, "$name=; Max-Age=0; Path=$path$attribute")
+                    }
+                }
             }
         }
         manager.flush()
-        return before.size - names(origin).size
+        return before.size - targets.flatMap(::names).distinct().size
     }
 
-    /** 一个域下现有登录态的键名。不取值 */
-    private fun names(origin: String): List<String> =
-        manager.getCookie(origin).orEmpty()
+    /** 一个地址能带上的登录态的键名。不取值 */
+    private fun names(url: String): List<String> =
+        manager.getCookie(url).orEmpty()
             .split(';')
             .mapNotNull { it.trim().substringBefore('=').trim().takeIf(String::isNotEmpty) }
             .distinct()
+}
+
+/**
+ * 一个地址路径的各层前缀，带尾斜杠的也算一层：/eams/home.action 给出
+ * /eams/home.action、/eams/home.action/、/eams、/eams/、/
+ */
+internal fun pathCandidates(path: String): List<String> {
+    val result = linkedSetOf<String>()
+    var end = path.length
+    while (end >= 0) {
+        val prefix = path.substring(0, end)
+        if (prefix.isNotEmpty()) {
+            result += prefix
+            if (prefix.length > 1 && !prefix.endsWith("/")) result += "$prefix/"
+        }
+        end = prefix.lastIndexOf('/')
+    }
+    result += "/"
+    return result.toList()
 }
