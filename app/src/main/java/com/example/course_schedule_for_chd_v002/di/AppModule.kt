@@ -163,7 +163,7 @@ val appModule = module {
     }
     single {
         SilentReloginCoordinator(
-            loginFlow = get(), credentialStore = get(), preferences = get(), writeBack = get()
+            loginFlow = get(), eamsApi = get(), credentialStore = get(), preferences = get(), writeBack = get()
         )
     }
 

@@ -429,6 +429,35 @@ class EamsApi(
         }
     }
 
+    /**
+     * [v175] 登录后让教务会话「认得」这个学生：访问一次课表入口页。
+     *
+     * 2026-12-21 真机：静默重登建立的新会话里，紧接着取学期列表返回空列表；
+     * 访问一次课表入口页（网页登录后网页控件自己会跳到的那一页）之后就正常了。
+     * 调用方在重登成功之后、重发原请求之前调一次。
+     *
+     * 日志只记状态码与长度，不记页面内容
+     *
+     * @return 状态码正常就算成功；状态码异常或网络异常按失败返回
+     */
+    suspend fun warmUpSession(): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val request = Request.Builder()
+                .url("${Constants.EamsUrls.BASE_URL}eams/courseTableForStd.action")
+                .get()
+                .build()
+            client.newCall(request).execute().use { response ->
+                val length = response.body?.string()?.length ?: 0
+                AppLogger.i(TAG, "访问课表入口页（让会话认得学生）：状态 ${response.code}，长度 $length")
+                if (response.isSuccessful) Result.success(Unit) else Result.failure(Exception("HTTP ${response.code}"))
+            }
+        } catch (e: Exception) {
+            // 只记异常的类型名，不记堆栈与文字
+            AppLogger.e(TAG, "访问课表入口页异常: ${e.javaClass.simpleName}")
+            Result.failure(e)
+        }
+    }
+
     companion object {
         /** [v166] 首页里有这些字样之一，说明已登录。与 [accessHomePage] 的判据相同 */
         private val LOGIN_MARKERS = listOf("logout", "signOut", "courseTableForStd", "个人信息", "退出")

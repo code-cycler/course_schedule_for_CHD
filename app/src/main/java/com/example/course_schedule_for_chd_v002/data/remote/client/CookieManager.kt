@@ -7,8 +7,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * Cookie 管理器
- * 用于管理 CAS 登录后的会话 Cookie
- * 支持跨域 Cookie 共享（CAS 和教务系统）
+ * 用于管理 CAS 登录后的会话 Cookie，按主机分组存放
+ * [v175] 发请求时只带要发往那个主机的登录态，不再跨域共享（CAS 和教务系统各带各的）
  */
 class CookieManager : CookieJar {
 
@@ -30,20 +30,15 @@ class CookieManager : CookieJar {
     }
 
     /**
-     * 为请求加载 Cookie
-     * 同时加载当前域名和统一认证域名的 Cookie，支持跨域请求
+     * 为请求加载登录态：只带请求要发往的那个主机的
+     *
+     * [v175] 此前不管发往哪个域，都会把统一认证域与教务域的登录态一起带上，教务域自己的还带了两遍。
+     * 静默重登接上之后，存储里有了统一认证域的凭据，它们随每个教务请求明文发出
+     * （2026-12-21 真机诊断所见：发给教务的请求头里有统一认证的通行凭据）。
+     * 现在按域名隔离：发给教务的只带教务域的，发给统一认证的只带统一认证域的
      */
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
-        val host = url.host
-        val cookies = cookieStore[host] ?: emptyList()
-
-        // 同时加载统一认证域名的 Cookie（用于 CAS 登录后的跨域请求）
-        val idsCookies = cookieStore["ids.chd.edu.cn"] ?: emptyList()
-
-        // 同时加载教务系统域名的 Cookie
-        val bkjwCookies = cookieStore["bkjw.chd.edu.cn"] ?: emptyList()
-
-        return cookies + idsCookies + bkjwCookies
+        return cookieStore[url.host] ?: emptyList()
     }
 
     /**

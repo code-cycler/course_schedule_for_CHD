@@ -85,8 +85,8 @@ internal fun ReloginOutcome.toFailure(): ReloginFailure? = when (this) {
  * - 密码错误：清密码、开关置关、挂起
  * - 网络不通或未分类：冷却 15 分钟
  *
- * 登录成功后先回写登录态，再等 [RESEND_DELAY_MS] 才返回：教务有「请不要过快点击」的防护，
- * 调用方拿到成功会立刻重发原请求，挨得太近会拿到提示页。
+ * 登录成功后依次做三件事才返回：回写登录态、等 [RESEND_DELAY_MS]、访问一次课表入口页（[warmUpSession]）。
+ * 第三件不能省：新会话不访问课表入口页，随后取学期列表是空的（2026-12-21 真机诊断）。
  *
  * 日志红线（契约层 §2.1）：只写结果分类、耗时与异常的类名。
  * 不写账号、密码、登录态、登录页与响应的原文。
@@ -96,6 +96,8 @@ internal fun ReloginOutcome.toFailure(): ReloginFailure? = when (this) {
  */
 class SilentReloginCoordinator(
     private val loginFlow: CasLoginFlow,
+    /** 只在登录成功后用来访问一次课表入口页（[EamsApi.warmUpSession]） */
+    private val eamsApi: EamsApi,
     private val credentialStore: CredentialStore,
     private val preferences: UserPreferences,
     private val writeBack: LoginStateWriteBack,
@@ -164,10 +166,11 @@ class SilentReloginCoordinator(
             CasLoginOutcome.Success -> {
                 lastSuccessAt = now()
                 writeLoginStateBack()
-                // [v174] 教务有「请不要过快点击」的防护：登录确认那一步刚取过首页，紧接着再请求会拿到提示页
-                // （2026-12-21 真机：37 毫秒后重发取学期列表，只拿回 82 个字符、学期数 0）。
-                // 等一会儿再交回控制权，调用方紧接着重发原请求。间隔与登录确认重试的间隔相同
+                // [v174] 交回控制权之前等一会儿。教务有「请不要过快点击」的防护，登录确认重试之间也隔 2 秒，
+                // 这里留同样的间隔。是否必需没有单独验证过（2026-12-21 真机：登录确认之后 2 秒与 4 秒发的请求都正常）。
+                // 〔订正〕当初加这段等待，以为重发拿不到学期列表是撞上了过快防护；真机诊断证明不是，真正的原因见 [warmUpSession]
                 delay(RESEND_DELAY_MS)
+                warmUpSession()
                 ReloginOutcome.Success(recent = false)
             }
             CasLoginOutcome.CaptchaRequired -> suspendWith(SuspendReason.CAPTCHA_REQUIRED)
@@ -180,6 +183,17 @@ class SilentReloginCoordinator(
             CasLoginOutcome.Network -> coolDown(ReloginOutcome.Network)
             CasLoginOutcome.Unknown -> coolDown(ReloginOutcome.Unknown)
         }
+    }
+
+    /**
+     * 让新会话认得这个学生：访问一次课表入口页。
+     *
+     * 2026-12-21 真机诊断：重登后的新会话里，取学期列表是空的（82 个字符）；
+     * 访问一次课表入口页之后是 19 个学期。网页登录后网页控件自己会跳到这一页，静默重登原先只访问了首页。
+     * 失败只记日志：重登本身是成功的，重发拿不到数据会按各自的失败分类留痕
+     */
+    private suspend fun warmUpSession() {
+        eamsApi.warmUpSession().onFailure { logger("访问课表入口页没成功（${it.javaClass.simpleName}）") }
     }
 
     /** 登录态回写。失败只记日志，不影响重登结果：重发的原请求不经过网页控件那份登录态 */

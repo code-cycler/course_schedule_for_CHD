@@ -30,6 +30,7 @@ import org.junit.Test
  * - 三类不可重试的失败写挂起，密码错误还清密码、关开关；
  * - 网络与未分类进冷却；
  * - 单飞、60 秒内刚成功过、与换票共用一把锁；
+ * - 登录成功后访问一次课表入口页（2026-12-21 真机诊断：不访问，随后取学期列表是空的）；
  * - 金丝雀：假学号、假密码、假密文在日志里零出现。
  *
  * 测试数据全是假的。偏好、凭据存储、登录流程、回写都用替身；
@@ -44,6 +45,7 @@ class SilentReloginCoordinatorTest {
     private val logs = StringBuilder()
 
     private lateinit var loginFlow: CasLoginFlow
+    private lateinit var eamsApi: EamsApi
     private lateinit var credentialStore: CredentialStore
     private lateinit var preferences: UserPreferences
     private lateinit var writeBack: LoginStateWriteBack
@@ -60,6 +62,7 @@ class SilentReloginCoordinatorTest {
     @Before
     fun setUp() {
         loginFlow = mockk()
+        eamsApi = mockk()
         credentialStore = mockk()
         preferences = mockk()
         writeBack = mockk()
@@ -74,8 +77,10 @@ class SilentReloginCoordinatorTest {
         coEvery { credentialStore.readPassword() } returns fakePassword
         coEvery { credentialStore.clearPassword() } coAnswers { cipher = "" }
         coEvery { writeBack.writeBack() } coAnswers { }
+        coEvery { eamsApi.warmUpSession() } returns Result.success(Unit)
         coordinator = SilentReloginCoordinator(
             loginFlow = loginFlow,
+            eamsApi = eamsApi,
             credentialStore = credentialStore,
             preferences = preferences,
             writeBack = writeBack,
@@ -151,16 +156,44 @@ class SilentReloginCoordinatorTest {
         coEvery { loginFlow.login(fakeUsername, fakePassword) } returns CasLoginOutcome.Success
 
         assertEquals(ReloginOutcome.Success(recent = false), coordinator.ensureLoggedIn())
-        // 真机教训：登录确认刚取过首页，紧接着重发会撞上教务的「请不要过快点击」，所以交回之前等一会儿。
         // 协调器用的是注入的时钟，不随虚拟时间走，这里手动拨一下
         now += SilentReloginCoordinator.RECENT_WINDOW_MS - 1
         assertEquals(ReloginOutcome.Success(recent = true), coordinator.ensureLoggedIn())
 
         coVerify(exactly = 1) { loginFlow.login(fakeUsername, fakePassword) }
         coVerify(exactly = 1) { writeBack.writeBack() }
-        // 只有真登录那一次等了 2 秒；沿用结果那次不等
+        // 课表入口页只在真登录之后访问一次；沿用结果那次不访问
+        coVerify(exactly = 1) { eamsApi.warmUpSession() }
+        // 交回控制权之前等了 2 秒（与登录确认重试的间隔是同一个数）；只有真登录那一次等
         assertEquals(SilentReloginCoordinator.RESEND_DELAY_MS, currentTime)
         assertEquals(EamsApi.CONFIRM_RETRY_DELAY_MS, SilentReloginCoordinator.RESEND_DELAY_MS)
+    }
+
+    @Test
+    fun `the course table entry page is visited after the login state is written back`() = runTest {
+        val events = mutableListOf<String>()
+        coEvery { loginFlow.login(any(), any()) } returns CasLoginOutcome.Success
+        coEvery { writeBack.writeBack() } coAnswers { events += "回写登录态" }
+        coEvery { eamsApi.warmUpSession() } coAnswers {
+            events += "访问课表入口页"
+            Result.success(Unit)
+        }
+
+        assertEquals(ReloginOutcome.Success(recent = false), coordinator.ensureLoggedIn())
+
+        // 先回写、后访问。2026-12-21 真机诊断：不访问课表入口页，新会话里取学期列表是空的
+        assertEquals(listOf("回写登录态", "访问课表入口页"), events)
+    }
+
+    @Test
+    fun `a failing visit to the course table entry page is logged and the relogin still succeeds`() = runTest {
+        coEvery { loginFlow.login(any(), any()) } returns CasLoginOutcome.Success
+        coEvery { eamsApi.warmUpSession() } returns Result.failure(java.io.IOException("disk"))
+
+        assertEquals(ReloginOutcome.Success(recent = false), coordinator.ensureLoggedIn())
+        // 日志里只有异常的类名
+        assertTrue(logs.toString().contains("IOException"))
+        assertFalse(logs.toString().contains("disk"))
     }
 
     @Test
@@ -217,6 +250,7 @@ class SilentReloginCoordinatorTest {
         coVerify(exactly = 1) { credentialStore.clearPassword() }
         coVerify(exactly = 1) { preferences.saveSilentReloginEnabled(false) }
         coVerify(exactly = 0) { writeBack.writeBack() }
+        coVerify(exactly = 0) { eamsApi.warmUpSession() }
     }
 
     @Test
