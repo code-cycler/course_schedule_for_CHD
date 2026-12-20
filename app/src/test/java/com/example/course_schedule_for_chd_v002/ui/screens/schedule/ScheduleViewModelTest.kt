@@ -9,6 +9,8 @@ import com.example.course_schedule_for_chd_v002.domain.model.CourseType
 import com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
+import com.example.course_schedule_for_chd_v002.domain.repository.ReloginFailure
+import com.example.course_schedule_for_chd_v002.domain.repository.RemoteCourses
 import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
 import com.example.course_schedule_for_chd_v002.service.calendar.CalendarSyncService
 import com.example.course_schedule_for_chd_v002.util.TestDataFactory
@@ -256,7 +258,8 @@ class ScheduleViewModelTest {
     @Test
     fun `silent sync records no update when remote matches local`() = runTest {
         val vm = silentSyncViewModel()
-        coEvery { repository.fetchRemoteCoursesOnly("2025-2026-2") } returns Result.success(emptyList())
+        coEvery { repository.fetchRemoteCoursesOnly("2025-2026-2") } returns
+            Result.success(RemoteCourses(emptyList(), relogined = false))
 
         vm.checkForUpdatesSilently()
         advanceUntilIdle()
@@ -271,7 +274,7 @@ class ScheduleViewModelTest {
     fun `silent sync records update found when remote has a course local lacks`() = runTest {
         val vm = silentSyncViewModel()
         coEvery { repository.fetchRemoteCoursesOnly("2025-2026-2") } returns Result.success(
-            listOf(TestDataFactory.createCourse(name = "Math", semester = "2025-2026-2"))
+            RemoteCourses(listOf(TestDataFactory.createCourse(name = "Math", semester = "2025-2026-2")), relogined = false)
         )
 
         vm.checkForUpdatesSilently()
@@ -283,17 +286,65 @@ class ScheduleViewModelTest {
     }
 
     @Test
-    fun `silent sync records relogin failed with not configured when session expired`() = runTest {
+    fun `silent sync records relogin failed with not configured when the relogin was not configured`() = runTest {
+        val vm = silentSyncViewModel()
+        // [v173] 原因档由仓库层随异常带回，界面层只做映射
+        coEvery { repository.fetchRemoteCoursesOnly(any()) } returns
+            Result.failure(SessionExpiredException(ReloginFailure.NOT_CONFIGURED))
+
+        vm.checkForUpdatesSilently()
+        advanceUntilIdle()
+
+        val entry = recordedSyncEntry()
+        assertEquals(SyncResult.RELOGIN_FAILED, entry.outcome)
+        assertEquals(Reason.NOT_CONFIGURED, entry.reason)
+    }
+
+    @Test
+    fun `silent sync records the reason the relogin failed with`() = runTest {
+        val vm = silentSyncViewModel()
+        coEvery { repository.fetchRemoteCoursesOnly(any()) } returns
+            Result.failure(SessionExpiredException(ReloginFailure.WRONG_PASSWORD))
+
+        vm.checkForUpdatesSilently()
+        advanceUntilIdle()
+
+        val entry = recordedSyncEntry()
+        assertEquals(SyncResult.RELOGIN_FAILED, entry.outcome)
+        assertEquals(Reason.WRONG_PASSWORD, entry.reason)
+    }
+
+    @Test
+    fun `silent sync records unknown when session expired without a known reason`() = runTest {
         val vm = silentSyncViewModel()
         coEvery { repository.fetchRemoteCoursesOnly(any()) } returns Result.failure(SessionExpiredException())
 
         vm.checkForUpdatesSilently()
         advanceUntilIdle()
 
-        // 静默重登要到 S3a 才接上，现阶段过期只能记「重登失败 + 未配置」
         val entry = recordedSyncEntry()
         assertEquals(SyncResult.RELOGIN_FAILED, entry.outcome)
-        assertEquals(Reason.NOT_CONFIGURED, entry.reason)
+        assertEquals(Reason.UNKNOWN, entry.reason)
+    }
+
+    @Test
+    fun `silent sync records relogin ok when the repository relogged in and fetched`() = runTest {
+        val vm = silentSyncViewModel()
+        // [v173] 重登过且有差异：留痕记「过期后重登成功」，差异照常交给界面（取舍由人在开工面板选定）
+        coEvery { repository.fetchRemoteCoursesOnly(any()) } returns Result.success(
+            RemoteCourses(
+                listOf(TestDataFactory.createCourse(name = "Math", semester = "2025-2026-2")),
+                relogined = true,
+            )
+        )
+
+        vm.checkForUpdatesSilently()
+        advanceUntilIdle()
+
+        val entry = recordedSyncEntry()
+        assertEquals(SyncResult.RELOGIN_OK, entry.outcome)
+        assertEquals(Reason.NONE, entry.reason)
+        assertTrue(vm.silentSyncState.value is SilentSyncState.HasUpdate)
     }
 
     @Test
@@ -328,7 +379,8 @@ class ScheduleViewModelTest {
     fun `silent sync records nothing when the switch is off or throttled`() = runTest {
         // 开关关：不发起尝试，不记
         val off = silentSyncViewModel(enabled = false)
-        coEvery { repository.fetchRemoteCoursesOnly(any()) } returns Result.success(emptyList())
+        coEvery { repository.fetchRemoteCoursesOnly(any()) } returns
+            Result.success(RemoteCourses(emptyList(), relogined = false))
         off.checkForUpdatesSilently()
         advanceUntilIdle()
         coVerify(exactly = 0) { repository.fetchRemoteCoursesOnly(any()) }

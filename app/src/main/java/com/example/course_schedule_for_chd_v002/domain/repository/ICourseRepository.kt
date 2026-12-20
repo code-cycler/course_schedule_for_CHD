@@ -80,8 +80,10 @@ interface ICourseRepository {
     /**
      * [v125] 静默同步检查专用：拉取指定学期课表并解析，**零入库、零学期状态写入**。
      * 失败语义：Result.failure 透传，调用方只看成功/失败两态（静默场景无错误分类需求）。
+     *
+     * [v173] 返回值带上「这次取数中途重登过没有」；登录已过期没救回来时，失败里带原因
      */
-    suspend fun fetchRemoteCoursesOnly(semester: String): Result<List<Course>>
+    suspend fun fetchRemoteCoursesOnly(semester: String): Result<RemoteCourses>
 
     /**
      * [跨学期] 把"当前学期"升级为指定学期：清旧学期时间线 → 尝试从教务首页取教学周重算开学日期 → 保存。

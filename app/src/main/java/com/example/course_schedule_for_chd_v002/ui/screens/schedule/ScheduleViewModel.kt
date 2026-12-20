@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
 import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore
+import com.example.course_schedule_for_chd_v002.data.local.trace.toTraceReason
 import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.Reason
 import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.SyncResult
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
@@ -148,18 +149,26 @@ class ScheduleViewModel(
                 }
             }
             repository.fetchRemoteCoursesOnly(currentSemester)
-                .onSuccess { remoteCourses ->
+                .onSuccess { remote ->
                     val localCourses = repository.getLocalSchedule(currentSemester)
-                    val diff = ScheduleDiffCalculator.computeDiff(localCourses, remoteCourses)
+                    val diff = ScheduleDiffCalculator.computeDiff(localCourses, remote.courses)
+                    // [v173] 中途重登过的这一次记「过期后重登成功」，不再看有没有差异（取舍由人在开工面板选定）
+                    val outcome = when {
+                        remote.relogined -> SyncResult.RELOGIN_OK
+                        diff.isEmpty -> SyncResult.NO_UPDATE
+                        else -> SyncResult.UPDATE_FOUND
+                    }
                     if (diff.isEmpty) {
                         _silentSyncState.value = SilentSyncState.NoUpdate
                         AppLogger.d("ScheduleViewModel", "[v125] 静默同步: 无更新")
-                        trace(SyncResult.NO_UPDATE, Reason.NONE)
                     } else {
                         _silentSyncState.value = SilentSyncState.HasUpdate(diff)
                         AppLogger.i("ScheduleViewModel", "[v125] 静默同步: 检测到差异 新增${diff.added.size}/删除${diff.removed.size}/变更${diff.changed.size}")
-                        trace(SyncResult.UPDATE_FOUND, Reason.NONE)
                     }
+                    if (remote.relogined) {
+                        AppLogger.i("ScheduleViewModel", "[v173] 静默同步: 登录已过期，自动重登后取到了课表")
+                    }
+                    trace(outcome, Reason.NONE)
                 }
                 .onFailure { e ->
                     // cookie 过期/网络异常 → 完全静默（D5 验收：不干扰使用）
@@ -174,11 +183,12 @@ class ScheduleViewModel(
     /**
      * [v159] 静默同步失败的留痕分类。按异常类型分，不看报错文字。
      *
-     * 登录已过期在本阶段只能记「重登失败 + 未配置」：静默重登要到 S3a 才接上，
-     * 届时用真实的重登结果替换这里。
+     * [v173] 登录已过期：仓库层已调过静默重登，没成功的原因随异常带回（构建层 S3a）。
+     * 一律记「重登失败」加原因档。重登成功但重发又过期也落在这一类，原因档是 unknown；
+     * 重登成功但重发遇到网络异常，落在下面网络不通那一类
      */
     private fun classifySilentSyncFailure(e: Throwable): Pair<SyncResult, Reason> = when (e) {
-        is SessionExpiredException -> SyncResult.RELOGIN_FAILED to Reason.NOT_CONFIGURED
+        is SessionExpiredException -> SyncResult.RELOGIN_FAILED to e.failure.toTraceReason()
         is IOException -> SyncResult.OFFLINE to Reason.NETWORK
         else -> SyncResult.OTHER_ERROR to Reason.UNKNOWN
     }

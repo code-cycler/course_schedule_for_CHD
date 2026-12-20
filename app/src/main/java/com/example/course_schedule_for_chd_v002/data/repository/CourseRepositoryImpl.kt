@@ -14,6 +14,8 @@ import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
 import com.example.course_schedule_for_chd_v002.domain.repository.LoginResult
+import com.example.course_schedule_for_chd_v002.domain.repository.ReloginFailure
+import com.example.course_schedule_for_chd_v002.domain.repository.RemoteCourses
 import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import com.example.course_schedule_for_chd_v002.util.Constants
@@ -35,6 +37,7 @@ import kotlinx.coroutines.withContext
  * - 从教务系统获取课表数据
  * - 解析HTML并存储到本地数据库
  * - 提供本地课程数据访问
+ * - [v173] 取数入口收到「登录已过期」时交给静默重登，成功把原请求重发一次
  */
 private const val REPO_TAG = "CourseRepository"
 
@@ -45,6 +48,8 @@ class CourseRepositoryImpl(
     private val htmlParser: ScheduleHtmlParser,
     private val userPreferences: UserPreferences,
     private val courseDao: CourseDao,
+    // [v173] 静默重登协调器：取数入口收到「登录已过期」时交给它
+    private val reloginCoordinator: SilentReloginCoordinator,
     // [v123] 注入式 IO 调度器：冲突缓存 JSON 序列化/写盘移出调用方线程（单测可换 TestDispatcher）
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ICourseRepository {
@@ -357,48 +362,59 @@ class CourseRepositoryImpl(
         return try {
             // [Cookie 懒同步] 防御：onCasLoginSuccess 已同步，此处兜底防 Cookie 过期/首次未同步
             runCatching { cookieManager.syncFromWebView(Constants.EamsUrls.HOME_PAGE) }
-            eamsApi.getSemesterOptions().map { options ->
-                // 只保留 label 能解析为标准本地学期串的
-                options.filter { ScheduleHtmlParser.parseSemesterString(it.label) != null }
-            }
+            // [v173] 收到「登录已过期」交给静默重登，成功把原请求重发一次
+            withRelogin { getRemoteSemesterOptionsOnce() }
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
+    /** 取学期选项。[v173] 只做请求本身，「登录已过期」原样交给 [withRelogin] */
+    private suspend fun getRemoteSemesterOptionsOnce(): Result<List<SemesterOption>> =
+        eamsApi.getSemesterOptions().map { options ->
+            // 只保留 label 能解析为标准本地学期串的
+            options.filter { ScheduleHtmlParser.parseSemesterString(it.label) != null }
+        }
+
     override suspend fun fetchSpecifiedSemester(remoteId: String, localSemester: String): Result<Int> {
         return try {
             // [v113] 兜底同步 WebView cookie（与 getRemoteSemesterOptions 一致），防 OkHttp cookieStore 内存丢失
             runCatching { cookieManager.syncFromWebView(Constants.EamsUrls.HOME_PAGE) }
-            val htmlResult = eamsApi.getCourseTableHtml(remoteId, null)
-            if (htmlResult.isFailure) {
-                // [Bug1 配套 2026-07-13] 透传 EamsApi 失败原因（getStudentId 失败 / HTTP 错误 / 空响应），
-                // 不再笼统报"Cookie 可能已过期"——原误报掩盖了 getStudentId 用错 URL 的真因。
-                return Result.failure(htmlResult.exceptionOrNull() ?: Exception("无法获取课表"))
-            }
-            val html = htmlResult.getOrThrow()
-            val entities = htmlParser.parse(html, localSemester)
-            if (entities.isEmpty()) {
-                val looksLikeLoginPage = html.contains("登录") || html.contains("cas")
-                        || (!html.contains("TaskActivity") && !html.contains("table0"))
-                // [v158] 登录页判定产出带类型的过期失败；给用户的提示由界面层按类型组织
-                return if (looksLikeLoginPage) {
-                    Result.failure(SessionExpiredException())
-                } else {
-                    Result.success(0)
-                }
-            }
-            courseDao.deleteBySemester(localSemester)
-            courseDao.insertAll(entities)
-            val courses = entities.map { it.toDomainModel() }
-            precomputeAndCacheConflicts(courses, localSemester)
-            // [v113] 不调 saveCurrentSemester：抓指定学期不改"当前学期"（currentSemester 只在同步时设）。
-            // 否则 ScheduleViewModel 的"semester == currentSemester"判断失效，非当前学期会误用当前学期开始日期算表头。
-            // [跨学期] 例外：需要升级当前学期时由调用方显式调 promoteCurrentSemester（编码 ≥ 推断学期才升级）。
-            Result.success(courses.size)
+            // [v173] 收到「登录已过期」交给静默重登，成功把原请求重发一次
+            withRelogin { fetchSpecifiedSemesterOnce(remoteId, localSemester) }
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    /** [v173] 抓一个学期并入库。只做请求、解析与入库，「登录已过期」原样交给 [withRelogin] */
+    private suspend fun fetchSpecifiedSemesterOnce(remoteId: String, localSemester: String): Result<Int> {
+        val htmlResult = eamsApi.getCourseTableHtml(remoteId, null)
+        if (htmlResult.isFailure) {
+            // [Bug1 配套 2026-07-13] 透传 EamsApi 失败原因（getStudentId 失败 / HTTP 错误 / 空响应），
+            // 不再笼统报"Cookie 可能已过期"——原误报掩盖了 getStudentId 用错 URL 的真因。
+            return Result.failure(htmlResult.exceptionOrNull() ?: Exception("无法获取课表"))
+        }
+        val html = htmlResult.getOrThrow()
+        val entities = htmlParser.parse(html, localSemester)
+        if (entities.isEmpty()) {
+            val looksLikeLoginPage = html.contains("登录") || html.contains("cas")
+                    || (!html.contains("TaskActivity") && !html.contains("table0"))
+            // [v158] 登录页判定产出带类型的过期失败；给用户的提示由界面层按类型组织
+            return if (looksLikeLoginPage) {
+                Result.failure(SessionExpiredException())
+            } else {
+                Result.success(0)
+            }
+        }
+        courseDao.deleteBySemester(localSemester)
+        courseDao.insertAll(entities)
+        val courses = entities.map { it.toDomainModel() }
+        precomputeAndCacheConflicts(courses, localSemester)
+        // [v113] 不调 saveCurrentSemester：抓指定学期不改"当前学期"（currentSemester 只在同步时设）。
+        // 否则 ScheduleViewModel 的"semester == currentSemester"判断失效，非当前学期会误用当前学期开始日期算表头。
+        // [跨学期] 例外：需要升级当前学期时由调用方显式调 promoteCurrentSemester（编码 ≥ 推断学期才升级）。
+        return Result.success(courses.size)
     }
 
     // ================ [v125] 静默同步：只读拉取（L1 契约第 1 条） ================
@@ -407,40 +423,83 @@ class CourseRepositoryImpl(
         return try {
             // [R5] cookie 兜底同步（对齐 getRemoteSemesterOptions/fetchSpecifiedSemester 的前置动作）
             runCatching { cookieManager.syncFromWebView(Constants.EamsUrls.HOME_PAGE) }
-            // [v158] 失败原样透传（含登录已过期的类型），不再压成「无法获取学期列表」
-            val options = eamsApi.getSemesterOptions().getOrElse { return Result.failure(it) }
-            val remoteId = options.firstOrNull {
-                ScheduleHtmlParser.parseSemesterString(it.label) == semester
-            }?.remoteId
-            if (remoteId != null) Result.success(remoteId)
-            else Result.failure(Exception("教务未找到学期 $semester"))
+            // [v173] 这个入口接不接重登由人在开工面板选定：用户点「确认更新」后界面层单独调它
+            withRelogin { resolveRemoteSemesterIdOnce(semester) }
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    override suspend fun fetchRemoteCoursesOnly(semester: String): Result<List<Course>> {
+    /** [v173] 按学期找编号。只做请求本身，「登录已过期」原样交给 [withRelogin] */
+    private suspend fun resolveRemoteSemesterIdOnce(semester: String): Result<String> {
+        // [v158] 失败原样透传（含登录已过期的类型），不再压成「无法获取学期列表」
+        val options = eamsApi.getSemesterOptions().getOrElse { return Result.failure(it) }
+        val remoteId = options.firstOrNull {
+            ScheduleHtmlParser.parseSemesterString(it.label) == semester
+        }?.remoteId
+        return if (remoteId != null) Result.success(remoteId)
+        else Result.failure(Exception("教务未找到学期 $semester"))
+    }
+
+    override suspend fun fetchRemoteCoursesOnly(semester: String): Result<RemoteCourses> {
+        var relogined = false
         return try {
-            // [v158] 两处失败原样透传（含登录已过期的类型），不再压成「学期解析失败」「无法获取课表」
-            val remoteId = resolveRemoteSemesterId(semester).getOrElse { return Result.failure(it) }
-            val html = eamsApi.getCourseTableHtml(remoteId, null).getOrElse { return Result.failure(it) }
-            val entities = htmlParser.parse(html, semester)
-            if (entities.isEmpty()) {
-                // 登录页判定（与 fetchSpecifiedSemester 一致）：cookie 过期时教务返回登录页而非课表
-                val looksLikeLoginPage = html.contains("登录") || html.contains("cas")
-                        || (!html.contains("TaskActivity") && !html.contains("table0"))
-                // [v158] 登录页判定产出带类型的过期失败
-                return if (looksLikeLoginPage) {
-                    Result.failure(SessionExpiredException())
-                } else {
-                    Result.success(emptyList())
-                }
-            }
+            runCatching { cookieManager.syncFromWebView(Constants.EamsUrls.HOME_PAGE) }
+            val entities = withRelogin(onRelogined = { relogined = true }) { fetchRemoteCoursesOnce(semester) }
+                .getOrElse { return Result.failure(it) }
             // 零入库、零学期状态写入（契约硬约束：静默检查只读远端）
-            Result.success(entities.map { it.toDomainModel() })
+            Result.success(RemoteCourses(entities.map { it.toDomainModel() }, relogined))
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    /** [v173] 只读拉取一个学期。零入库、零学期状态写入，「登录已过期」原样交给 [withRelogin] */
+    private suspend fun fetchRemoteCoursesOnce(semester: String): Result<List<CourseEntity>> {
+        // 找编号这一步用不接重登的那个：外层已经接了，里层再接会多绕一圈
+        val remoteId = resolveRemoteSemesterIdOnce(semester).getOrElse { return Result.failure(it) }
+        val html = eamsApi.getCourseTableHtml(remoteId, null).getOrElse { return Result.failure(it) }
+        val entities = htmlParser.parse(html, semester)
+        if (entities.isEmpty()) {
+            // 登录页判定（与 fetchSpecifiedSemester 一致）：cookie 过期时教务返回登录页而非课表
+            val looksLikeLoginPage = html.contains("登录") || html.contains("cas")
+                    || (!html.contains("TaskActivity") && !html.contains("table0"))
+            // [v158] 登录页判定产出带类型的过期失败
+            return if (looksLikeLoginPage) {
+                Result.failure(SessionExpiredException())
+            } else {
+                Result.success(emptyList())
+            }
+        }
+        return Result.success(entities)
+    }
+
+    /**
+     * [v173] 取数入口的公共外壳（构建层 S3a 触发点）：收到「登录已过期」就交给静默重登，
+     * 成功后把原请求重发一次。
+     *
+     * - 别的失败原样返回，不调重登。
+     * - 重登没成功：返回带原因的「登录已过期」，原因由协调器的结果映射。
+     * - 重发又过期：按失败处理，原因记 [ReloginFailure.UNKNOWN]（构建层：再过期按失败处理）。
+     * - 重发遇到别的失败（如网络异常）：原样返回，由调用方按异常类型分类。
+     * - 只重发 [request] 本身。取数前从网页控件同步登录态那一步不在里面：
+     *   重登成功后应用那份已是新的，重发时再同步，网页控件里的旧登录态可能把它盖掉。
+     * - [onRelogined] 在重登成功后调一次，调用方据此留痕。
+     */
+    private suspend fun <T> withRelogin(
+        onRelogined: () -> Unit = {},
+        request: suspend () -> Result<T>,
+    ): Result<T> {
+        val first = request()
+        val expired = first.exceptionOrNull() as? SessionExpiredException ?: return first
+        val outcome = reloginCoordinator.ensureLoggedIn()
+        if (outcome !is ReloginOutcome.Success) {
+            return Result.failure(SessionExpiredException(outcome.toFailure() ?: ReloginFailure.UNKNOWN))
+        }
+        onRelogined()
+        val second = request()
+        val again = second.exceptionOrNull() as? SessionExpiredException ?: return second
+        return Result.failure(SessionExpiredException(ReloginFailure.UNKNOWN))
     }
 
     override suspend fun promoteCurrentSemester(newSemester: String) {

@@ -537,6 +537,38 @@ class UserPreferences(private val context: Context) : CredentialPreferences {
         context.dataStore.edit { it[KEY_SILENT_RELOGIN_ASKED] = asked }
     }
 
+    // ================ [v173] 静默重登的运行状态（构建层 S3a）：挂起原因、冷却截止时刻 ================
+
+    /** 挂起原因存原因档的线上写法（captcha_required 等）。没挂起时这个键不存在 */
+    private val KEY_SILENT_RELOGIN_SUSPENDED = stringPreferencesKey("silent_relogin_suspended")
+    private val KEY_SILENT_RELOGIN_COOL_UNTIL = longPreferencesKey("silent_relogin_cool_until")
+
+    /** [v173] 挂起原因；没挂起返回空 */
+    suspend fun getSilentReloginSuspendedOnce(): String? {
+        return context.dataStore.data.map { it[KEY_SILENT_RELOGIN_SUSPENDED] }.first()
+    }
+
+    /** [v173] 写挂起原因；传空表示清除 */
+    suspend fun saveSilentReloginSuspended(reason: String?) {
+        context.dataStore.edit { preferences ->
+            if (reason == null) preferences.remove(KEY_SILENT_RELOGIN_SUSPENDED)
+            else preferences[KEY_SILENT_RELOGIN_SUSPENDED] = reason
+        }
+    }
+
+    /** [v173] 冷却截止时刻（epoch 毫秒）；没在冷却返回 0 */
+    suspend fun getSilentReloginCoolUntilOnce(): Long {
+        return context.dataStore.data.map { it[KEY_SILENT_RELOGIN_COOL_UNTIL] ?: 0L }.first()
+    }
+
+    /** [v173] 写冷却截止时刻；传 0 或负数表示清除 */
+    suspend fun saveSilentReloginCoolUntil(until: Long) {
+        context.dataStore.edit { preferences ->
+            if (until <= 0L) preferences.remove(KEY_SILENT_RELOGIN_COOL_UNTIL)
+            else preferences[KEY_SILENT_RELOGIN_COOL_UNTIL] = until
+        }
+    }
+
     // CredentialPreferences 的实现：凭据存储只经这四个读写碰偏好文件
     override suspend fun getPasswordCipher(): String? {
         return context.dataStore.data.map { it[KEY_SILENT_RELOGIN_PASSWORD_CIPHER] }.first()

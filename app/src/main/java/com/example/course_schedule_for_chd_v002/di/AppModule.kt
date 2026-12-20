@@ -2,11 +2,13 @@ package com.example.course_schedule_for_chd_v002.di
 
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
 import com.example.course_schedule_for_chd_v002.data.local.security.CredentialStore
+import com.example.course_schedule_for_chd_v002.data.local.security.LoginStateWriteBack
 import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
 import com.example.course_schedule_for_chd_v002.data.repository.CheckInLocationRepositoryImpl
 import com.example.course_schedule_for_chd_v002.data.repository.CourseRepositoryImpl
 import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginEnrollment
+import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginCoordinator
 import com.example.course_schedule_for_chd_v002.domain.repository.ICheckInLocationRepository
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
 import com.example.course_schedule_for_chd_v002.service.calendar.CalendarSyncService
@@ -54,6 +56,7 @@ val appModule = module {
             htmlParser = get(),
             userPreferences = get(),
             courseDao = get(),
+            reloginCoordinator = get(),
             ioDispatcher = get(named("io"))
         )
     }
@@ -148,6 +151,20 @@ val appModule = module {
     single { CredentialStore(preferences = get<UserPreferences>()) }
     single {
         SilentReloginEnrollment(loginFlow = get(), credentialStore = get(), preferences = get())
+    }
+
+    // [v173] 静默重登协调器（构建层 S3a）：登录态回写（主线程写网页控件那份并立即落盘）与协调器本体
+    single {
+        LoginStateWriteBack(
+            cookieManager = get(),
+            setCookie = { url, value -> android.webkit.CookieManager.getInstance().setCookie(url, value) },
+            flush = { android.webkit.CookieManager.getInstance().flush() },
+        )
+    }
+    single {
+        SilentReloginCoordinator(
+            loginFlow = get(), credentialStore = get(), preferences = get(), writeBack = get()
+        )
     }
 
     // ViewModels
