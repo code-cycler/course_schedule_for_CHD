@@ -417,7 +417,9 @@ class EamsApi(
                     // [v158] 带类型的过期失败，调用方按类型分支
                     return@withContext Result.failure(SessionExpiredException())
                 }
-                AppLogger.w(TAG, "[获取新学期] 响应含 semesters 但解析出 0 条学期（异常）")
+                // [v174] 只记类别，不记响应原文
+                val kind = if (body.contains(TOO_FAST_MARKER)) "操作过快的提示" else "空列表"
+                AppLogger.w(TAG, "[获取新学期] 响应含 semesters 但解析出 0 条学期（异常）。类别: $kind")
             }
 
             Result.success(list)

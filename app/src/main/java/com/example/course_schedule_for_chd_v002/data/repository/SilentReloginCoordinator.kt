@@ -5,8 +5,10 @@ import com.example.course_schedule_for_chd_v002.data.local.security.CredentialSt
 import com.example.course_schedule_for_chd_v002.data.local.security.LoginStateWriteBack
 import com.example.course_schedule_for_chd_v002.data.remote.api.CasLoginFlow
 import com.example.course_schedule_for_chd_v002.data.remote.api.CasLoginOutcome
+import com.example.course_schedule_for_chd_v002.data.remote.api.EamsApi
 import com.example.course_schedule_for_chd_v002.domain.repository.ReloginFailure
 import com.example.course_schedule_for_chd_v002.util.AppLogger
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.cancellation.CancellationException
@@ -82,6 +84,9 @@ internal fun ReloginOutcome.toFailure(): ReloginFailure? = when (this) {
  * - 要验证码、登录页改版：挂起
  * - 密码错误：清密码、开关置关、挂起
  * - 网络不通或未分类：冷却 15 分钟
+ *
+ * 登录成功后先回写登录态，再等 [RESEND_DELAY_MS] 才返回：教务有「请不要过快点击」的防护，
+ * 调用方拿到成功会立刻重发原请求，挨得太近会拿到提示页。
  *
  * 日志红线（契约层 §2.1）：只写结果分类、耗时与异常的类名。
  * 不写账号、密码、登录态、登录页与响应的原文。
@@ -159,6 +164,10 @@ class SilentReloginCoordinator(
             CasLoginOutcome.Success -> {
                 lastSuccessAt = now()
                 writeLoginStateBack()
+                // [v174] 教务有「请不要过快点击」的防护：登录确认那一步刚取过首页，紧接着再请求会拿到提示页
+                // （2026-12-21 真机：37 毫秒后重发取学期列表，只拿回 82 个字符、学期数 0）。
+                // 等一会儿再交回控制权，调用方紧接着重发原请求。间隔与登录确认重试的间隔相同
+                delay(RESEND_DELAY_MS)
                 ReloginOutcome.Success(recent = false)
             }
             CasLoginOutcome.CaptchaRequired -> suspendWith(SuspendReason.CAPTCHA_REQUIRED)
@@ -213,5 +222,8 @@ class SilentReloginCoordinator(
 
         /** 冷却时长（构建层：15 分钟，下限是静默同步的节流间隔） */
         const val COOL_DOWN_MS = 15 * 60_000L
+
+        /** 登录成功后、交回控制权之前等这么久。与 [EamsApi] 登录确认重试的间隔取同一个数 */
+        const val RESEND_DELAY_MS = EamsApi.CONFIRM_RETRY_DELAY_MS
     }
 }

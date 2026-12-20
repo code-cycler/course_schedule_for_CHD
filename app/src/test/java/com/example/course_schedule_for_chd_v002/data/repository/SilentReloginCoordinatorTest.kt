@@ -5,6 +5,7 @@ import com.example.course_schedule_for_chd_v002.data.local.security.CredentialSt
 import com.example.course_schedule_for_chd_v002.data.local.security.LoginStateWriteBack
 import com.example.course_schedule_for_chd_v002.data.remote.api.CasLoginFlow
 import com.example.course_schedule_for_chd_v002.data.remote.api.CasLoginOutcome
+import com.example.course_schedule_for_chd_v002.data.remote.api.EamsApi
 import com.example.course_schedule_for_chd_v002.domain.repository.ReloginFailure
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -13,6 +14,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -149,11 +151,16 @@ class SilentReloginCoordinatorTest {
         coEvery { loginFlow.login(fakeUsername, fakePassword) } returns CasLoginOutcome.Success
 
         assertEquals(ReloginOutcome.Success(recent = false), coordinator.ensureLoggedIn())
+        // 真机教训：登录确认刚取过首页，紧接着重发会撞上教务的「请不要过快点击」，所以交回之前等一会儿。
+        // 协调器用的是注入的时钟，不随虚拟时间走，这里手动拨一下
         now += SilentReloginCoordinator.RECENT_WINDOW_MS - 1
         assertEquals(ReloginOutcome.Success(recent = true), coordinator.ensureLoggedIn())
 
         coVerify(exactly = 1) { loginFlow.login(fakeUsername, fakePassword) }
         coVerify(exactly = 1) { writeBack.writeBack() }
+        // 只有真登录那一次等了 2 秒；沿用结果那次不等
+        assertEquals(SilentReloginCoordinator.RESEND_DELAY_MS, currentTime)
+        assertEquals(EamsApi.CONFIRM_RETRY_DELAY_MS, SilentReloginCoordinator.RESEND_DELAY_MS)
     }
 
     @Test
