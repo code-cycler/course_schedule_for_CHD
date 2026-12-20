@@ -261,11 +261,17 @@
 4. 前后导出比对：S1 取的两次导出，规范化后逐字段比对。脚本放在 `devfiles/l2_probe/`。
 5. 第二台设备：AI 启动现成的模拟器 `dsh-spike-api35`，装调试包。登录由人操作。
 
-**删除一：课表文本解析**（动手前在对话里确认，先列文件清单）
+**删除一：课表文本解析**（2026-12-21 按引用扫描改写。动手前在对话里确认过，清单由人选定）
 
 1. 范围按引用扫描定，不照固定清单。
-2. 预期会删：`parseTaskActivityJs`、`parseActivitiesJson`、`parse` 里的单元格分支、`parseInfoTitleCell`、`parseCourseAndTime`、`parseCellPosition`、`extractTeacherNames`；仓库层的 `"JSON:"` 分支（`CourseRepositoryImpl.kt:331–334`）；只服务它们俩的单测。
-3. 预期保留，新入口要用：`parseWeeksBitmap`、`determineCourseType`、`mergeSamePositionCourses` 及其辅助、`parseCurrentWeek`、`parseSemesterString`。
+2. 〔2026-12-21 引用扫描订正〕原清单里的 `parseTaskActivityJs`、`extractTeacherNames` 不删。解析页面脚本文本的主路径还有三条在用的链路靠它，原因见契约层 §2.4「旧代码的处置」。原清单里 `parse` 的单元格分支可以删。
+3. 删：
+   - `parse` 里解析「渲染后单元格」的分支，及 `parseInfoTitleCell`、`parseCourseAndTime`、`parseCellPosition`
+   - `parseActivitiesJson` 与仓库层的 `"JSON:"` 分支
+   - 仓库层没有调用方的三个入口 `parseHtmlToCourses`、`fetchRemoteSchedule`、`fetchCourseTableWithOkHttp`，接口里对应的三条声明
+   - `EamsApi.getCourseTablePage`，它只被 `fetchRemoteSchedule` 用
+   - 只服务上面这些的单测
+4. 保留：`parse`、`parseTaskActivityJs`、`extractTeacherNames`；`parseWeeksBitmap`、`determineCourseType`、`mergeSamePositionCourses` 及其辅助、`parseCurrentWeek`、`parseSemesterString`。样本对测试不动，旧路径还在，对拍依然成立。
 
 **删除二：注入与拦截层**（动手前确认）
 
@@ -302,6 +308,7 @@
 **触发点**
 
 1. 仓库层四个取数入口收到过期类型时调 `ensureLoggedIn()`：`fetchRemoteSchedule`、`getRemoteSemesterOptions`、`fetchSpecifiedSemester`、`fetchRemoteCoursesOnly`。
+   - 〔2026-12-21 订正〕`fetchRemoteSchedule` 已在「删除一」里删掉，它没有调用方。取数入口剩三个：`getRemoteSemesterOptions`、`fetchSpecifiedSemester`、`fetchRemoteCoursesOnly`。
 2. 成功就把原请求重发一次。再过期按失败处理。
 3. 挂起或冷却，原样返回失败，调用方据此提示与留痕。
 
@@ -681,3 +688,4 @@
 | 2026-12-20 | S1 丙真机订正：第一次探测停在统一认证登录页，原因是探测读登录态时路径给得不对（统一认证的登录态挂在 `/authserver` 下，用域根地址读不到），不是登录态过期。S3c 换票客户端第 4 条加注「读取要按会请求到的路径读」；S1 丁「清除教务登录态」补注「读、清都要给到登录态所在的路径」；四项验证的结论与未验证假设台账里丙一行改为「未验，等复验」 | 人，F034 订正审查面板答复「四处都写（推荐）」 |
 | 2026-12-20 | S1 四项验证的结论：丙通过（01:21 真机探测七跳走通），附七跳的域名与状态码；未验证假设台账里丙一行销账。S1 四项到此：甲按退路通过、乙通过、丙通过、隔天未验 | 人，验丙结果面板答复「按草案写入（推荐）」 |
 | 2026-12-21 | S2 收尾第 3 条加实现注记：F036 做完（提交 adcd456，迭代号 [v170]）。写明什么时候存、怎么打码、结构不认识时不收录、打码的范围、旧缓存怎么清理、旧路径两处写入去掉、连带改了什么 | 人，F036 审查面板答复「提交后写入构建层（推荐）」；草案经文档面板答复「按草案写入（推荐）」 |
+| 2026-12-21 | 「删除一：课表文本解析」按引用扫描改写：`parseTaskActivityJs`、`extractTeacherNames` 不删（静默同步、按编号取学期、登录后追加抓取三条在用的链路靠它）；删「渲染后单元格」分支、旧转换路径、三个没有调用方的仓库入口、`EamsApi.getCourseTablePage` 及只服务它们的单测。S3a 触发点第 1 条加注：`fetchRemoteSchedule` 已删，取数入口剩三个 | 人，F037 范围面板答复「方案甲（推荐）」，草案经文档面板答复「按草案写入（推荐）」 |
