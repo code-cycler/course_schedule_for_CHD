@@ -1002,9 +1002,9 @@ fun ScheduleScreen(
             semester = uiState.semester,
             courseCount = uiState.courses.size,
             reportState = uiState.reportState,
-            onGenerate = { description, target, incCourses, incHtml, incLogs ->
-                AppLogger.d("ScheduleViewModel", "[报告] onGenerate 回调触发: desc='${description.take(30)}', target=${target?.name}, incCourses=$incCourses, incHtml=$incHtml, incLogs=$incLogs")
-                viewModel.generateReport(context, description, target, incCourses, incHtml, incLogs)
+            onGenerate = { description, target, incCourses, incTableData, incLogs ->
+                AppLogger.d("ScheduleViewModel", "[报告] onGenerate 回调触发: desc='${description.take(30)}', target=${target?.name}, incCourses=$incCourses, incTableData=$incTableData, incLogs=$incLogs")
+                viewModel.generateReport(context, description, target, incCourses, incTableData, incLogs)
             },
             onShare = { file ->
                 try {

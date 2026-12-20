@@ -33,8 +33,10 @@ import com.example.course_schedule_for_chd_v002.util.CourseDataExporter
  *
  * 功能：
  * - 显示导出进度
- * - 显示导出结果（文件名、大小、课程数、是否含原始 HTML）
+ * - 显示导出结果（文件名、大小、课程数、是否含课表数据）
  * - 提供分享/保存按钮
+ *
+ * [v170] 改口径（构建层 S2 收尾第 3 条）：ZIP 里带的是课表数据（课程名与教师名已替换为占位符），不再是整页源码
  */
 @Composable
 fun CourseDataExportDialog(
@@ -101,9 +103,9 @@ fun CourseDataExportDialog(
                         Text(
                             text = "导出当前学期（$semester）的课程数据 ZIP，内含：\n" +
                                 "· 识别后课程数据（JSON，可恢复）\n" +
-                                "· 教务系统原始页面（HTML）\n" +
+                                "· 课表数据（JSON，课程名与教师名已替换为占位符）\n" +
                                 "· 字段与周次位图说明（README）\n\n" +
-                                "导出后可通过分享发送给开发者或自行备份。原始 HTML 含个人信息，请妥善保管。",
+                                "导出后可通过分享发送给开发者或自行备份。识别后的课程数据含课程名、教师名、教室，请妥善保管。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -175,7 +177,7 @@ private fun ResultCard(result: CourseDataExporter.ExportResult) {
             FileInfoRow(label = "学期", value = result.semester)
             FileInfoRow(
                 label = "内容",
-                value = "课程 ${result.courseCount} 门" + (if (result.hasRawHtml) "，含原始 HTML" else "，无原始 HTML 缓存")
+                value = "课程 ${result.courseCount} 门" + (if (result.hasTableData) "，含课表数据" else "，不含课表数据")
             )
             FileInfoRow(label = "大小", value = result.formattedSize)
 

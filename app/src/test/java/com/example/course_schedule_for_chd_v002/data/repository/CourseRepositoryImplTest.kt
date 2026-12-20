@@ -7,8 +7,10 @@ import com.example.course_schedule_for_chd_v002.data.remote.api.CasApi
 import com.example.course_schedule_for_chd_v002.data.remote.api.EamsApi
 import com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
+import com.example.course_schedule_for_chd_v002.data.remote.parser.TableStructureException
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
 import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
+import com.example.course_schedule_for_chd_v002.util.HtmlCache
 import com.example.course_schedule_for_chd_v002.util.TestDataFactory
 import io.mockk.Ordering
 import io.mockk.Runs
@@ -18,9 +20,12 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.just
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /**
  * CourseRepositoryImpl 单元测试
@@ -29,8 +34,12 @@ import org.junit.Test
  * - getRemoteSemesterOptions（label 过滤、failure 传播）
  * - fetchSpecifiedSemester（成功入库 / Cookie 过期 / 真无课 / eamsApi 失败）
  * - clearAllSchedules
+ * - [v170] 解析失败缓存：课表直读入口读到就存，旧的两个入口不再写
  */
 class CourseRepositoryImplTest {
+
+    @get:Rule
+    val tmp = TemporaryFolder()
 
     private lateinit var casApi: CasApi
     private lateinit var eamsApi: EamsApi
@@ -49,6 +58,13 @@ class CourseRepositoryImplTest {
         userPreferences = mockk(relaxed = true)
         courseDao = mockk(relaxed = true)
         repository = CourseRepositoryImpl(casApi, eamsApi, cookieManager, htmlParser, userPreferences, courseDao)
+        HtmlCache.reset()
+        HtmlCache.init(tmp.newFolder("files"))
+    }
+
+    @After
+    fun tearDown() {
+        HtmlCache.reset()
     }
 
     // ================ getRemoteSemesterOptions ================
@@ -251,5 +267,53 @@ class CourseRepositoryImplTest {
         // 课表页结构正常只是没课：不能误判成登录过期
         assertTrue(result.isSuccess)
         assertTrue(result.getOrThrow().isEmpty())
+    }
+
+    // ================ [v170] 解析失败缓存：读到就存（构建层 S2 收尾第 3 条） ================
+
+    private val tableJson = """{"unitCount":11,"total":77,"cells":[]}"""
+
+    private fun stubSaveOk() {
+        coEvery { courseDao.deleteBySemester(spring2026) } just Runs
+        coEvery { courseDao.insertAll(any()) } just Runs
+    }
+
+    @Test
+    fun `table object entry saves the raw table data before parsing`() = runTest {
+        val entity = CourseEntity.fromDomainModel(TestDataFactory.createCourse(name = "课程甲", semester = spring2026))
+        every { htmlParser.parseTableObject(tableJson, spring2026) } returns listOf(entity)
+        stubSaveOk()
+
+        val result = repository.parseTableObjectToCourses(tableJson, spring2026)
+
+        assertTrue(result.isSuccess)
+        // 存的是原文，不打码
+        assertEquals(tableJson, HtmlCache.getTableData(spring2026))
+    }
+
+    @Test
+    fun `the raw table data is still cached when parsing fails and the database is untouched`() = runTest {
+        every { htmlParser.parseTableObject(tableJson, spring2026) } throws TableStructureException()
+
+        val result = repository.parseTableObjectToCourses(tableJson, spring2026)
+
+        assertTrue(result.exceptionOrNull() is TableStructureException)
+        assertEquals(tableJson, HtmlCache.getTableData(spring2026))
+        coVerify(exactly = 0) { courseDao.deleteBySemester(any()) }
+        coVerify(exactly = 0) { courseDao.insertAll(any()) }
+    }
+
+    @Test
+    fun `the old html entries no longer write the cache`() = runTest {
+        val html = "<html>课表</html>"
+        val entity = CourseEntity.fromDomainModel(TestDataFactory.createCourse(name = "课程甲", semester = spring2026))
+        every { htmlParser.parse(html, spring2026) } returns listOf(entity)
+        coEvery { eamsApi.getCourseTablePage() } returns Result.success(html)
+        stubSaveOk()
+
+        repository.parseHtmlToCourses(html, spring2026)
+        repository.fetchRemoteSchedule(spring2026)
+
+        assertFalse(HtmlCache.hasTableData(spring2026))
     }
 }

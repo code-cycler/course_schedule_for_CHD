@@ -962,10 +962,10 @@ class ScheduleViewModel(
         userDescription: String,
         targetCourse: Course?,
         includeCourses: Boolean,
-        includeHtml: Boolean,
+        includeTableData: Boolean,
         includeLogs: Boolean
     ) {
-        AppLogger.d("ScheduleViewModel", "[报告] generateReport 开始: description='${userDescription.take(50)}', targetCourse=${targetCourse?.name}, includeCourses=$includeCourses, includeHtml=$includeHtml, includeLogs=$includeLogs")
+        AppLogger.d("ScheduleViewModel", "[报告] generateReport 开始: description='${userDescription.take(50)}', targetCourse=${targetCourse?.name}, includeCourses=$includeCourses, includeTableData=$includeTableData, includeLogs=$includeLogs")
         viewModelScope.launch {
             _uiState.update { it.copy(reportState = ReportState.Generating) }
 
@@ -978,7 +978,7 @@ class ScheduleViewModel(
                     userDescription = userDescription,
                     targetCourse = targetCourse,
                     includeCourses = includeCourses,
-                    includeHtml = includeHtml,
+                    includeTableData = includeTableData,
                     includeLogs = includeLogs
                 )
 

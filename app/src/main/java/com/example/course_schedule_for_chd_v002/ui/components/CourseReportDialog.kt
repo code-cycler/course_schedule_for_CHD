@@ -53,6 +53,9 @@ import java.io.File
  * 2. PREVIEW - 预览将生成的内容
  * 3. GENERATING - 生成中
  * 4. RESULT - 成功（分享按钮）/ 失败（重试）
+ *
+ * [v170] 改口径（构建层 S2 收尾第 3 条）：报告里带的是课表数据（课程名与教师名已替换为占位符），不再是整页源码摘录。
+ * 勾选项、预览行跟着改叫「课表数据」
  */
 @Composable
 fun CourseReportDialog(
@@ -60,14 +63,14 @@ fun CourseReportDialog(
     semester: String,
     courseCount: Int,
     reportState: ReportState,
-    onGenerate: (description: String, targetCourse: Course?, includeCourses: Boolean, includeHtml: Boolean, includeLogs: Boolean) -> Unit,
+    onGenerate: (description: String, targetCourse: Course?, includeCourses: Boolean, includeTableData: Boolean, includeLogs: Boolean) -> Unit,
     onShare: (File) -> Unit,
     onSave: (File) -> Unit,
     onDismiss: () -> Unit
 ) {
     var description by remember { mutableStateOf("") }
     var includeCourses by remember { mutableStateOf(true) }
-    var includeHtml by remember { mutableStateOf(HtmlCache.hasHtml(semester)) }
+    var includeTableData by remember { mutableStateOf(HtmlCache.hasTableData(semester)) }
     var includeLogs by remember { mutableStateOf(true) }
     var step by remember { mutableStateOf(0) } // 0=input, 1=preview
 
@@ -124,7 +127,7 @@ fun CourseReportDialog(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "已自动脱敏：学号、手机号等敏感信息将被替换",
+                                    text = "已自动脱敏：课表数据里的课程名、教师名，以及学号、手机号等敏感信息将被替换",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer
                                 )
@@ -201,15 +204,15 @@ fun CourseReportDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Checkbox(
-                                checked = includeHtml,
-                                onCheckedChange = { includeHtml = it },
-                                enabled = HtmlCache.hasHtml(semester)
+                                checked = includeTableData,
+                                onCheckedChange = { includeTableData = it },
+                                enabled = HtmlCache.hasTableData(semester)
                             )
                             Text(
-                                text = if (HtmlCache.hasHtml(semester)) "原始 HTML (${HtmlCache.getHtmlSize(semester) / 1024}KB)"
-                                else "原始 HTML (未缓存，需重新登录)",
+                                text = if (HtmlCache.hasTableData(semester)) "课表数据 (${formatFileSize(HtmlCache.getTableDataSize(semester))})"
+                                else "课表数据 (未缓存，需重新登录)",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (HtmlCache.hasHtml(semester)) MaterialTheme.colorScheme.onSurface
+                                color = if (HtmlCache.hasTableData(semester)) MaterialTheme.colorScheme.onSurface
                                 else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -242,18 +245,20 @@ fun CourseReportDialog(
                             ReportPreviewRow("已解析课程", "$courseCount 门课程的完整 JSON 数据")
                         }
 
-                        if (includeHtml && HtmlCache.hasHtml(semester)) {
-                            val size = HtmlCache.getHtmlSize(semester)
-                            ReportPreviewRow("原始 HTML", "${size / 1024}KB (脱敏后)")
+                        if (includeTableData && HtmlCache.hasTableData(semester)) {
+                            val size = HtmlCache.getTableDataSize(semester)
+                            ReportPreviewRow("课表数据", "${formatFileSize(size)} (课程名、教师名已打码)")
                         } else {
-                            ReportPreviewRow("原始 HTML", if (HtmlCache.hasHtml(semester)) "未选择" else "未缓存")
+                            ReportPreviewRow("课表数据", if (HtmlCache.hasTableData(semester)) "未选择" else "未缓存")
                         }
 
                         if (includeLogs) {
                             ReportPreviewRow("解析日志", "包含周次识别、课程解析相关日志")
                         }
 
-                        val estimatedSize = estimateReportSize(courseCount, includeHtml, HtmlCache.hasHtml(semester) && includeHtml, includeLogs)
+                        // [v170] 课表数据只有几 KB 到几十 KB，按实际大小估，不再按整页源码的体量加 100KB
+                        val tableDataBytes = if (includeTableData) HtmlCache.getTableDataSize(semester) else 0L
+                        val estimatedSize = estimateReportSize(courseCount, tableDataBytes, includeLogs)
                         Divider()
                         Text(
                             text = "预估报告大小: ~${estimatedSize}",
@@ -353,7 +358,7 @@ fun CourseReportDialog(
                 1 -> {
                     Button(
                         onClick = {
-                            onGenerate(description, targetCourse, includeCourses, includeHtml, includeLogs)
+                            onGenerate(description, targetCourse, includeCourses, includeTableData, includeLogs)
                         }
                     ) {
                         Text("生成报告")
@@ -389,7 +394,7 @@ fun CourseReportDialog(
                         is ReportState.Error -> {
                             Button(onClick = {
                                 step = 0
-                                onGenerate(description, targetCourse, includeCourses, includeHtml, includeLogs)
+                                onGenerate(description, targetCourse, includeCourses, includeTableData, includeLogs)
                             }) {
                                 Text("重试")
                             }
@@ -430,10 +435,11 @@ private fun ReportPreviewRow(label: String, value: String) {
     }
 }
 
-private fun estimateReportSize(courseCount: Int, includeHtml: Boolean, hasHtml: Boolean, includeLogs: Boolean): String {
+private fun estimateReportSize(courseCount: Int, tableDataBytes: Long, includeLogs: Boolean): String {
     var size = 2 // 2KB base
     size += courseCount * 1 // ~1KB per course
-    if (includeHtml && hasHtml) size += 100 // HTML excerpt up to 100KB
+    // 课表数据打码后收录，最多 100KB
+    if (tableDataBytes > 0) size += (tableDataBytes.coerceAtMost(100L * 1024) / 1024).toInt().coerceAtLeast(1)
     if (includeLogs) size += 10 // logs ~10KB
     return if (size > 1024) "${size / 1024}MB" else "${size}KB"
 }

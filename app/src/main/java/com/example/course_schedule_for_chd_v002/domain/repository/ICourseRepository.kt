@@ -69,6 +69,7 @@ interface ICourseRepository {
     /**
      * [v164] 把只读脚本从课表页读出的课表数据转换成课程并入库（登录页同步课表时用）
      * 读不出课程时不覆盖本地课表
+     * [v170] 读到的原文在解析之前存进解析失败缓存（HtmlCache），成功和失败都存
      * @param tableJson 只读脚本的输出
      * @param semester 学期标识
      * @return 解析出的课程列表；页面结构变了时失败

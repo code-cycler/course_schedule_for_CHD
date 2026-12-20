@@ -14,15 +14,18 @@ import java.util.Locale
 /**
  * 课程识别错误报告生成器
  *
- * 收集原始 HTML、解析后的课程数据、解析日志等 debug 信息，
+ * 收集课表数据（打码后）、解析后的课程数据、解析日志等 debug 信息，
  * 自动脱敏后生成报告文件，支持通过 Android ShareSheet 分享。
+ *
+ * [v170] 改口径（构建层 S2 收尾第 3 条）：缓存里的课表数据替换掉以前的整页源码摘录。
+ * 课程名与教师名先换成占位符（[TableDataMasker]），再过一遍 [anonymize]；结构不认识的原文不收录
  */
 object ReportGenerator {
 
     private const val TAG = "ReportGenerator"
     private const val FILE_PREFIX = "chd_course_report"
     private const val REPORT_DIR_NAME = "CHD课程表/reports"
-    private const val MAX_HTML_EXCERPT = 100 * 1024 // 100KB
+    private const val MAX_TABLE_DATA_EXCERPT = 100 * 1024 // 100KB
 
     /**
      * 报告配置
@@ -32,7 +35,8 @@ object ReportGenerator {
         val userDescription: String,
         val targetCourse: Course? = null,
         val includeCourses: Boolean = true,
-        val includeHtml: Boolean = true,
+        /** [v170] 以前叫 includeHtml：带的是整页源码摘录 */
+        val includeTableData: Boolean = true,
         val includeLogs: Boolean = true
     )
 
@@ -128,7 +132,7 @@ object ReportGenerator {
             appendLine("应用版本: $versionName ($versionCode)")
             appendLine("设备: $deviceInfo")
             appendLine("学期: ${config.semester}")
-            appendLine("[已自动脱敏] 学号/手机号等敏感信息已替换")
+            appendLine("[已自动脱敏] 课表数据里的课程名、教师名已替换为占位符；学号/手机号等敏感信息已替换")
             appendLine("========================================")
             appendLine()
 
@@ -164,33 +168,33 @@ object ReportGenerator {
                 appendLine()
             }
 
-            // 原始 HTML 摘录
-            if (config.includeHtml) {
-                appendLine("## 原始 HTML 摘录 (已脱敏)")
-                val html = HtmlCache.getHtml(config.semester)
-                if (html != null) {
+            // 课表数据（打码后）
+            if (config.includeTableData) {
+                appendLine("## 课表数据 (课程名、教师名已替换为占位符)")
+                val tableData = HtmlCache.getTableData(config.semester)
+                if (tableData != null) {
                     val meta = HtmlCache.getMeta(config.semester)
-                    val originalLength = meta?.get("originalLength")?.toIntOrNull() ?: html.length
+                    val originalLength = meta?.get("originalLength")?.toIntOrNull() ?: tableData.length
                     val wasTruncated = meta?.get("truncated")?.toBoolean() ?: false
+                    appendLine("原始长度: $originalLength 字符")
 
-                    appendLine("原始长度: $originalLength 字符${if (wasTruncated) " (已截断至 500KB)" else ""}")
-
-                    // 如果有目标课程，尝试定位相关 HTML 片段
-                    val excerpt = if (config.targetCourse != null) {
-                        findRelevantHtmlExcerpt(html, config.targetCourse.name)
+                    // 原文不出应用：打码后才收录。结构不认识的，不知道哪些字段是人名，不收录
+                    val masked = TableDataMasker.mask(tableData)
+                    if (masked == null) {
+                        appendLine(
+                            if (wasTruncated) "(课表数据超过 500KB，缓存时被截断，结构不完整，未收录原文。)"
+                            else "(课表数据不是预期的结构，找不到课程名与教师名所在的字段，未收录原文。)"
+                        )
                     } else {
-                        html
+                        val finalText = if (masked.length > MAX_TABLE_DATA_EXCERPT) {
+                            masked.substring(0, MAX_TABLE_DATA_EXCERPT) + "\n... (截断，共 ${masked.length} 字符)"
+                        } else {
+                            masked
+                        }
+                        appendLine(anonymize(finalText))
                     }
-
-                    val finalExcerpt = if (excerpt.length > MAX_HTML_EXCERPT) {
-                        excerpt.substring(0, MAX_HTML_EXCERPT) + "\n... (截断，共 ${excerpt.length} 字符)"
-                    } else {
-                        excerpt
-                    }
-
-                    appendLine(anonymize(finalExcerpt))
                 } else {
-                    appendLine("(无缓存的 HTML 数据。需要重新登录获取课表后才能包含原始 HTML。)")
+                    appendLine("(无缓存的课表数据。需要重新登录获取课表后才能包含。)")
                 }
                 appendLine()
             }
@@ -214,39 +218,15 @@ object ReportGenerator {
     }
 
     /**
-     * 查找与目标课程名相关的 HTML 片段
-     */
-    private fun findRelevantHtmlExcerpt(html: String, courseName: String): String {
-        // 尝试找到包含课程名的片段
-        val searchName = courseName.substringBefore("(").trim()
-        val index = html.indexOf(searchName)
-
-        return if (index >= 0) {
-            // 找到课程名，提取周围 20KB 的上下文
-            val start = maxOf(0, index - 5000)
-            val end = minOf(html.length, index + 15000)
-            buildString {
-                if (start > 0) append("...(前文省略)...\n")
-                append(html.substring(start, end))
-                if (end < html.length) append("\n...(后文省略)...")
-            }
-        } else {
-            // 未找到课程名，返回前 50KB
-            if (html.length > 50 * 1024) {
-                html.substring(0, 50 * 1024) + "\n...(截断)"
-            } else {
-                html
-            }
-        }
-    }
-
-    /**
      * 自动脱敏
      *
      * 替换以下敏感信息：
      * - 学号（10-13位纯数字）
      * - 手机号（1开头11位数字）
-     * - HTML 中的中文姓名（name:"xxx" 模式）
+     * - 网页源码里的中文姓名（name:"xxx" 模式）
+     *
+     * [v170] 课表数据里的课程名、教师名不靠这里：它们由 [TableDataMasker] 按字段换成占位符。
+     * 这四条规则照旧过一遍课表数据和解析日志
      */
     private fun anonymize(text: String): String {
         var result = text

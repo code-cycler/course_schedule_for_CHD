@@ -331,8 +331,8 @@ class CourseRepositoryImpl(
         return try {
             WebViewLogger.logParseDetail("=== parseHtmlToCourses 开始 ===")
 
-            // 缓存原始 HTML 供错误报告使用
-            HtmlCache.save(semester, html)
+            // [v170] 不再往解析失败缓存里写：那里现在只存课表数据（构建层 S2 收尾第 3 条）。
+            // 这个方法在应用里已经没有调用方，它的处置留到构建层 S2「删除一」按引用扫描定
 
             // [v53] 检测输入格式
             val entities = if (html.startsWith("JSON:")) {
@@ -376,7 +376,10 @@ class CourseRepositoryImpl(
      * [v164] 课表直读：把只读脚本读出的课表数据转换成课程并入库（构建层 S1 甲）
      *
      * 入库规则与 [parseHtmlToCourses] 相同：解析出课程才覆盖该学期，结果为空不写库。
-     * 不往解析失败缓存里存：那里存的是网页源码，读它的三处等构建层 S2 一起改口径
+     *
+     * [v170] 读到的原文在解析之前存进解析失败缓存（构建层 S2 收尾第 3 条；时机由人在开工面板选定）。
+     * 解析成功和失败都存：成功后课程数据导出用得上，失败时错误报告用得上。
+     * 原文不脱敏，只写应用私有目录；带出应用之前由读它的两处先打码
      *
      * @param tableJson 只读脚本的输出
      * @param semester 学期标识
@@ -385,6 +388,8 @@ class CourseRepositoryImpl(
     override suspend fun parseTableObjectToCourses(tableJson: String, semester: String): Result<List<Course>> {
         return try {
             WebViewLogger.logParseDetail("=== parseTableObjectToCourses 开始 ===")
+
+            withContext(ioDispatcher) { HtmlCache.save(semester, tableJson) }
 
             val entities = htmlParser.parseTableObject(tableJson, semester)
             WebViewLogger.logParseDetail("Parsing complete, course count: ${entities.size}")
@@ -438,8 +443,8 @@ class CourseRepositoryImpl(
             // 解析 HTML（支持原始 HTML 中的 TaskActivity 数据和渲染后的 infoTitle 单元格）
             AppLogger.d(REPO_TAG, "解析 HTML...")
 
-            // 缓存原始 HTML 供错误报告使用
-            HtmlCache.save(semester, html)
+            // [v170] 不再往解析失败缓存里写：那里现在只存课表数据（构建层 S2 收尾第 3 条）。
+            // 这个方法在应用里已经没有调用方，它的处置留到构建层 S2「删除一」按引用扫描定
 
             val entities = htmlParser.parse(html, semester)
 

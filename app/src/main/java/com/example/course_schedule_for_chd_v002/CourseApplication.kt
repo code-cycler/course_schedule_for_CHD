@@ -75,7 +75,8 @@ class CourseApplication : Application() {
         }
         AppLogger.i(TAG, "Koin 依赖注入初始化完成")
 
-        // 5. 初始化 HtmlCache（不能通过 Koin single 懒加载，必须在 App 启动时初始化）
+        // 5. 初始化 HtmlCache（不能通过 Koin single 懒加载，必须在 App 启动时初始化）。
+        //    [v170] 它现在存课表数据；启动时顺带清掉旧版本留下的整页源码缓存
         HtmlCache.init(this)
 
         // 5.5 [v135] 前后台追踪：进程被 NLS/START_STICKY 服务从后台拉起时无 Activity，

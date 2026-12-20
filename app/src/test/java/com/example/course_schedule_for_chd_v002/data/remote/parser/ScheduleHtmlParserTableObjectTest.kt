@@ -175,6 +175,41 @@ class ScheduleHtmlParserTableObjectTest {
         assertEquals(1, parser.parseTableObject(json.toString(), SEMESTER).size)
     }
 
+    // [v170] 每天节数两种来源的组合（构建层 S2 收尾第 2 条）
+
+    @Test
+    fun `a declared unit count other than 11 is overruled when the total gives 11`() {
+        // 页面说的与总格数说的对不上。总格数除以 7 得到 11，就不算结构变了
+        // （契约层 §2.4：两种方式得到的都不是 11 才判失败）
+        val activities = listOf(FakeActivity("课程甲", listOf("T_A"), "*RM-A", bitmap(1..16), listOf(cell(1, 1))))
+        val json = tableJsonObj(activities).put("unitCount", 12).put("total", TOTAL)
+
+        assertEquals(1, parser.parseTableObject(json.toString(), SEMESTER).size)
+    }
+
+    @Test
+    fun `a missing unit count key falls back to the total`() {
+        val activities = listOf(FakeActivity("课程甲", listOf("T_A"), "*RM-A", bitmap(1..16), listOf(cell(1, 1))))
+        val json = tableJsonObj(activities)
+        json.remove("unitCount")
+
+        assertEquals(1, parser.parseTableObject(json.toString(), SEMESTER).size)
+    }
+
+    @Test
+    fun `a missing unit count key with a total that does not give 11 is a structure change`() {
+        val activities = listOf(FakeActivity("课程甲", listOf("T_A"), "*RM-A", bitmap(1..16), listOf(cell(1, 1))))
+        val json = tableJsonObj(activities).put("total", 70)
+        json.remove("unitCount")
+
+        try {
+            parser.parseTableObject(json.toString(), SEMESTER)
+            fail("应判页面结构变了")
+        } catch (e: TableStructureException) {
+            assertEquals(TableStructureException.MESSAGE, e.message)
+        }
+    }
+
     @Test
     fun `cells outside the grid are dropped`() {
         val activities = listOf(

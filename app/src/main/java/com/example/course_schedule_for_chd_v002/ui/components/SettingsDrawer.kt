@@ -769,7 +769,7 @@ private fun SettingsDrawerContent(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // [v120] 导出课程数据（识别后 JSON + 教务原始 HTML，ZIP 打包）
+        // [v120] 导出课程数据（识别后 JSON + 课表数据，ZIP 打包）。[v170] 课表数据替换掉以前的教务原始页面
         OutlinedButton(
             onClick = onExportCourseDataClick,
             modifier = Modifier.fillMaxWidth()
@@ -779,7 +779,7 @@ private fun SettingsDrawerContent(
             Text("导出课程数据")
         }
         Text(
-            text = "打包识别后课程(JSON)与教务原始页面(HTML)，当前学期",
+            text = "打包识别后课程(JSON)与课表数据(JSON，课程名与教师名已打码)，当前学期",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
