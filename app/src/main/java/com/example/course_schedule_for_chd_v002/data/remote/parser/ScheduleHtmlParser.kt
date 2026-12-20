@@ -173,34 +173,23 @@ class ScheduleHtmlParser {
     }
 
     /**
-     * 解析课程表 HTML
-     * @param html 课程表页面 HTML
+     * 解析课表页的源码，读出其中的页面脚本文本（TaskActivity）
+     *
+     * 给用接口直接取课表页源码的三条链路用：静默同步、按编号取其它学期的课表、登录后追加抓取新学期。
+     * 登录流程读课表走 [parseTableObject]（课表直读），不经过这里。
+     *
+     * [v171] 删掉了「渲染后单元格」那条分支（构建层 S2「删除一」）：只有渲染后的页面才有那些单元格，
+     * 接口取回的源码里没有，走不到。
+     *
+     * @param html 课表页源码
      * @param semester 学期标识
-     * @return 解析出的课程实体列表
+     * @return 解析出的课程实体列表；源码里没有页面脚本文本时为空
      */
     fun parse(html: String, semester: String): List<CourseEntity> {
         WebViewLogger.logParseStart(html.length)
 
-        val courses = mutableListOf<CourseEntity>()
-
-        // 方法1：解析 TaskActivity JavaScript 数据
-        val jsCourses = parseTaskActivityJs(html, semester)
-        if (jsCourses.isNotEmpty()) {
-            courses.addAll(jsCourses)
-            WebViewLogger.logParseResult(jsCourses.size, "TaskActivity")
-        } else {
-            WebViewLogger.logParseDetail("TaskActivity 解析失败，尝试解析 infoTitle 单元格")
-            // 方法2：解析 JavaScript 渲染后的 td.infoTitle 单元格
-            val doc = Jsoup.parse(html)
-            val infoTitleCells = doc.select("td.infoTitle")
-            WebViewLogger.logParseDetail("找到 ${infoTitleCells.size} 个 infoTitle 单元格")
-
-            for (cell in infoTitleCells) {
-                val cellCourses = parseInfoTitleCell(cell, semester)
-                courses.addAll(cellCourses)
-            }
-            WebViewLogger.logParseResult(courses.size, "infoTitle")
-        }
+        val courses = parseTaskActivityJs(html, semester)
+        WebViewLogger.logParseResult(courses.size, "TaskActivity")
 
         // [v164] 合并与去重抽成了共享函数 mergeAndDedup
         return mergeAndDedup(courses)
@@ -886,262 +875,6 @@ class ScheduleHtmlParser {
         }
 
         return activeWeeks
-    }
-
-    /**
-     * [v53] 解析 table0.activities JSON 数据
-     * 直接从 WebView 提取的 JSON 数据解析课程
-     *
-     * @param json JSON 字符串，格式: {"unitCount": 11, "data": [...]}
-     * @param semester 学期标识
-     * @return 解析出的课程实体列表
-     */
-    fun parseActivitiesJson(json: String, semester: String): List<CourseEntity> {
-        WebViewLogger.logParseDetail("Starting activities JSON parsing")
-        val courses = mutableListOf<CourseEntity>()
-
-        try {
-            val jsonObject = JSONObject(json)
-            val unitCount = jsonObject.optInt("unitCount", 11)
-            val dataArray = jsonObject.optJSONArray("data")
-
-            if (dataArray == null || dataArray.length() == 0) {
-                WebViewLogger.logParseDetail("[WARN] JSON data array is empty")
-                return emptyList()
-            }
-
-            WebViewLogger.logParseDetail("JSON contains ${dataArray.length()} activity items")
-
-            // 临时存储：(courseName, dayOfWeek, startNode) -> list of courses
-            val courseMap = mutableMapOf<String, MutableList<CourseEntity>>()
-
-            for (i in 0 until dataArray.length()) {
-                try {
-                    val item = dataArray.getJSONObject(i)
-
-                    val index = item.optInt("index", 0)
-                    val courseName = item.optString("courseName", "")
-                    val teacherName = item.optString("teacherName", "")
-                    val roomName = item.optString("roomName", "")
-                    val vaildWeeks = item.optString("vaildWeeks", "")
-
-                    if (courseName.isEmpty()) continue
-
-                    // 计算 dayOfWeek 和 nodeIndex
-                    // index = dayOfWeek * unitCount + nodeIndex
-                    val dayOfWeek = index / unitCount + 1
-                    val nodeIndex = index % unitCount + 1
-
-                    // 解析周数和类型
-                    val weekResult = parseWeeksBitmap(vaildWeeks)
-                    val startWeek = weekResult.startWeek
-                    val endWeek = weekResult.endWeek
-                    val weekTypeStr = weekResult.weekType.toDisplayString()
-
-                    // [v87] 构建备注信息，包含单双周标识
-                    val remarkParts = mutableListOf<String>()
-                    if (weekTypeStr.isNotEmpty()) {
-                        remarkParts.add(weekTypeStr)
-                    }
-                    if (vaildWeeks.isNotEmpty()) {
-                        remarkParts.add("weeksBitmap:$vaildWeeks")
-                    }
-                    val remark = remarkParts.joinToString(";")
-
-                    WebViewLogger.logParseDetail("[$i] $courseName: day=$dayOfWeek, node=$nodeIndex, weeks=$startWeek-$endWeek, type=$weekTypeStr")
-
-                    val course = CourseEntity(
-                        name = courseName,
-                        teacher = teacherName,
-                        location = roomName,
-                        dayOfWeek = dayOfWeek,
-                        startWeek = startWeek,
-                        endWeek = endWeek,
-                        startNode = nodeIndex,
-                        endNode = nodeIndex,
-                        courseType = determineCourseType(courseName),
-                        credit = 0.0,
-                        remark = remark,
-                        semester = semester
-                    )
-
-                    // [v91] 修改分组逻辑：不再使用周次范围作为 key
-                    // 问题：当同一位置有多条不同周次的记录（多教学班）时，
-                    // 使用周次范围分组会导致连续节次无法正确合并
-                    // 解决：使用 课程名+星期+教室+周次位图 作为 key
-                    // 这样每个教学班的每段连续节次都能被独立处理
-                    val key = "${courseName}_${dayOfWeek}_${roomName}_${vaildWeeks}"
-                    courseMap.getOrPut(key) { mutableListOf() }.add(course)
-
-                } catch (e: Exception) {
-                    WebViewLogger.logParseDetail("[ERROR] Failed to parse item $i: ${e.message}")
-                }
-            }
-
-            // [v59] 合并同一课程的连续节次
-            for ((_, courseList) in courseMap) {
-                if (courseList.isEmpty()) continue
-
-                // 按节次排序
-                val sorted = courseList.sortedBy { it.startNode }
-
-                // 按节次分组，连续的节次放在一起
-                val groups = mutableListOf<MutableList<CourseEntity>>()
-                var currentGroup = mutableListOf(sorted[0])
-
-                for (j in 1 until sorted.size) {
-                    val prev = currentGroup.last()
-                    val curr = sorted[j]
-
-                    // 如果当前节次与前一个连续，加入同一组
-                    if (curr.startNode == prev.endNode + 1) {
-                        currentGroup.add(curr)
-                    } else {
-                        // 不连续，保存当前组，开始新组
-                        groups.add(currentGroup)
-                        currentGroup = mutableListOf(curr)
-                    }
-                }
-                groups.add(currentGroup)
-
-                // 为每组创建合并后的课程
-                for (group in groups) {
-                    val first = group.first()
-                    val last = group.last()
-
-                    // 合并周数：取所有周数的并集
-                    val allWeeks = group.flatMap { (it.startWeek..it.endWeek).toList() }
-                    val minWeek = allWeeks.minOrNull() ?: first.startWeek
-                    val maxWeek = allWeeks.maxOrNull() ?: first.endWeek
-
-                    val merged = first.copy(
-                        startNode = first.startNode,
-                        endNode = last.endNode,
-                        startWeek = minWeek,
-                        endWeek = maxWeek
-                    )
-                    courses.add(merged)
-                }
-            }
-
-            WebViewLogger.logParseDetail("JSON parsing complete: ${courses.size} courses after merge")
-
-        } catch (e: Exception) {
-            WebViewLogger.logParseDetail("[ERROR] JSON parsing failed: ${e.message}")
-        }
-
-        return courses
-    }
-
-    /**
-     * 解析 infoTitle 单元格（JavaScript 渲染后）
-     */
-    private fun parseInfoTitleCell(cell: org.jsoup.nodes.Element, semester: String): List<CourseEntity> {
-        val courses = mutableListOf<CourseEntity>()
-        val title = cell.attr("title")
-        if (title.isBlank()) return emptyList()
-
-        WebViewLogger.logParseDetail("解析 infoTitle: ${title.take(80)}...")
-
-        // title 格式：课程名称(课程代码) (教师);;;(周数,地点);实践周：[]
-        val parts = title.split(";;;")
-
-        var currentCourseInfo: String? = null
-        for (part in parts) {
-            val trimmed = part.trim()
-            if (trimmed.isEmpty()) continue
-
-            if (trimmed.contains("(") && trimmed.contains(")") && !trimmed.startsWith("(")) {
-                currentCourseInfo = trimmed
-            } else if (trimmed.startsWith("(") && currentCourseInfo != null) {
-                val course = parseCourseAndTime(currentCourseInfo, trimmed, cell, semester)
-                if (course != null) {
-                    courses.add(course)
-                }
-            }
-        }
-
-        return courses
-    }
-
-    private fun parseCourseAndTime(courseInfo: String, timeLocation: String, cell: org.jsoup.nodes.Element, semester: String): CourseEntity? {
-        // 提取课程名称和教师
-        val coursePattern = """^(.+?)\([^)]+\)\s*\(([^)]*)\)""".toRegex()
-        val courseMatch = coursePattern.find(courseInfo)
-
-        val (name, teacher) = if (courseMatch != null) {
-            courseMatch.groupValues[1].trim() to courseMatch.groupValues[2].trim()
-        } else {
-            val simplePattern = """^(.+?)\s*\(([^)]*)\)""".toRegex()
-            val simpleMatch = simplePattern.find(courseInfo)
-            if (simpleMatch != null) {
-                simpleMatch.groupValues[1].trim() to simpleMatch.groupValues[2].trim()
-            } else {
-                return null
-            }
-        }
-
-        // 提取周数和地点
-        val weekLocationPattern = """\((\d+)-(\d+),([^)]+)\)""".toRegex()
-        val weekLocationMatch = weekLocationPattern.find(timeLocation)
-
-        val startWeek: Int
-        val endWeek: Int
-        val location: String
-
-        if (weekLocationMatch != null) {
-            startWeek = weekLocationMatch.groupValues[1].toIntOrNull() ?: 1
-            endWeek = weekLocationMatch.groupValues[2].toIntOrNull() ?: 16
-            location = weekLocationMatch.groupValues[3].trim()
-        } else {
-            startWeek = 1
-            endWeek = 16
-            location = ""
-        }
-
-        // 从单元格 ID 获取节次和星期
-        val (dayOfWeek, startNode, endNode) = parseCellPosition(cell)
-
-        return CourseEntity(
-            name = name,
-            teacher = teacher,
-            location = location,
-            dayOfWeek = dayOfWeek,
-            startWeek = startWeek,
-            endWeek = endWeek,
-            startNode = startNode,
-            endNode = endNode,
-            courseType = determineCourseType(name),
-            credit = 0.0,
-            remark = "",
-            semester = semester
-        )
-    }
-
-    /**
-     * 从单元格 ID 解析节次和星期
-     */
-    private fun parseCellPosition(cell: org.jsoup.nodes.Element): Triple<Int, Int, Int> {
-        val id = cell.id()
-
-        // ID 格式：TDXY_0，其中 X 可能与行相关，Y 与列相关
-        val pattern = """TD(\d)(\d)_\d+""".toRegex()
-        val match = pattern.find(id)
-
-        if (match != null) {
-            val num1 = match.groupValues[1].toIntOrNull() ?: 0
-            val num2 = match.groupValues[2].toIntOrNull() ?: 0
-
-            // 分析：TD11_0 是周一第1-2节，TD22_0 是周二第1-2节
-            val dayOfWeek = num2 + 1  // 星期几 (1-7)
-            val startNode = num1 * 2 + 1  // 节次 (1, 3, 5, 7, 9, 11)
-            val rowspan = cell.attr("rowspan").toIntOrNull() ?: 2
-            val endNode = startNode + rowspan - 1
-
-            return Triple(dayOfWeek, startNode, endNode)
-        }
-
-        return Triple(1, 1, 2)
     }
 
     /**

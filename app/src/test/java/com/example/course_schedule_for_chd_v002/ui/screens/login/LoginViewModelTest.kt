@@ -483,7 +483,7 @@ class LoginViewModelTest {
     // ================ [v164] 课表直读 ================
 
     @Test
-    fun `onCasLoginSuccess hands the table json to the table object entry and never to the html entry`() = runTest {
+    fun `onCasLoginSuccess hands the table json to the table object entry`() = runTest {
         every { repository.parseCurrentWeekFromHtml(any()) } returns ("2025-2026-2" to 19)
         coEvery { repository.parseTableObjectToCourses(any(), any()) } returns Result.success(emptyList())
         val tableJson = """{"unitCount":11,"total":77,"cells":[]}"""
@@ -492,7 +492,6 @@ class LoginViewModelTest {
         advanceUntilIdle()
 
         coVerify(exactly = 1) { repository.parseTableObjectToCourses(tableJson, "2025-2026-2") }
-        coVerify(exactly = 0) { repository.parseHtmlToCourses(any(), any()) }
     }
 
     @Test
@@ -510,7 +509,6 @@ class LoginViewModelTest {
         assertFalse(viewModel.uiState.first().isLoading)
         assertTrue(navs.isEmpty())
         coVerify(exactly = 0) { repository.parseTableObjectToCourses(any(), any()) }
-        coVerify(exactly = 0) { repository.parseHtmlToCourses(any(), any()) }
         coVerify(exactly = 0) { userPreferences.saveCurrentSemester(any()) }
         coVerify(exactly = 0) { userPreferences.saveCurrentWeek(any()) }
     }

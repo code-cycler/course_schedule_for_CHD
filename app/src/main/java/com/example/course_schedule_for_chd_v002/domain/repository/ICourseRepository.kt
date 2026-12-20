@@ -31,14 +31,6 @@ interface ICourseRepository {
     fun syncCookiesFromWebView(url: String, cookies: String): Boolean
 
     /**
-     * [v61] 用 OkHttp 获取课表
-     * 在 CAS 登录成功后，用已同步的 Cookie 获取课表数据
-     * @param semester 学期标识
-     * @return 课程列表
-     */
-    suspend fun fetchCourseTableWithOkHttp(semester: String): Result<List<Course>>
-
-    /**
      * 获取学生姓名
      * @return 学生姓名，失败返回 null
      */
@@ -58,15 +50,6 @@ interface ICourseRepository {
     suspend fun getCurrentSemester(): String?
 
     /**
-     * 直接解析 HTML 内容为课程列表
-     * 用于 GeckoView 场景，从渲染后的 HTML 解析课程
-     * @param html 渲染后的 HTML 内容
-     * @param semester 学期标识
-     * @return 解析出的课程列表
-     */
-    suspend fun parseHtmlToCourses(html: String, semester: String): Result<List<Course>>
-
-    /**
      * [v164] 把只读脚本从课表页读出的课表数据转换成课程并入库（登录页同步课表时用）
      * 读不出课程时不覆盖本地课表
      * [v170] 读到的原文在解析之前存进解析失败缓存（HtmlCache），成功和失败都存
@@ -76,7 +59,6 @@ interface ICourseRepository {
      */
     suspend fun parseTableObjectToCourses(tableJson: String, semester: String): Result<List<Course>>
 
-    suspend fun fetchRemoteSchedule(semester: String): Result<List<Course>>
     suspend fun getLocalSchedule(semester: String): List<Course>
     suspend fun saveSchedule(courses: List<Course>)
     suspend fun deleteSchedule(semester: String)

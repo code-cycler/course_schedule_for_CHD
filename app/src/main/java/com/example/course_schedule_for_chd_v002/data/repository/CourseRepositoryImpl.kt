@@ -189,56 +189,6 @@ class CourseRepositoryImpl(
     }
 
     /**
-     * [v61] 用 OkHttp 获取课表
-     * 在 CAS 登录成功后，用已同步的 Cookie 获取课表数据
-     *
-     * [v65] 修改：入口页面包含课表数据 table0.activities，直接解析即可
-     */
-    override suspend fun fetchCourseTableWithOkHttp(semester: String): Result<List<Course>> {
-        WebViewLogger.logDebug(REPO_TAG, "=== fetchCourseTableWithOkHttp 开始 ===")
-
-        return try {
-            // [v65] 访问课表入口页面，直接获取包含课表数据的 HTML
-            // 入口页面包含 table0.activities JavaScript 变量
-            WebViewLogger.logNavigation("OkHttp", "访问课表入口页面...")
-            val html = eamsApi.accessCourseTableEntry().getOrNull()
-            if (html.isNullOrEmpty()) {
-                WebViewLogger.logError("OkHttp", "访问课表入口失败")
-                return Result.failure(Exception("Cannot access course table entry"))
-            }
-            WebViewLogger.logSuccess("OkHttp", "课表入口访问成功，HTML 长度: ${html.length}")
-
-            // 检查 HTML 是否包含课表数据
-            val hasTaskActivity = html.contains("TaskActivity")
-            val hasTable0 = html.contains("table0.activities") || html.contains("table0 = new CourseTable")
-            WebViewLogger.logParseDetail("HTML 包含 TaskActivity: $hasTaskActivity, table0: $hasTable0")
-
-            // 直接解析 HTML（入口页面包含 table0.activities）
-            WebViewLogger.logParseDetail("开始解析 HTML...")
-            val entities = htmlParser.parse(html, semester)
-            WebViewLogger.logParseDetail("解析完成，原始课程数: ${entities.size}")
-
-            // 保存到数据库
-            if (entities.isNotEmpty()) {
-                courseDao.deleteBySemester(semester)
-                courseDao.insertAll(entities)
-                WebViewLogger.logDatabaseSave(entities.size, true)
-            } else {
-                WebViewLogger.logError("OkHttp", "解析结果为空，请检查 HTML 结构")
-            }
-
-            // [v117] 不在此设 currentSemester（同步语义归调用方，见 parseHtmlToCourses 注释 / ADR-0005）
-
-            // 转换为领域模型
-            val courses = entities.map { it.toDomainModel() }
-            Result.success(courses)
-        } catch (e: Exception) {
-            WebViewLogger.logError("OkHttp", "获取课表异常: ${e.message}")
-            Result.failure(e)
-        }
-    }
-
-    /**
      * 验证 WebView 登录状态
      * 从 WebView 同步 Cookie 后验证登录状态
      *
@@ -318,64 +268,9 @@ class CourseRepositoryImpl(
     }
 
     /**
-     * 直接解析 HTML 或 JSON 内容为课程列表
-     * [v53] 支持两种格式：
-     * - HTML 格式：直接解析 HTML
-     * - JSON 格式：以 "JSON:" 开头，直接从 table0.activities 提取
-     *
-     * @param html 渲染后的 HTML 内容或 JSON 数据
-     * @param semester 学期标识
-     * @return 解析出的课程列表
-     */
-    override suspend fun parseHtmlToCourses(html: String, semester: String): Result<List<Course>> {
-        return try {
-            WebViewLogger.logParseDetail("=== parseHtmlToCourses 开始 ===")
-
-            // [v170] 不再往解析失败缓存里写：那里现在只存课表数据（构建层 S2 收尾第 3 条）。
-            // 这个方法在应用里已经没有调用方，它的处置留到构建层 S2「删除一」按引用扫描定
-
-            // [v53] 检测输入格式
-            val entities = if (html.startsWith("JSON:")) {
-                val json = html.removePrefix("JSON:")
-                WebViewLogger.logParseDetail("[v53] Using JSON parsing method")
-                htmlParser.parseActivitiesJson(json, semester)
-            } else {
-                WebViewLogger.logParseDetail("Using HTML parsing method")
-                htmlParser.parse(html, semester)
-            }
-
-            WebViewLogger.logParseDetail("Parsing complete, course count: ${entities.size}")
-
-            // 保存到数据库
-            if (entities.isNotEmpty()) {
-                courseDao.deleteBySemester(semester)
-                courseDao.insertAll(entities)
-                WebViewLogger.logDatabaseSave(entities.size, true)
-            } else {
-                WebViewLogger.logParseDetail("[WARN] Parsing result is empty, not saved to database")
-            }
-
-            // [v117] 不在此设 currentSemester：解析入库只写数据，「当前学期」由调用方决策
-            // （onCasLoginSuccess 只升不降 / promoteCurrentSemester / 用户操作）。否则同步无条件
-            // 覆盖 currentSemester，跨学期窗口会把用户切到的新学期打回旧学期（ADR-0005）。
-
-            // 转换为领域模型
-            val courses = entities.map { it.toDomainModel() }
-
-            // [v74] 预计算并缓存所有周的冲突信息
-            precomputeAndCacheConflicts(courses, semester)
-
-            Result.success(courses)
-        } catch (e: Exception) {
-            WebViewLogger.logParseDetail("[ERROR] parseHtmlToCourses exception: ${e.message}")
-            Result.failure(e)
-        }
-    }
-
-    /**
      * [v164] 课表直读：把只读脚本读出的课表数据转换成课程并入库（构建层 S1 甲）
      *
-     * 入库规则与 [parseHtmlToCourses] 相同：解析出课程才覆盖该学期，结果为空不写库。
+     * 入库规则：解析出课程才覆盖该学期，结果为空不写库。
      *
      * [v170] 读到的原文在解析之前存进解析失败缓存（构建层 S2 收尾第 3 条；时机由人在开工面板选定）。
      * 解析成功和失败都存：成功后课程数据导出用得上，失败时错误报告用得上。
@@ -414,59 +309,6 @@ class CourseRepositoryImpl(
             Result.failure(e)
         } catch (e: Exception) {
             WebViewLogger.logParseDetail("[ERROR] parseTableObjectToCourses exception: ${e.message}")
-            Result.failure(e)
-        }
-    }
-
-    /**
-     * 获取远程课表
-     * @param semester 学期标识
-     * @return 课程列表
-     */
-    override suspend fun fetchRemoteSchedule(semester: String): Result<List<Course>> {
-        AppLogger.d(REPO_TAG, "=== fetchRemoteSchedule 开始, semester=$semester ===")
-
-        return try {
-            // GeckoView 场景：跳过登录状态检查，直接尝试获取课表
-            // 因为 GeckoView 的 Cookie 和 OkHttp 隔离，Cookie 检查会失败
-            // 但用户可能已在 GeckoView 中登录，所以直接尝试获取
-
-            // 获取课表 HTML - 使用 GET 请求直接获取课表页面
-            AppLogger.d(REPO_TAG, "获取课表 HTML (GET)...")
-            val html = eamsApi.getCourseTablePage().getOrNull()
-            if (html == null) {
-                AppLogger.e(REPO_TAG, "fetchRemoteSchedule 失败: 无法获取课表 HTML")
-                return Result.failure(Exception("[X] Cannot get course table"))
-            }
-            AppLogger.d(REPO_TAG, "获取到 HTML，长度: ${html.length}")
-
-            // 解析 HTML（支持原始 HTML 中的 TaskActivity 数据和渲染后的 infoTitle 单元格）
-            AppLogger.d(REPO_TAG, "解析 HTML...")
-
-            // [v170] 不再往解析失败缓存里写：那里现在只存课表数据（构建层 S2 收尾第 3 条）。
-            // 这个方法在应用里已经没有调用方，它的处置留到构建层 S2「删除一」按引用扫描定
-
-            val entities = htmlParser.parse(html, semester)
-
-            // 转换为领域模型
-            val courses = entities.map { it.toDomainModel() }
-            AppLogger.i(REPO_TAG, "解析完成，课程数量: ${courses.size}")
-
-            // 保存到本地数据库
-            if (courses.isNotEmpty()) {
-                // 先删除该学期的旧数据
-                courseDao.deleteBySemester(semester)
-                // 插入新数据
-                courseDao.insertAll(entities)
-                AppLogger.i(REPO_TAG, "已保存 ${courses.size} 门课程到数据库")
-
-                // [v117] 不在此设 currentSemester（同步语义归调用方，见 parseHtmlToCourses 注释 / ADR-0005）
-            }
-
-            AppLogger.i(REPO_TAG, "[OK] fetchRemoteSchedule 成功")
-            Result.success(courses)
-        } catch (e: Exception) {
-            AppLogger.e(REPO_TAG, "fetchRemoteSchedule 异常: ${e.message}", e)
             Result.failure(e)
         }
     }

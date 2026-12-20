@@ -7,8 +7,10 @@ import org.junit.Test
 /**
  * ScheduleHtmlParser 单元测试
  *
- * 说明：parser 实际抓取的是 TaskActivity JS（主路径）和 `td.infoTitle` 的 title 属性（fallback），
- * 不支持早期遗留的 `<div>课程 教师 教室 周次</div>` 通用格式——那批用例已移除（预存腐烂）。
+ * 说明：[ScheduleHtmlParser.parse] 只解析页面脚本文本里的 TaskActivity，不支持早期遗留的
+ * `<div>课程 教师 教室 周次</div>` 通用格式——那批用例已移除（预存腐烂）。
+ * [v171] 解析 `td.infoTitle` 单元格的那条分支已删（构建层 S2「删除一」）：只有渲染后的页面才有那些单元格，
+ * 而这条路径的调用方拿到的都是没渲染的源码。边界用例照旧：源码里没有 TaskActivity 就返回空。
  * 这里保留边界用例 + TaskActivity 多班合并回归（单双周）。
  */
 class ScheduleHtmlParserTest {

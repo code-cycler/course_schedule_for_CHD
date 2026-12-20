@@ -269,7 +269,7 @@ class CourseRepositoryImplTest {
         assertTrue(result.getOrThrow().isEmpty())
     }
 
-    // ================ [v170] 解析失败缓存：读到就存（构建层 S2 收尾第 3 条） ================
+    // ================ [v170] 解析失败缓存：课表直读入口读到就存（构建层 S2 收尾第 3 条） ================
 
     private val tableJson = """{"unitCount":11,"total":77,"cells":[]}"""
 
@@ -301,19 +301,5 @@ class CourseRepositoryImplTest {
         assertEquals(tableJson, HtmlCache.getTableData(spring2026))
         coVerify(exactly = 0) { courseDao.deleteBySemester(any()) }
         coVerify(exactly = 0) { courseDao.insertAll(any()) }
-    }
-
-    @Test
-    fun `the old html entries no longer write the cache`() = runTest {
-        val html = "<html>课表</html>"
-        val entity = CourseEntity.fromDomainModel(TestDataFactory.createCourse(name = "课程甲", semester = spring2026))
-        every { htmlParser.parse(html, spring2026) } returns listOf(entity)
-        coEvery { eamsApi.getCourseTablePage() } returns Result.success(html)
-        stubSaveOk()
-
-        repository.parseHtmlToCourses(html, spring2026)
-        repository.fetchRemoteSchedule(spring2026)
-
-        assertFalse(HtmlCache.hasTableData(spring2026))
     }
 }
