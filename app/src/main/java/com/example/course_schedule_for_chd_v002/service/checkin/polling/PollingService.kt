@@ -417,7 +417,7 @@ class PollingService : Service() {
                         is TronClassPollResult.SessionExpired -> {
                             // [v178] 判定失效不立即停：先尝试自动重连，等到结果（构建层 S3b「轮询主路径」）。
                             // 成功就继续轮询，轮询器每拍都重新读凭据；没成功才发失效提醒，然后停。
-                            // S3c 之前自动重连是占位，总按失败算
+                            // [v180] 自动重连换成真实现（构建层 S3c）。它自带 60 秒总超时，这一拍等到它出结果
                             val reconnected = runCatching { reconnector.reconnect() }
                                 .onFailure { AppLogger.w(TAG, "tick#$tick event=RECONNECT action=error type=${it.javaClass.simpleName}") }
                                 .getOrNull() is com.example.course_schedule_for_chd_v002.service.checkin.reconnect.TronClassReconnector.Outcome.Success

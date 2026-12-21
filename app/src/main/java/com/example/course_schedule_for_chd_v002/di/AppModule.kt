@@ -14,6 +14,15 @@ import com.example.course_schedule_for_chd_v002.service.checkin.polling.PreClass
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.PollingRelauncher
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassOrgResolver
 import com.example.course_schedule_for_chd_v002.service.checkin.reconnect.TronClassReconnector
+import com.example.course_schedule_for_chd_v002.service.checkin.reconnect.TicketExchange
+import com.example.course_schedule_for_chd_v002.service.checkin.reconnect.CoordinatorReloginGate
+import com.example.course_schedule_for_chd_v002.service.checkin.reconnect.NetworkGate
+import com.example.course_schedule_for_chd_v002.service.checkin.reconnect.ReloginGate
+import com.example.course_schedule_for_chd_v002.service.checkin.reconnect.TronClassTicketClient
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import com.example.course_schedule_for_chd_v002.data.remote.api.EamsApi
 import com.example.course_schedule_for_chd_v002.domain.repository.ICheckInLocationRepository
@@ -182,9 +191,56 @@ val appModule = module {
 
     // ViewModels
     viewModel { LoginViewModel(get(), get(), get()) }
-    // [v178] 畅课登录失效提醒（同一次失效只发一次）与自动重连的占位入口（构建层 S3b）
+    // [v178] 畅课登录失效提醒（同一次失效只发一次）
     single { TronClassExpiryAlerter(prefs = get()) }
-    single { TronClassReconnector() }
+    // [v180] 自动重连（构建层 S3c）：换票客户端、执行器、对静默重登的两个用法、有网判定
+    // 按接口登记：执行器只认「换一次票」，单测才能换成假的
+    single<TicketExchange> {
+        TronClassTicketClient(
+            tronClassBaseUrl = { get<UserPreferences>().tronClassBaseUrl.firstOrNull() },
+            // 主线程读网页控件里统一认证域的登录态，按会请求到的路径读（构建层 S3c 换票客户端第 4 条）
+            readCasCookies = {
+                withContext(Dispatchers.Main) {
+                    android.webkit.CookieManager.getInstance()
+                        .getCookie(TronClassTicketClient.CAS_LOGIN_URL)
+                        ?.takeIf { it.isNotBlank() }
+                }
+            },
+            // 身份服务域以组织查询为准（构建层 S3c 换票客户端第 3 条）。组织查询是阻塞调用，交给客户端的帮助函数：等满 5 秒就不再等
+            lookupIdentityAddress = {
+                TronClassTicketClient.identityAddressFromOrg(
+                    resolve = { TronClassOrgResolver.resolve(client = OkHttpClient(), keywords = "长安大学")?.authServerUrl },
+                )
+            },
+        )
+    }
+    single<ReloginGate> { CoordinatorReloginGate(get()) }
+    single {
+        NetworkGate {
+            val manager = androidContext().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val network = manager?.activeNetwork
+            network != null && manager.getNetworkCapabilities(network)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        }
+    }
+    single {
+        val appContext = androidContext()
+        TronClassReconnector(
+            client = get(),
+            relogin = get(),
+            prefs = get(),
+            lookupBaseUrl = { TronClassOrgResolver.resolve(client = OkHttpClient(), keywords = "长安大学")?.apiUrl },
+            pollOnce = { get<TronClassPoller>().pollOnce() },
+            traceStore = get(),
+            alerter = get(),
+            network = get(),
+            // 吐司要在主线程弹
+            onReconnected = {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    android.widget.Toast.makeText(appContext, TronClassReconnector.TOAST_TEXT, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+    }
     // [v178] 课前预热先自检：复用单次轮询；域名没配置时查学校域名
     single {
         PreClassSelfCheck(

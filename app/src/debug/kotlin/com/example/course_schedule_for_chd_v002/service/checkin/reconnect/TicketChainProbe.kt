@@ -17,6 +17,8 @@ import java.util.concurrent.TimeUnit
  * 回答未验证假设台账里「换票链登录后的部分能走通」这一条。
  * 它是 S3c 换票客户端的最小版：只观察。走通了也不存拿到的畅课凭据，不做成功后的自检。
  * 探测通过才按纯接口实现正式客户端；不通过，本类随退路作废。
+ * [v180] 正式客户端已按纯接口实现（TronClassTicketClient，主源集）。本类留着当对照与现场工具，
+ * 共用的常量改引用它的。
  *
  * 纪律：
  * - 日志只记每一跳的序号、域名、状态码，加终态。不记地址、参数、响应（契约层 §2.7 日志红线）。
@@ -219,20 +221,12 @@ class TicketChainProbe(
             .readTimeout(Constants.Network.CREDENTIAL_READ_TIMEOUT, TimeUnit.SECONDS)
             .build()
 
-        /** 统一认证域的主机名 */
-        const val CAS_HOST = "ids.chd.edu.cn"
-
-        /** 统一认证登录页的路径特征 */
-        const val CAS_LOGIN_PATH = "/authserver/login"
-
-        /** 学校域名后缀。身份服务域必须以它结尾 */
-        const val SCHOOL_DOMAIN_SUFFIX = ".chd.edu.cn"
-
-        /** 最多走多少跳（构建层 S3c） */
-        const val MAX_HOPS = 12
-
-        /** 首跳请求的接口，与轮询器请求的是同一个（TronClassPoller） */
-        const val FIRST_HOP_PATH = "api/radar/rollcalls"
-        const val API_VERSION = "1.1.0"
+        // [v180] 常量以正式客户端为准
+        const val CAS_HOST = TronClassTicketClient.CAS_HOST
+        const val CAS_LOGIN_PATH = TronClassTicketClient.CAS_LOGIN_PATH
+        const val SCHOOL_DOMAIN_SUFFIX = TronClassTicketClient.SCHOOL_DOMAIN_SUFFIX
+        const val MAX_HOPS = TronClassTicketClient.MAX_HOPS
+        const val FIRST_HOP_PATH = TronClassTicketClient.FIRST_HOP_PATH
+        const val API_VERSION = TronClassTicketClient.API_VERSION
     }
 }
