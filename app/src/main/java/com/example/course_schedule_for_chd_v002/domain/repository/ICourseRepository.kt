@@ -9,7 +9,6 @@ import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
  */
 interface ICourseRepository {
     // 登录相关
-    suspend fun login(username: String, password: String): Result<LoginResult>
     suspend fun isLoggedIn(): Boolean
     suspend fun logout()
 
@@ -199,13 +198,3 @@ interface ICourseRepository {
      */
     suspend fun getCourseRoomUnion(semester: String): Map<String, Set<String>>
 }
-
-/**
- * 登录结果
- */
-data class LoginResult(
-    val success: Boolean,
-    val studentName: String? = null,
-    val studentId: String? = null,
-    val errorMessage: String? = null
-)

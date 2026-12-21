@@ -3,9 +3,6 @@ package com.example.course_schedule_for_chd_v002.data.repository
 import com.example.course_schedule_for_chd_v002.data.local.database.CourseDao
 import com.example.course_schedule_for_chd_v002.data.local.database.entity.CourseEntity
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
-import com.example.course_schedule_for_chd_v002.data.remote.api.CasApi
-import com.example.course_schedule_for_chd_v002.data.remote.api.CasLoginOutcome
-import com.example.course_schedule_for_chd_v002.data.remote.api.CasPasswordEncryptor
 import com.example.course_schedule_for_chd_v002.data.remote.api.EamsApi
 import com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
@@ -13,7 +10,6 @@ import com.example.course_schedule_for_chd_v002.data.remote.parser.TableStructur
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
-import com.example.course_schedule_for_chd_v002.domain.repository.LoginResult
 import com.example.course_schedule_for_chd_v002.domain.repository.ReloginFailure
 import com.example.course_schedule_for_chd_v002.domain.repository.RemoteCourses
 import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
@@ -33,16 +29,15 @@ import kotlinx.coroutines.withContext
  * 整合网络请求、HTML解析和本地存储
  *
  * 主要职责：
- * - 处理CAS统一认证登录流程
  * - 从教务系统获取课表数据
  * - 解析HTML并存储到本地数据库
  * - 提供本地课程数据访问
- * - [v173] 取数入口收到「登录已过期」时交给静默重登，成功把原请求重发一次
+ * - [v173] 取数入口收到「登录已过期」时交给静默重登，成功把原请求重发一次。
+ *   [v176] 仓库层不再有登录方法：主登录走网页控件，过期后的后台恢复走静默重登协调器
  */
 private const val REPO_TAG = "CourseRepository"
 
 class CourseRepositoryImpl(
-    private val casApi: CasApi,
     private val eamsApi: EamsApi,
     private val cookieManager: CookieManager,
     private val htmlParser: ScheduleHtmlParser,
@@ -53,87 +48,6 @@ class CourseRepositoryImpl(
     // [v123] 注入式 IO 调度器：冲突缓存 JSON 序列化/写盘移出调用方线程（单测可换 TestDispatcher）
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ICourseRepository {
-
-    /**
-     * 用户登录
-     * @param username 用户名（学号）
-     * @param password 密码
-     * @return 登录结果
-     */
-    override suspend fun login(
-        username: String,
-        password: String
-    ): Result<LoginResult> {
-        return try {
-            // 1. 获取登录页面信息
-            val loginPage = casApi.getLoginPage(Constants.CasUrls.LOGIN_SERVICE).getOrNull()
-                ?: return Result.success(
-                    LoginResult(
-                        success = false,
-                        errorMessage = "[X] Cannot get login page"
-                    )
-                )
-
-            // 2. 提交登录
-            // [v162] 登录客户端改造：密码先按登录页脚本加密，结果分六类。
-            // 这个方法没有调用方，删除留到静默重登真机验证之后（构建层 S2）。这里只做让它继续编译的最小改动
-            val encryptedPassword = CasPasswordEncryptor.encrypt(password, loginPage.salt)
-            val loginOutcome = casApi.login(
-                username = username,
-                encryptedPassword = encryptedPassword,
-                page = loginPage,
-                serviceUrl = Constants.CasUrls.LOGIN_SERVICE
-            )
-
-            if (loginOutcome != CasLoginOutcome.Success) {
-                return Result.success(
-                    LoginResult(
-                        success = false,
-                        errorMessage = "[X] Login failed: $loginOutcome"
-                    )
-                )
-            }
-
-            // 3. 验证登录状态
-            val isLoggedIn = eamsApi.accessHomePage().getOrDefault(false)
-
-            if (!isLoggedIn) {
-                return Result.success(
-                    LoginResult(
-                        success = false,
-                        errorMessage = "[X] Login verification failed, please retry"
-                    )
-                )
-            }
-
-            // 4. 获取学生信息
-            val studentName = eamsApi.getStudentName().getOrDefault("")
-            val studentId = eamsApi.getStudentId().getOrDefault(0L)
-
-            // 5. 保存登录状态
-            userPreferences.saveLoginState(
-                isLoggedIn = true,
-                username = username,
-                studentId = studentId.toString(),
-                studentName = studentName
-            )
-
-            Result.success(
-                LoginResult(
-                    success = true,
-                    studentName = studentName,
-                    studentId = studentId.toString()
-                )
-            )
-        } catch (e: Exception) {
-            Result.success(
-                LoginResult(
-                    success = false,
-                    errorMessage = e.message ?: "[X] Login error"
-                )
-            )
-        }
-    }
 
     /**
      * 检查登录状态

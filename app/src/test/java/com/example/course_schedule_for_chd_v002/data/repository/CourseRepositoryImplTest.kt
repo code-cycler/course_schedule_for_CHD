@@ -3,7 +3,6 @@ package com.example.course_schedule_for_chd_v002.data.repository
 import com.example.course_schedule_for_chd_v002.data.local.database.CourseDao
 import com.example.course_schedule_for_chd_v002.data.local.database.entity.CourseEntity
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
-import com.example.course_schedule_for_chd_v002.data.remote.api.CasApi
 import com.example.course_schedule_for_chd_v002.data.remote.api.EamsApi
 import com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
@@ -37,13 +36,13 @@ import org.junit.rules.TemporaryFolder
  * - clearAllSchedules
  * - [v170] 解析失败缓存：课表直读入口读到就存，旧的两个入口不再写
  * - [v173] 取数入口的外壳：收到「登录已过期」交给静默重登，成功把原请求重发一次
+ * - [v176] 仓库层登录方法已删，构造不再需要登录客户端
  */
 class CourseRepositoryImplTest {
 
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private lateinit var casApi: CasApi
     private lateinit var eamsApi: EamsApi
     private lateinit var cookieManager: CookieManager
     private lateinit var htmlParser: ScheduleHtmlParser
@@ -54,7 +53,6 @@ class CourseRepositoryImplTest {
 
     @Before
     fun setup() {
-        casApi = mockk(relaxed = true)
         eamsApi = mockk(relaxed = true)
         cookieManager = mockk(relaxed = true)
         htmlParser = mockk(relaxed = true)
@@ -64,7 +62,7 @@ class CourseRepositoryImplTest {
         // 默认替身答「未配置」，等于没接重登。用到重登的用例单独设定
         coEvery { reloginCoordinator.ensureLoggedIn() } returns ReloginOutcome.NotConfigured
         repository = CourseRepositoryImpl(
-            casApi, eamsApi, cookieManager, htmlParser, userPreferences, courseDao, reloginCoordinator
+            eamsApi, cookieManager, htmlParser, userPreferences, courseDao, reloginCoordinator
         )
         HtmlCache.reset()
         HtmlCache.init(tmp.newFolder("files"))
