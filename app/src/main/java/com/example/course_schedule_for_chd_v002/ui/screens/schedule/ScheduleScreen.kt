@@ -52,6 +52,7 @@ import com.example.course_schedule_for_chd_v002.ui.components.LogExportDialog
 import com.example.course_schedule_for_chd_v002.ui.components.CourseDataExportDialog
 import com.example.course_schedule_for_chd_v002.ui.components.CourseReportDialog
 import com.example.course_schedule_for_chd_v002.ui.components.edit.CourseEditorSheet
+import com.example.course_schedule_for_chd_v002.ui.screens.login.CredentialPromptDialog
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import com.example.course_schedule_for_chd_v002.util.CourseDataExporter
 import com.example.course_schedule_for_chd_v002.util.HtmlCache
@@ -111,6 +112,17 @@ fun ScheduleScreen(
     // [v125] 静默同步状态与开关（差异确认框 + 设置抽屉开关）
     val silentSyncState by viewModel.silentSyncState.collectAsStateWithLifecycle()
     val silentSyncEnabled by viewModel.silentSyncEnabled.collectAsStateWithLifecycle()
+
+    // [v177] 静默重登开关（设置抽屉）
+    val silentReloginEnabled by viewModel.silentReloginEnabled.collectAsStateWithLifecycle()
+
+    // [v177] 进登录页同步：顶栏「同步」按钮与「登录已过期」横幅走同一条路（契约层 §2.1「失败后的用户提示」第 2 条）
+    val openLoginForSync: () -> Unit = {
+        // [v125] 手动同步导航前重置静默状态（grill-W01 Q4）：
+        // 差异确认框随状态消失，防 WebView 同步返回后过期 diff 二次覆盖
+        viewModel.cancelSilentUpdate()
+        onNavigateToLogin()
+    }
 
     val context = LocalContext.current
 
@@ -314,7 +326,10 @@ fun ScheduleScreen(
         scheduleStats = uiState.scheduleStats,
         // [v125] 静默同步开关
         silentSyncEnabled = silentSyncEnabled,
-        onSilentSyncChange = { viewModel.setSilentSyncEnabled(it) }
+        onSilentSyncChange = { viewModel.setSilentSyncEnabled(it) },
+        // [v177] 静默重登开关（构建层 S3a「开关与清除」）
+        silentReloginEnabled = silentReloginEnabled,
+        onSilentReloginChange = { viewModel.setSilentReloginEnabled(it) }
     ) {
         Scaffold(
             topBar = {
@@ -375,12 +390,7 @@ fun ScheduleScreen(
 
                         // 同步按钮
                         TextButton(
-                            onClick = {
-                                // [v125] 手动同步导航前重置静默状态（grill-W01 Q4）：
-                                // 差异确认框随状态消失，防 WebView 同步返回后过期 diff 二次覆盖
-                                viewModel.cancelSilentUpdate()
-                                onNavigateToLogin()
-                            }
+                            onClick = openLoginForSync
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Refresh,
@@ -407,6 +417,18 @@ fun ScheduleScreen(
                         error = uiState.newSemesterError,
                         onAcquire = { viewModel.acquireNewSemester(onNavigateToSemester) },
                         onDismiss = { viewModel.dismissNewSemesterBanner() }
+                    )
+                }
+
+                // [v177] 登录过期轻提示：静默重登挂起时显示，排在新学期横幅下面。
+                // 点它去登录也算撤下：先记下「这个原因已关」，再走同步按钮同一条路
+                if (uiState.reloginBannerVisible) {
+                    ReloginSuspendedBanner(
+                        onOpenLogin = {
+                            viewModel.dismissReloginBanner()
+                            openLoginForSync()
+                        },
+                        onDismiss = { viewModel.dismissReloginBanner() }
                     )
                 }
 
@@ -1020,6 +1042,69 @@ fun ScheduleScreen(
             },
             onDismiss = viewModel::dismissCourseReport
         )
+    }
+
+    // [v177] 设置抽屉里打开静默重登开关时弹的告知与输入框（构建层 S3a「开关与清除」第 1 条）。
+    // 流程与登录页共用同一个控制器；告知的第一句换成贴合设置场景的说法
+    val credentialPrompt by viewModel.credentialPrompt.prompt.collectAsStateWithLifecycle()
+    CredentialPromptDialog(
+        prompt = credentialPrompt,
+        onAgree = viewModel.credentialPrompt::onNoticeAgreed,
+        onDecline = viewModel.credentialPrompt::onNoticeDeclined,
+        onClose = viewModel.credentialPrompt::onInputClosed,
+        onSubmit = viewModel.credentialPrompt::onSubmitted,
+        inSettings = true
+    )
+}
+
+/**
+ * [v177] 登录过期的轻提示（构建层 S3a「轻提示」；契约层 §2.1「失败后的用户提示」）。
+ *
+ * 静默重登挂起时显示：要验证码、密码错误、登录页改版三类失败之后。网络不通没有挂起标记，所以不提示。
+ * 沿用 [NewSemesterBanner] 的样子：点整条或「去登录」进登录页，走「同步」按钮同一条路；点「关闭」不再显示。
+ * 不弹窗，不发通知
+ */
+@Composable
+private fun ReloginSuspendedBanner(
+    onOpenLogin: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .clickable(onClick = onOpenLogin)
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "登录已过期，课表可能未更新",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.error
+                )
+                Text(
+                    text = "点此重新登录",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            TextButton(onClick = onOpenLogin) {
+                Text("去登录")
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = "关闭提醒",
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
     }
 }
 

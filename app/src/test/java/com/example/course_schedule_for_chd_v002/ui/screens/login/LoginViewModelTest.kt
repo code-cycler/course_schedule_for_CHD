@@ -47,6 +47,8 @@ import java.time.LocalDate
  * - [v162 静默重登采集]：没问过时同步成功后先弹告知，答完再回课表页；见文件末尾一节。
  * - [v164 课表直读]：登录页回调带来的是读出的课表数据，走仓库层的 parseTableObjectToCourses，不再走解析网页源码的入口；
  *   读了两次仍读不到时走 onCourseTableReadFailed，不覆盖本地课表。见文件末尾一节。
+ * - [v177 静默重登接线收尾]：网页登录成功先清挂起标记；换了账号清旧密码并重新告知；取不到学生编号不打断同步。见最后一节。
+ *   告知与输入框的流程本体搬到了 CredentialPromptController，这里经登录页界面模型照旧测一遍
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LoginViewModelTest {
@@ -72,6 +74,8 @@ class LoginViewModelTest {
         // [v162] 默认按「已经问过静默重登」：上面的既有用例验证的是问过之后的同步流程，行为不变。
         // 没问过时的告知与输入框流程在文件末尾一节单独测
         coEvery { userPreferences.getSilentReloginAskedOnce() } returns true
+        // [v177] 默认按「没换账号」：换了账号时清旧密码、重新告知的用例在文件末尾一节单独测
+        coEvery { enrollment.reconcileAccount(any()) } returns false
         viewModel = LoginViewModel(repository, userPreferences, enrollment)
     }
 
@@ -521,5 +525,122 @@ class LoginViewModelTest {
         val collected = mutableListOf<T>()
         val job = launch(UnconfinedTestDispatcher()) { flow.collect { collected += it } }
         return collected to job
+    }
+
+    // ================ [v177] 网页登录成功：清挂起标记、换账号重新告知（构建层 S3a） ================
+
+    @Test
+    fun `v177 网页登录成功先清挂起标记`() = runTest {
+        syncSucceeds()
+
+        viewModel.onCasLoginSuccess("<html>课表</html>", "<html>home</html>")
+
+        coVerify(exactly = 1) { userPreferences.saveSilentReloginSuspended(null) }
+    }
+
+    @Test
+    fun `v177 课表解析失败也算登录成功，挂起标记照样清`() = runTest {
+        every { repository.parseCurrentWeekFromHtml(any()) } returns ("2025-2026-2" to 19)
+        coEvery { repository.parseTableObjectToCourses(any(), any()) } returns Result.failure(Exception("解析失败"))
+
+        viewModel.onCasLoginSuccess("<html>坏课表</html>", "<html>home</html>")
+
+        coVerify(exactly = 1) { userPreferences.saveSilentReloginSuspended(null) }
+        assertNotNull(viewModel.uiState.first().errorMessage)
+    }
+
+    @Test
+    fun `v177 清挂起标记失败不打断同步`() = runTest {
+        coEvery { userPreferences.saveSilentReloginSuspended(any()) } throws java.io.IOException("FAKE_STUDENT_0001")
+        syncSucceeds()
+
+        viewModel.navigateBackEvent.test {
+            viewModel.onCasLoginSuccess("<html>课表</html>", "<html>home</html>")
+            assertNotNull(awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `v177 换了账号：清旧密码并重新弹告知`() = runTest {
+        coEvery { enrollment.reconcileAccount(any()) } returns true
+        syncSucceeds()
+
+        viewModel.onCasLoginSuccess("<html>课表</html>", "<html>home</html>")
+
+        coVerify(exactly = 1) { enrollment.reconcileAccount(any()) }
+        assertEquals(CredentialPrompt.Notice, prompt())
+        coVerify(exactly = 0) { enrollment.decline() }
+    }
+
+    @Test
+    fun `v177 换了账号时学号预填是空的`() = runTest {
+        // 应用没存这次网页登录的学号：学号偏好是空的，不拿旧账号的学号预填
+        coEvery { enrollment.reconcileAccount(any()) } returns true
+        every { userPreferences.studentId } returns flowOf("")
+        syncSucceeds()
+
+        viewModel.onCasLoginSuccess("<html>课表</html>", "<html>home</html>")
+        viewModel.onCredentialNoticeAgreed()
+
+        assertEquals(CredentialPrompt.Input(username = ""), prompt())
+    }
+
+    @Test
+    fun `v177 同一个账号且问过：直接回课表页`() = runTest {
+        coEvery { repository.getStudentId() } returns "2026001"
+        syncSucceeds()
+
+        viewModel.navigateBackEvent.test {
+            viewModel.onCasLoginSuccess("<html>课表</html>", "<html>home</html>")
+            assertNotNull(awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify(exactly = 1) { enrollment.reconcileAccount("2026001") }
+        assertEquals(CredentialPrompt.None, prompt())
+    }
+
+    @Test
+    fun `v177 取不到教务内部学生编号：原样交给采集，同步照常`() = runTest {
+        coEvery { repository.getStudentId() } returns null
+        syncSucceeds()
+
+        viewModel.navigateBackEvent.test {
+            viewModel.onCasLoginSuccess("<html>课表</html>", "<html>home</html>")
+            assertNotNull(awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify(exactly = 1) { enrollment.reconcileAccount(null) }
+    }
+
+    @Test
+    fun `v177 取教务内部学生编号抛异常：同步不受影响`() = runTest {
+        coEvery { repository.getStudentId() } throws IllegalStateException("FAKE_STUDENT_0001")
+        syncSucceeds()
+
+        viewModel.navigateBackEvent.test {
+            viewModel.onCasLoginSuccess("<html>课表</html>", "<html>home</html>")
+            assertNotNull(awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+        coVerify(exactly = 1) { enrollment.reconcileAccount(null) }
+    }
+
+    @Test
+    fun `v177 取教务内部学生编号在登录一成功就发出，不等课表解析`() = runTest {
+        val release = CompletableDeferred<Unit>()
+        coEvery { repository.getStudentId() } coAnswers {
+            release.await()
+            null
+        }
+        syncSucceeds()
+
+        viewModel.onCasLoginSuccess("<html>课表</html>", "<html>home</html>")
+        // 学生编号还没回来，课表解析已经做完；比对要等编号
+        coVerify(exactly = 1) { repository.parseTableObjectToCourses(any(), any()) }
+        coVerify(exactly = 0) { enrollment.reconcileAccount(any()) }
+
+        release.complete(Unit)
+        coVerify(exactly = 1) { enrollment.reconcileAccount(null) }
     }
 }

@@ -2,6 +2,7 @@ package com.example.course_schedule_for_chd_v002.service.checkin.maintenance
 
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
 import com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager
+import com.example.course_schedule_for_chd_v002.data.repository.SuspendReason
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassPoller
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.selfTestText
 import com.example.course_schedule_for_chd_v002.service.checkin.reconnect.TicketChainProbe
@@ -19,12 +20,14 @@ private const val TAG = "DebugMaintenance"
  * [v168] 调试维护动作与换票链探测的编排（构建层 S1 丙、丁；只在调试包）。
  *
  * 边界（写死，不得越过）：三个维护动作只清凭据、制造过期现场，**不直接触发静默重登**。
+ * [v177] 加的第四个「制造挂起现场」同属制造现场，只写挂起标记。
  * 重登只能由正常的同步链路自然触发。本类的依赖里没有凭据存储，也没有重登协调器，
  * 所以从构造上就触发不了。密码、静默重登开关、「已登录」标记都不归它管，一个都不动。
  *
  * - 清除教务登录态：清统一认证域与教务域的登录态。「已登录」标记不动，应用下次同步才会报过期。
  * - 清除畅课登录态：清偏好里的凭据与连接时间、网页控件里畅课域的登录态。域名保留，真实过期时域名也还在。
  * - 立即自检一次：复用连接页的单次轮询自检。
+ * - [v177] 制造挂起现场：只写静默重登的挂起标记，课表页顶部的轻提示据此出现。同样不触发重登。
  *
  * 日志只记数量与类别，不记任何登录态的内容。
  */
@@ -97,6 +100,18 @@ class DebugMaintenance(
         val removed = withContext(mainDispatcher) { webViewCookies.clear("$base/") }
         AppLogger.i(TAG, "清除畅课登录态 清掉 $removed 个。域名、身份服务域、轮询开关都没动")
         return removed
+    }
+
+    /**
+     * [v177] 制造挂起现场（构建层 S3a 轻提示的真机验法，由人在开工面板选定）。
+     *
+     * 只写挂起标记，原因记「要验证码」。密码、开关、已登录标记都不动，也不触发重登：
+     * 本类没有凭据存储，也没有重登协调器。之后同步报过期时，协调器看到挂起标记直接返回挂起。
+     * 网页登录成功（比如从轻提示进去登录）、保存密码成功、关开关，都会清掉它
+     */
+    suspend fun stageReloginSuspension() {
+        prefs.saveSilentReloginSuspended(SuspendReason.CAPTCHA_REQUIRED.wire)
+        AppLogger.i(TAG, "制造挂起现场 已写挂起标记，原因记要验证码。密码、开关、已登录标记都没动")
     }
 
     /** 立即自检一次：用已存的凭据发一次畅课轮询请求，返回屏幕上显示的文案 */

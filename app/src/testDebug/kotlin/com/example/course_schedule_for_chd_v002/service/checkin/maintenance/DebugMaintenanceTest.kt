@@ -26,6 +26,7 @@ import org.junit.Test
  * [v168] 调试维护动作的单测（构建层 S1 丁；只在 testDebug 源集里）。
  *
  * 守的是构建层写死的边界：三个动作只清凭据、制造过期现场，**不直接触发静默重登**。
+ * [v177] 第四个「制造挂起现场」只写挂起标记，同属制造现场，一样不触发重登。
  * 本类的依赖里没有凭据存储，也没有重登协调器，所以从构造上就触发不了。
  * 这里的断言把「不得越过的东西」逐项钉住：已登录标记、密码密文、静默重登的开关与记录、轮询开关。
  * 测试数据全是假的。
@@ -260,6 +261,33 @@ class DebugMaintenanceTest {
         // 只有根路径、或者地址不带路径
         assertEquals(listOf("/"), pathCandidates("/"))
         assertEquals(listOf("/"), pathCandidates(""))
+    }
+
+    // ================ [v177] 制造挂起现场（构建层 S3a 轻提示的真机验法） ================
+
+    @Test
+    fun `v177 staging a suspension writes the captcha reason and nothing else`() = runTest {
+        maintenance.stageReloginSuspension()
+
+        coVerify(exactly = 1) { prefs.saveSilentReloginSuspended("captcha_required") }
+        // 偏好里只写了这一个键，别的写入一次都没有
+        coVerify(exactly = 1) { prefs.saveSilentReloginSuspended(any()) }
+        coVerify(exactly = 0) { prefs.saveSilentReloginCoolUntil(any()) }
+        verifyForbiddenThingsUntouched()
+        // 两份登录态存储都没碰，轮询也没发
+        verify(exactly = 0) { cookieManager.clearForHost(any()) }
+        assertTrue(webViewCookies.cleared.isEmpty())
+        coVerify(exactly = 0) { poller.pollOnce() }
+    }
+
+    @Test
+    fun `v177 staging logs the category only`() = runTest {
+        maintenance.stageReloginSuspension()
+
+        assertEquals(
+            listOf("制造挂起现场 已写挂起标记，原因记要验证码。密码、开关、已登录标记都没动"),
+            loggedMessages()
+        )
     }
 
     // ================ 日志：只记数量与类别 ================

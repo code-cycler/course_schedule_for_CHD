@@ -528,6 +528,31 @@ class UserPreferences(private val context: Context) : CredentialPreferences {
         context.dataStore.edit { it[KEY_SILENT_RELOGIN_USERNAME] = username }
     }
 
+    // ================ [v177] 静默重登的开关与挂起标记的变化（构建层 S3a「轻提示」「开关与清除」） ================
+
+    /** [v177] 静默重登开关的变化。设置抽屉的开关跟着它走：保存成功才开，关闭或清除后就是关 */
+    val silentReloginEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_SILENT_RELOGIN_ENABLED] ?: false }
+
+    /** [v177] 挂起原因的变化。没挂起是空。课表页的轻提示跟着它走 */
+    val silentReloginSuspended: Flow<String?> = context.dataStore.data.map { it[KEY_SILENT_RELOGIN_SUSPENDED] }
+
+    // ================ [v177] 采集时记下的教务内部学生编号（构建层 S3a「开关与清除」第 2 条） ================
+
+    private val KEY_SILENT_RELOGIN_STUDENT_ID = stringPreferencesKey("silent_relogin_student_id")
+
+    /** [v177] 采集保存成功时记下的教务内部学生编号（教务给每个学生的编号，不是学号）。没记是空 */
+    suspend fun getSilentReloginStudentIdOnce(): String {
+        return context.dataStore.data.map { it[KEY_SILENT_RELOGIN_STUDENT_ID] ?: "" }.first()
+    }
+
+    /** [v177] 记教务内部学生编号；传空表示清除 */
+    suspend fun saveSilentReloginStudentId(studentId: String?) {
+        context.dataStore.edit { preferences ->
+            if (studentId.isNullOrBlank()) preferences.remove(KEY_SILENT_RELOGIN_STUDENT_ID)
+            else preferences[KEY_SILENT_RELOGIN_STUDENT_ID] = studentId
+        }
+    }
+
     /** [v162] 是否问过用户。只有明确拒绝或保存成功才记（契约层 §2.1「采集与同意」第 6 条） */
     suspend fun getSilentReloginAskedOnce(): Boolean {
         return context.dataStore.data.map { it[KEY_SILENT_RELOGIN_ASKED] ?: false }.first()

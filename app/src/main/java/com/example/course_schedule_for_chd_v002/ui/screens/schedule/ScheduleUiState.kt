@@ -74,6 +74,13 @@ data class ScheduleUiState(
     /** 新学期获取失败提示（登录过期 / 教务未发布） */
     val newSemesterError: String? = null,
 
+    // ================ [v177] 静默重登挂起时的轻提示（构建层 S3a「轻提示」） ================
+    /**
+     * 课表页顶部的「登录已过期」横幅要不要显示。
+     * 挂起标记在、且用户没关过当前这个原因才显示。网络不通没有挂起标记，所以不提示
+     */
+    val reloginBannerVisible: Boolean = false,
+
     // 日历同步状态
     val calendarSyncState: CalendarSyncState = CalendarSyncState.Idle,
 

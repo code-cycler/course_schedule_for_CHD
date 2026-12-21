@@ -14,6 +14,7 @@ import com.example.course_schedule_for_chd_v002.util.AppLogger
 import com.example.course_schedule_for_chd_v002.util.Constants
 import com.example.course_schedule_for_chd_v002.util.TimeUtils
 import com.example.course_schedule_for_chd_v002.util.WebViewLogger
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -21,8 +22,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * 登录界面 ViewModel
@@ -35,6 +39,9 @@ import kotlinx.coroutines.launch
  *      答完再回课表页。密码只在提交时经过一次，不进界面状态，也不进日志。
  * v164: 课表直读（构建层 S1 甲）。登录页回调带来的是只读脚本读出的课表数据，不再是页面源码；
  *      读了两次仍读不到时走 onCourseTableReadFailed，不覆盖本地课表。
+ * v177: 静默重登接线收尾（构建层 S3a）。网页登录成功：先清挂起标记（课表页的轻提示随之撤下）；
+ *      教务的内部学生编号与采集时记下的不同，说明换了账号，清旧密码并重新告知；
+ *      告知与输入框的流程抽到 [CredentialPromptController]，与课表页的设置开关共用。
  */
 private const val TAG = "LoginViewModel"
 
@@ -47,9 +54,10 @@ class LoginViewModel(
     companion object {
         /** [v162] 采集结果给用户看的提示。文案固定，不含学号 */
         internal const val MESSAGE_SAVED = "已开启：登录过期后自动重新登录"
-        internal const val MESSAGE_WRONG_PASSWORD = "密码错误，请重新输入"
-        internal const val MESSAGE_NOT_VERIFIED = "暂时无法验证，密码未保存"
-        internal const val MESSAGE_SAVE_FAILED = "密码未能保存，请稍后重试"
+        // [v177] 留在输入框里的三条提示搬到了共用的流程控制器，这里留名字给既有引用
+        internal const val MESSAGE_WRONG_PASSWORD = CredentialPromptController.MESSAGE_WRONG_PASSWORD
+        internal const val MESSAGE_NOT_VERIFIED = CredentialPromptController.MESSAGE_NOT_VERIFIED
+        internal const val MESSAGE_SAVE_FAILED = CredentialPromptController.MESSAGE_SAVE_FAILED
         /** [v164] 课表页读了两次仍读不到课表数据时的提示（契约层 §2.4） */
         internal const val MESSAGE_TABLE_READ_FAILED = "课表读取失败，请重试"
     }
@@ -65,8 +73,21 @@ class LoginViewModel(
     private val _uiMessage = MutableSharedFlow<String>(replay = 0, extraBufferCapacity = 4)
     val uiMessage: SharedFlow<String> = _uiMessage.asSharedFlow()
 
+    // [v177] 告知与输入框的流程：登录页这一份。学号预填取偏好里的学生编号；保存成功提示一句；流程结束回课表页
+    private val credentialPrompt = CredentialPromptController(
+        enrollment = enrollment,
+        scope = viewModelScope,
+        prefill = { userPreferences.studentId.first() },
+        onSaved = { _uiMessage.tryEmit(MESSAGE_SAVED) },
+        onLeft = { emitNavigateBack(fallbackSemester = "") },
+    )
+
     init {
         AppLogger.d(TAG, "=== LoginViewModel 初始化 ===")
+        // 进度镜像到界面状态里，登录页照旧从界面状态取
+        credentialPrompt.prompt.onEach { prompt ->
+            _uiState.update { it.copy(credentialPrompt = prompt) }
+        }.launchIn(viewModelScope)
     }
 
     /**
@@ -96,9 +117,17 @@ class LoginViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
 
+            // [v177] 网页登录成功：先清挂起标记，课表页的轻提示随之撤下（契约层 §2.1「失败后的用户提示」第 4 条）。
+            // 放在最前面：后面课表解析失败也算登录成功，用户确实在网页上登进去了
+            clearSuspension()
+
             // [Cookie 同步]（不变）WebView 登录成功后把 Cookie 灌进 OkHttp，供 OkHttp 请求用
             val cookieSynced = repository.syncCookiesFromWebView(Constants.EamsUrls.HOME_PAGE, "")
             AppLogger.i("CHD_CurrentWeek", "[Cookie] 同步 WebView→OkHttp: success=$cookieSynced")
+
+            // [v177] 取这次登录的教务内部学生编号，与解析并行、不拖慢同步，到步骤 4 才等它。
+            // 取不到按空算：采集那边两边有一边是空就不比对
+            val currentStudentId = async { runCatching { repository.getStudentId() }.getOrNull() }
 
             // 步骤1：从首页 HTML 解析真实学期+教学周（决定课程入哪个学期 key）
             // [v117 D2] 首页缺失或「本周为」解析失败 → 无法确定课表所属学期 → 中止同步（零写入 + toast），
@@ -198,10 +227,12 @@ class LoginViewModel(
                     }
 
                     // 步骤4：[v162] 登录成功且课表入库后，还没问过静默重登就先弹告知；问过，或用户答完，再回课表页
-                    if (!userPreferences.getSilentReloginAskedOnce()) {
-                        credentialUsernamePrefill = userPreferences.studentId.first()
-                        AppLogger.i(TAG, "[v162] 课表已入库，弹静默重登告知")
-                        _uiState.update { it.copy(isLoading = false, credentialPrompt = CredentialPrompt.Notice) }
+                    // [v177] 先比对账号：换了账号时采集已清旧密码、取消「已问」，这里接着重新告知
+                    val accountChanged = enrollment.reconcileAccount(currentStudentId.await())
+                    if (accountChanged || !userPreferences.getSilentReloginAskedOnce()) {
+                        AppLogger.i(TAG, if (accountChanged) "[v177] 换了账号，重新弹静默重登告知" else "[v162] 课表已入库，弹静默重登告知")
+                        _uiState.update { it.copy(isLoading = false) }
+                        credentialPrompt.showNotice()
                         return@launch
                     }
                     emitNavigateBack(fallbackSemester = realSemester)
@@ -250,68 +281,32 @@ class LoginViewModel(
     }
 
     // ================ [v162] 静默重登采集：告知与输入框（构建层 S1 乙） ================
-
-    /** 预填用的学号：弹告知时取一次，同意后带进输入框 */
-    private var credentialUsernamePrefill: String = ""
+    // [v177] 流程本体在 [CredentialPromptController]，与课表页的设置开关共用。下面四个只是转交
 
     /** 用户同意保存：进输入框，学号用预填值 */
-    fun onCredentialNoticeAgreed() {
-        if (_uiState.value.credentialPrompt !is CredentialPrompt.Notice) return
-        _uiState.update {
-            it.copy(credentialPrompt = CredentialPrompt.Input(username = credentialUsernamePrefill))
-        }
-    }
+    fun onCredentialNoticeAgreed() = credentialPrompt.onNoticeAgreed()
 
     /** 用户明确拒绝：记「已问」，以后不再自动弹，回课表页 */
-    fun onCredentialNoticeDeclined() {
-        if (_uiState.value.credentialPrompt !is CredentialPrompt.Notice) return
-        viewModelScope.launch {
-            enrollment.decline()
-            leaveCredentialPrompt()
-        }
-    }
+    fun onCredentialNoticeDeclined() = credentialPrompt.onNoticeDeclined()
 
     /** 关掉输入框（取消、返回键、点外面）：没保存就不记「已问」，下次登录成功会再问 */
-    fun onCredentialInputClosed() {
-        val prompt = _uiState.value.credentialPrompt as? CredentialPrompt.Input ?: return
-        if (prompt.validating) return
-        viewModelScope.launch { leaveCredentialPrompt() }
-    }
+    fun onCredentialInputClosed() = credentialPrompt.onInputClosed()
+
+    /** 提交学号与密码：真实登录校验一次，成功才保存并开启。密码只交给流程控制器经过一次 */
+    fun onCredentialSubmitted(username: String, password: String) =
+        credentialPrompt.onSubmitted(username, password)
 
     /**
-     * 提交学号与密码：真实登录校验一次，成功才保存并开启
-     * 密码只在这个调用里经过一次，不存成状态，也不进日志
+     * [v177] 清挂起标记。写失败只记日志，不打断同步：
+     * 标记留着的话轻提示会多留到下次登录成功，不影响数据
      */
-    fun onCredentialSubmitted(username: String, password: String) {
-        val prompt = _uiState.value.credentialPrompt as? CredentialPrompt.Input ?: return
-        if (prompt.validating) return
-        val name = username.trim()
-        if (name.isEmpty() || password.isEmpty()) return
-
-        _uiState.update {
-            it.copy(credentialPrompt = CredentialPrompt.Input(username = name, validating = true))
+    private suspend fun clearSuspension() {
+        try {
+            userPreferences.saveSilentReloginSuspended(null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLogger.w(TAG, "[v177] 清挂起标记没成功（${e.javaClass.simpleName}）")
         }
-        viewModelScope.launch {
-            val message = when (val result = enrollment.saveWithValidation(name, password)) {
-                SilentReloginEnrollment.SaveResult.Saved -> {
-                    _uiMessage.tryEmit(MESSAGE_SAVED)
-                    leaveCredentialPrompt()
-                    return@launch
-                }
-                SilentReloginEnrollment.SaveResult.WrongPassword -> MESSAGE_WRONG_PASSWORD
-                is SilentReloginEnrollment.SaveResult.NotVerified -> MESSAGE_NOT_VERIFIED
-                SilentReloginEnrollment.SaveResult.SaveFailed -> MESSAGE_SAVE_FAILED
-            }
-            AppLogger.i(TAG, "[v162] 采集未完成：$message")
-            _uiState.update {
-                it.copy(credentialPrompt = CredentialPrompt.Input(username = name, message = message))
-            }
-        }
-    }
-
-    /** 告知流程结束：收起对话框，回课表页 */
-    private suspend fun leaveCredentialPrompt() {
-        _uiState.update { it.copy(credentialPrompt = CredentialPrompt.None) }
-        emitNavigateBack(fallbackSemester = "")
     }
 }

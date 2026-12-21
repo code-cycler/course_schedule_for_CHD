@@ -36,6 +36,7 @@ import androidx.compose.ui.window.DialogProperties
  * @param onDecline 用户明确拒绝
  * @param onClose 用户关掉输入框（没有保存）
  * @param onSubmit 用户提交学号与密码
+ * @param inSettings [v177] 从设置抽屉打开开关时弹的。告知的第一句换成贴合设置场景的说法，其余相同
  */
 @Composable
 fun CredentialPromptDialog(
@@ -43,11 +44,12 @@ fun CredentialPromptDialog(
     onAgree: () -> Unit,
     onDecline: () -> Unit,
     onClose: () -> Unit,
-    onSubmit: (username: String, password: String) -> Unit
+    onSubmit: (username: String, password: String) -> Unit,
+    inSettings: Boolean = false
 ) {
     when (prompt) {
         is CredentialPrompt.None -> Unit
-        is CredentialPrompt.Notice -> CredentialNoticeDialog(onAgree = onAgree, onDecline = onDecline)
+        is CredentialPrompt.Notice -> CredentialNoticeDialog(onAgree = onAgree, onDecline = onDecline, inSettings = inSettings)
         is CredentialPrompt.Input -> CredentialInputDialog(prompt = prompt, onClose = onClose, onSubmit = onSubmit)
     }
 }
@@ -55,6 +57,8 @@ fun CredentialPromptDialog(
 /** 告知的文案。契约层 §2.1 要求写明三件事：保存的是学号与密码；加密存在本机、不上传；用途与可随时关闭清除 */
 internal val CREDENTIAL_NOTICE_TITLE = "开启登录过期自动重登？"
 internal val CREDENTIAL_NOTICE_INTRO = "课表已同步。可以保存统一认证的学号与密码，以后登录过期时由应用自动重新登录。"
+/** [v177] 从设置里打开开关时用的第一句：这里没有「课表已同步」可说 */
+internal val CREDENTIAL_NOTICE_INTRO_IN_SETTINGS = "打开这个开关，需要保存统一认证的学号与密码，以后登录过期时由应用自动重新登录。"
 internal val CREDENTIAL_NOTICE_POINTS = listOf(
     "保存内容：统一认证的学号与密码。",
     "存放方式：密码加密存在本机，不上传。",
@@ -66,7 +70,7 @@ internal val CREDENTIAL_NOTICE_OUTRO = "保存前会用这组学号与密码真�
  * 告知。必须二选一：同意，或明确拒绝。点外面、按返回键都不算回答，下次登录成功会再问
  */
 @Composable
-private fun CredentialNoticeDialog(onAgree: () -> Unit, onDecline: () -> Unit) {
+private fun CredentialNoticeDialog(onAgree: () -> Unit, onDecline: () -> Unit, inSettings: Boolean = false) {
     AlertDialog(
         onDismissRequest = { },
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
@@ -75,7 +79,10 @@ private fun CredentialNoticeDialog(onAgree: () -> Unit, onDecline: () -> Unit) {
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(CREDENTIAL_NOTICE_INTRO, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    if (inSettings) CREDENTIAL_NOTICE_INTRO_IN_SETTINGS else CREDENTIAL_NOTICE_INTRO,
+                    style = MaterialTheme.typography.bodyMedium
+                )
                 CREDENTIAL_NOTICE_POINTS.forEach { point ->
                     Text(point, style = MaterialTheme.typography.bodyMedium)
                 }

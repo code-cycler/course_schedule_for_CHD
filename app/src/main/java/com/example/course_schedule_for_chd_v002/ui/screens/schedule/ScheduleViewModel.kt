@@ -8,12 +8,14 @@ import com.example.course_schedule_for_chd_v002.data.local.trace.toTraceReason
 import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.Reason
 import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.SyncResult
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
+import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginEnrollment
 import com.example.course_schedule_for_chd_v002.domain.model.Campus
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.ReminderSettings
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
 import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
 import com.example.course_schedule_for_chd_v002.service.calendar.CalendarSyncService
+import com.example.course_schedule_for_chd_v002.ui.screens.login.CredentialPromptController
 import com.example.course_schedule_for_chd_v002.util.Constants
 import com.example.course_schedule_for_chd_v002.util.TimeUtils
 import com.example.course_schedule_for_chd_v002.util.AppLogger
@@ -40,6 +42,7 @@ import java.io.IOException
  * @param semester 当前学期
  * @param calendarSyncService 日历同步服务
  * @param traceStore 静默同步命中率留痕（[v159]，契约层 §2.2）
+ * @param enrollment 静默重登的采集（[v177]，构建层 S3a）：关开关时清除，设置里打开开关时走告知流程
  * @param defaultDispatcher CPU 重计算调度器（[v123] 注入式，单测可换 TestDispatcher）
  * @param ioDispatcher IO 调度器（[v123] 注入式）
  */
@@ -49,6 +52,7 @@ class ScheduleViewModel(
     private val semester: String,
     private val calendarSyncService: CalendarSyncService,
     private val traceStore: SyncTraceStore,
+    private val enrollment: SilentReloginEnrollment,
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
@@ -65,6 +69,28 @@ class ScheduleViewModel(
 
     private val _silentSyncEnabled = MutableStateFlow(true)
     val silentSyncEnabled: StateFlow<Boolean> = _silentSyncEnabled.asStateFlow()
+
+    // ================ [v177] 静默重登：设置开关、课表页轻提示（构建层 S3a「轻提示」「开关与清除」） ================
+
+    /** [v177] 静默重登开关。跟着偏好走：保存成功才开；关闭或清除之后就是关 */
+    private val _silentReloginEnabled = MutableStateFlow(false)
+    val silentReloginEnabled: StateFlow<Boolean> = _silentReloginEnabled.asStateFlow()
+
+    /** [v177] 当前的挂起原因，没挂起是空。只在 [observeSilentRelogin] 里写 */
+    private var suspendedReason: String? = null
+
+    /**
+     * [v177] 用户点关闭时挂着的原因。原因没变就不再显示，换了原因会再出现。
+     * 只记在内存里：下次启动应用重新出现（撤下时机由人在开工面板选定）
+     */
+    private var reloginBannerDismissedFor: String? = null
+
+    /** [v177] 设置里打开开关时走的告知与输入框。学号预填上次保存过的；流程结束什么都不做，开关自己变成开 */
+    val credentialPrompt = CredentialPromptController(
+        enrollment = enrollment,
+        scope = viewModelScope,
+        prefill = { userPreferences.getSilentReloginUsernameOnce() },
+    )
 
     companion object {
         /** [v125] 静默同步节流窗（L1 契约第 8 条） */
@@ -98,6 +124,7 @@ class ScheduleViewModel(
             loadSchedule()
             loadReminderSettings()
             loadSilentSyncEnabled()
+            observeSilentRelogin()
         } catch (e: Exception) {
             AppLogger.e("ScheduleViewModel", "[v37] 初始化失败: ${e.message}", e)
             _uiState.update { it.copy(isLoading = false, errorMessage = "初始化失败: ${e.message}") }
@@ -117,6 +144,55 @@ class ScheduleViewModel(
         viewModelScope.launch {
             userPreferences.saveSilentSyncEnabled(enabled)
             _silentSyncEnabled.value = enabled
+        }
+    }
+
+    // ================ [v177] 静默重登方法区：设置开关与课表页轻提示（构建层 S3a） ================
+
+    /** 开关与挂起标记都跟着偏好走。协调器、采集、登录页哪一边改了，这边自动跟上 */
+    private fun observeSilentRelogin() {
+        viewModelScope.launch {
+            userPreferences.silentReloginEnabled.collect { _silentReloginEnabled.value = it }
+        }
+        viewModelScope.launch {
+            userPreferences.silentReloginSuspended.collect { reason ->
+                suspendedReason = reason
+                // 标记清掉了，关过的记录一并作废：之后同样原因再挂起，是新的一次
+                if (reason.isNullOrBlank()) reloginBannerDismissedFor = null
+                applyReloginBanner()
+            }
+        }
+    }
+
+    /** 挂起标记在、且用户没关过当前这个原因，才显示轻提示。网络不通没有挂起标记，所以不提示 */
+    private fun applyReloginBanner() {
+        val reason = suspendedReason
+        _uiState.update {
+            it.copy(reloginBannerVisible = !reason.isNullOrBlank() && reason != reloginBannerDismissedFor)
+        }
+    }
+
+    /** 用户点关闭：当前这个原因不再显示。换了原因会再出现，下次启动应用也会 */
+    fun dismissReloginBanner() {
+        reloginBannerDismissedFor = suspendedReason
+        applyReloginBanner()
+    }
+
+    /**
+     * 设置抽屉「登录过期后自动重新登录」开关
+     *
+     * - 关：立即清密码密文，挂起标记一并清除（清除路径一）。
+     * - 开：开关开着必须是刚保存的。所以不直接置开，而是先清掉可能残留的旧密文，再弹告知与输入框；
+     *   保存成功开关自己变成开，取消就保持关（契约层 §2.1「采集与同意」第 7 条）
+     */
+    fun setSilentReloginEnabled(enabled: Boolean) {
+        if (!enabled) {
+            viewModelScope.launch { enrollment.disable() }
+            return
+        }
+        viewModelScope.launch {
+            enrollment.forgetPassword()
+            credentialPrompt.showNotice()
         }
     }
 

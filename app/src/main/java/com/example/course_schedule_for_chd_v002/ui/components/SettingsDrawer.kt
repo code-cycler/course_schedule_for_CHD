@@ -87,6 +87,9 @@ fun SettingsDrawer(
     // [v125] 静默同步开关状态与回调
     silentSyncEnabled: Boolean = true,
     onSilentSyncChange: (Boolean) -> Unit = {},
+    // [v177] 静默重登开关状态与回调（挨着静默同步开关）
+    silentReloginEnabled: Boolean = false,
+    onSilentReloginChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
@@ -119,6 +122,8 @@ fun SettingsDrawer(
                     scheduleStats = scheduleStats,
                     silentSyncEnabled = silentSyncEnabled,
                     onSilentSyncChange = onSilentSyncChange,
+                    silentReloginEnabled = silentReloginEnabled,
+                    onSilentReloginChange = onSilentReloginChange,
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(scrollState)
@@ -153,6 +158,9 @@ private fun SettingsDrawerContent(
     // [v125] 静默同步开关
     silentSyncEnabled: Boolean = true,
     onSilentSyncChange: (Boolean) -> Unit = {},
+    // [v177] 静默重登开关（构建层 S3a「开关与清除」）
+    silentReloginEnabled: Boolean = false,
+    onSilentReloginChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -298,6 +306,33 @@ private fun SettingsDrawerContent(
             Switch(
                 checked = silentSyncEnabled,
                 onCheckedChange = { onSilentSyncChange(it) }
+            )
+        }
+
+        // [v177] 静默重登开关（构建层 S3a「开关与清除」）：保存成功才开；关闭立即清除密码。
+        // 打开时若没保存过密码，界面模型会弹告知与输入框，开关在保存成功后才变成开
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onSilentReloginChange(!silentReloginEnabled) }
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "登录过期后自动重新登录",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = "保存教务密码后生效；关闭即清除",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = silentReloginEnabled,
+                onCheckedChange = { onSilentReloginChange(it) }
             )
         }
 

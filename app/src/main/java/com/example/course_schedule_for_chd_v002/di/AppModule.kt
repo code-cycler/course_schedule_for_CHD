@@ -9,6 +9,7 @@ import com.example.course_schedule_for_chd_v002.data.repository.CheckInLocationR
 import com.example.course_schedule_for_chd_v002.data.repository.CourseRepositoryImpl
 import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginEnrollment
 import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginCoordinator
+import com.example.course_schedule_for_chd_v002.data.remote.api.EamsApi
 import com.example.course_schedule_for_chd_v002.domain.repository.ICheckInLocationRepository
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
 import com.example.course_schedule_for_chd_v002.service.calendar.CalendarSyncService
@@ -149,7 +150,14 @@ val appModule = module {
     // [v162] 静默重登采集（构建层 S1 乙）：凭据存储（系统密钥库加解密）与「校验通过才保存」的采集流程
     single { CredentialStore(preferences = get<UserPreferences>()) }
     single {
-        SilentReloginEnrollment(loginFlow = get(), credentialStore = get(), preferences = get())
+        // [v177] 采集保存成功后取一次教务的内部学生编号记下来，网页登录成功后拿它比对是不是换了账号（构建层 S3a）
+        val eamsApi = get<EamsApi>()
+        SilentReloginEnrollment(
+            loginFlow = get(),
+            credentialStore = get(),
+            preferences = get(),
+            studentIdProvider = { eamsApi.getStudentId().getOrNull()?.toString() },
+        )
     }
 
     // [v173] 静默重登协调器（构建层 S3a）：登录态回写（主线程写网页控件那份并立即落盘）与协调器本体
@@ -177,6 +185,7 @@ val appModule = module {
             semester = params.get(),
             calendarSyncService = get(),
             traceStore = get(),
+            enrollment = get(),
             defaultDispatcher = get(named("default")),
             ioDispatcher = get(named("io"))
         )

@@ -4,6 +4,7 @@ import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPrefe
 import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore
 import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.Reason
 import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.SyncResult
+import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginEnrollment
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.CourseType
 import com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek
@@ -13,15 +14,21 @@ import com.example.course_schedule_for_chd_v002.domain.repository.ReloginFailure
 import com.example.course_schedule_for_chd_v002.domain.repository.RemoteCourses
 import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
 import com.example.course_schedule_for_chd_v002.service.calendar.CalendarSyncService
+import com.example.course_schedule_for_chd_v002.ui.screens.login.CredentialPrompt
 import com.example.course_schedule_for_chd_v002.util.TestDataFactory
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -49,6 +56,7 @@ class ScheduleViewModelTest {
     private lateinit var userPreferences: UserPreferences
     private lateinit var calendarSyncService: CalendarSyncService
     private lateinit var traceStore: SyncTraceStore
+    private lateinit var enrollment: SilentReloginEnrollment
     private lateinit var viewModel: ScheduleViewModel
 
     @Before
@@ -59,12 +67,15 @@ class ScheduleViewModelTest {
         calendarSyncService = mockk(relaxed = true)
         // [v159] 静默同步留痕（默认 relaxed：记录调用走空；留痕分类用例里单独捕获）
         traceStore = mockk(relaxed = true)
+        // [v177] 静默重登的采集：关开关时清除、设置里走告知流程都交给它
+        enrollment = mockk(relaxed = true)
         // init 会跑 loadCampus/loadSchedule/loadReminderSettings；relaxed mock 让它们跑空不崩
         // [v123] 显式传 TestDispatcher：loadSchedule 内 withContext(defaultDispatcher) 若用真实
         // Dispatchers.Default，advanceUntilIdle 等不到真实线程恢复（经典 runTest 竞态），故注入替换
         viewModel = ScheduleViewModel(
             repository, userPreferences, "2025-2026-2", calendarSyncService,
             traceStore = traceStore,
+            enrollment = enrollment,
             defaultDispatcher = testDispatcher, ioDispatcher = testDispatcher
         )
     }
@@ -245,6 +256,7 @@ class ScheduleViewModelTest {
         return ScheduleViewModel(
             repository, userPreferences, "2025-2026-2", calendarSyncService,
             traceStore = traceStore,
+            enrollment = enrollment,
             defaultDispatcher = testDispatcher, ioDispatcher = testDispatcher
         )
     }
@@ -502,5 +514,177 @@ class ScheduleViewModelTest {
         viewModel.onWeekSelected(0)
         advanceUntilIdle()
         assertEquals(1, viewModel.uiState.value.currentWeek)
+    }
+
+    // ================ [v177] 静默重登：设置开关与课表页轻提示（构建层 S3a「轻提示」「开关与清除」） ================
+    //
+    // 横幅跟着偏好里的挂起标记走：标记在就显示；点关闭后同一个原因不再显示，换了原因会再出现；标记清掉就撤下。
+    // 开关：关，交给采集清除；开，先清残留密文再弹告知，开关不自己置开。
+
+    private val fakeReloginUsername = "FAKE_STUDENT_0001"
+    private val fakeReloginPassword = "FAKE_PLAIN_PASSWORD_XYZ"
+
+    /** 挂起原因与开关跟着两个可变的流走的界面模型 */
+    private fun reloginViewModel(
+        suspensions: MutableSharedFlow<String?>,
+        enabled: MutableStateFlow<Boolean> = MutableStateFlow(false),
+    ): ScheduleViewModel {
+        every { userPreferences.silentReloginSuspended } returns suspensions
+        every { userPreferences.silentReloginEnabled } returns enabled
+        return ScheduleViewModel(
+            repository, userPreferences, "2025-2026-2", calendarSyncService,
+            traceStore = traceStore,
+            enrollment = enrollment,
+            defaultDispatcher = testDispatcher, ioDispatcher = testDispatcher
+        )
+    }
+
+    private fun suspensionsWith(vararg reasons: String?): MutableSharedFlow<String?> =
+        MutableSharedFlow<String?>(replay = 1).also { flow -> reasons.forEach { flow.tryEmit(it) } }
+
+    @Test
+    fun `v177 挂起标记在就显示登录过期横幅`() = runTest {
+        for (reason in listOf("captcha_required", "wrong_password", "page_changed")) {
+            val vm = reloginViewModel(suspensionsWith(reason))
+
+            assertTrue("原因是 $reason", vm.uiState.value.reloginBannerVisible)
+        }
+    }
+
+    @Test
+    fun `v177 没有挂起标记不显示（网络不通只冷却、不提示）`() = runTest {
+        val vm = reloginViewModel(suspensionsWith(null))
+
+        assertFalse(vm.uiState.value.reloginBannerVisible)
+    }
+
+    @Test
+    fun `v177 点关闭后同一个原因不再显示，连再写一遍也不显示`() = runTest {
+        val suspensions = suspensionsWith("captcha_required")
+        val vm = reloginViewModel(suspensions)
+
+        vm.dismissReloginBanner()
+        suspensions.tryEmit("captcha_required")
+
+        assertFalse(vm.uiState.value.reloginBannerVisible)
+    }
+
+    @Test
+    fun `v177 点关闭后换了原因会再出现`() = runTest {
+        val suspensions = suspensionsWith("captcha_required")
+        val vm = reloginViewModel(suspensions)
+        vm.dismissReloginBanner()
+
+        suspensions.tryEmit("wrong_password")
+
+        assertTrue(vm.uiState.value.reloginBannerVisible)
+    }
+
+    @Test
+    fun `v177 网页登录成功清掉挂起标记，横幅撤下；之后再挂起会再出现`() = runTest {
+        val suspensions = suspensionsWith("captcha_required")
+        val vm = reloginViewModel(suspensions)
+        vm.dismissReloginBanner()
+
+        suspensions.tryEmit(null)
+        assertFalse(vm.uiState.value.reloginBannerVisible)
+
+        // 关闭的记录不该把之后的挂起一起压掉：清掉之后同原因再来，是新的一次
+        suspensions.tryEmit("captcha_required")
+        assertTrue(vm.uiState.value.reloginBannerVisible)
+    }
+
+    @Test
+    fun `v177 没显示横幅时点关闭不记任何东西`() = runTest {
+        val suspensions = suspensionsWith(null)
+        val vm = reloginViewModel(suspensions)
+
+        vm.dismissReloginBanner()
+        suspensions.tryEmit("captcha_required")
+
+        assertTrue(vm.uiState.value.reloginBannerVisible)
+    }
+
+    @Test
+    fun `v177 设置里关开关：交给采集清除，界面不动别的`() = runTest {
+        val vm = reloginViewModel(suspensionsWith(null))
+
+        vm.setSilentReloginEnabled(false)
+
+        coVerify(exactly = 1) { enrollment.disable() }
+        coVerify(exactly = 0) { enrollment.forgetPassword() }
+        coVerify(exactly = 0) { enrollment.saveWithValidation(any(), any()) }
+        assertEquals(CredentialPrompt.None, vm.credentialPrompt.prompt.value)
+    }
+
+    @Test
+    fun `v177 设置里打开开关：先清残留密文，清完才弹告知，开关不自己置开`() = runTest {
+        val release = CompletableDeferred<Unit>()
+        coEvery { enrollment.forgetPassword() } coAnswers { release.await() }
+        val vm = reloginViewModel(suspensionsWith(null))
+
+        vm.setSilentReloginEnabled(true)
+        assertEquals(CredentialPrompt.None, vm.credentialPrompt.prompt.value)
+
+        release.complete(Unit)
+        assertEquals(CredentialPrompt.Notice, vm.credentialPrompt.prompt.value)
+        coVerify(exactly = 1) { enrollment.forgetPassword() }
+        coVerify(exactly = 0) { userPreferences.saveSilentReloginEnabled(any()) }
+        coVerify(exactly = 0) { enrollment.saveWithValidation(any(), any()) }
+        assertFalse(vm.silentReloginEnabled.value)
+    }
+
+    @Test
+    fun `v177 设置里的流程：同意后进输入框，学号预填上次保存过的`() = runTest {
+        coEvery { userPreferences.getSilentReloginUsernameOnce() } returns fakeReloginUsername
+        val vm = reloginViewModel(suspensionsWith(null))
+        vm.setSilentReloginEnabled(true)
+
+        vm.credentialPrompt.onNoticeAgreed()
+
+        assertEquals(CredentialPrompt.Input(username = fakeReloginUsername), vm.credentialPrompt.prompt.value)
+    }
+
+    @Test
+    fun `v177 设置里的流程：保存成功后开关跟着偏好变成开，提示收起`() = runTest {
+        val enabled = MutableStateFlow(false)
+        coEvery { enrollment.saveWithValidation(fakeReloginUsername, fakeReloginPassword) } returns
+            SilentReloginEnrollment.SaveResult.Saved
+        val vm = reloginViewModel(suspensionsWith(null), enabled)
+        vm.setSilentReloginEnabled(true)
+        vm.credentialPrompt.onNoticeAgreed()
+
+        vm.credentialPrompt.onSubmitted(fakeReloginUsername, fakeReloginPassword)
+        assertEquals(CredentialPrompt.None, vm.credentialPrompt.prompt.value)
+        assertFalse("保存由采集完成，界面模型不替它置开", vm.silentReloginEnabled.value)
+
+        enabled.value = true
+        assertTrue(vm.silentReloginEnabled.value)
+    }
+
+    @Test
+    fun `v177 设置里的流程：取消就收起，不提交也不记已问，开关保持关`() = runTest {
+        val vm = reloginViewModel(suspensionsWith(null))
+        vm.setSilentReloginEnabled(true)
+        vm.credentialPrompt.onNoticeAgreed()
+
+        vm.credentialPrompt.onInputClosed()
+
+        assertEquals(CredentialPrompt.None, vm.credentialPrompt.prompt.value)
+        coVerify(exactly = 0) { enrollment.saveWithValidation(any(), any()) }
+        coVerify(exactly = 0) { enrollment.decline() }
+        assertFalse(vm.silentReloginEnabled.value)
+    }
+
+    @Test
+    fun `v177 设置里的流程：拒绝记已问，开关保持关`() = runTest {
+        val vm = reloginViewModel(suspensionsWith(null))
+        vm.setSilentReloginEnabled(true)
+
+        vm.credentialPrompt.onNoticeDeclined()
+
+        assertEquals(CredentialPrompt.None, vm.credentialPrompt.prompt.value)
+        coVerify(exactly = 1) { enrollment.decline() }
+        assertFalse(vm.silentReloginEnabled.value)
     }
 }
