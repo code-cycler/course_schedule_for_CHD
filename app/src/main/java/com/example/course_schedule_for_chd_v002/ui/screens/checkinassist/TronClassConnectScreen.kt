@@ -41,6 +41,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassOrgResolver
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassPoller
+import com.example.course_schedule_for_chd_v002.service.checkin.polling.PollingRelauncher
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassPollResult
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.selfTestText
 import com.example.course_schedule_for_chd_v002.util.AppLogger
@@ -58,9 +59,18 @@ import okhttp3.OkHttpClient
  * token 读取方式依据 B5-trpc-api-research.md：畅课 Web 登录态存 `localStorage["token"]`。
  * [v136] C1（L2 §C1 要点②）：捕获即自动「测试连接」自检（L1 §2.5）——2026-10-27 实证
  * token 从未成功落库（假设 C 故障），自检把「连没连上」从沉默变为即时可见。
+ *
+ * [v178] 重连闭环（构建层 S3b；契约层 §2.3「重连闭环」）：连接后的自检通过且轮询开关开着，
+ * 就立即拉起轮询、确认保活任务在排、重置「失效已提醒」。由人在开工面板选定「自检通过才拉起」。
  */
 class TronClassConnectViewModel(
-    private val prefs: UserPreferences
+    private val prefs: UserPreferences,
+    private val relauncher: PollingRelauncher,
+    /** [v178] 连接后的自检请求。平时用一次性的轮询器；单测换成不联网的替身 */
+    private val selfTestPoll: suspend (baseUrl: String, credential: String) -> TronClassPollResult =
+        { baseUrl, credential ->
+            withContext(Dispatchers.IO) { TronClassPoller(baseUrl = { baseUrl }, token = { credential }).pollOnce() }
+        },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TronClassConnectUiState())
@@ -132,11 +142,14 @@ class TronClassConnectViewModel(
                 selfTest = "正在测试连接…"
             )
             // [v136] 捕获即自检：真实请求一次 rollcalls 端点，凭据是否可用即时可见
-            val result = withContext(Dispatchers.IO) {
-                TronClassPoller(baseUrl = { base }, token = { cookieCredential }).pollOnce()
-            }
+            val credential = cookieCredential
+            val result = selfTestPoll(base, credential)
             AppLogger.i(TAG, "[v136] 连接自检: $result")
             _uiState.value = _uiState.value.copy(selfTest = result.selfTestText())
+            // [v178] 重连闭环：自检通过才算连接成功
+            relauncher.onReconnected(
+                selfTestPassed = result is TronClassPollResult.NoActiveCheckIn || result is TronClassPollResult.FoundCheckIn
+            )
         }
     }
 
@@ -156,9 +169,7 @@ class TronClassConnectViewModel(
                 return@launch
             }
             _uiState.value = _uiState.value.copy(selfTest = "正在测试连接…")
-            val result = withContext(Dispatchers.IO) {
-                TronClassPoller(baseUrl = { base }, token = { token }).pollOnce()
-            }
+            val result = selfTestPoll(base, token)
             AppLogger.i(TAG, "[v136] 手动自检: $result")
             _uiState.value = _uiState.value.copy(selfTest = result.selfTestText())
         }

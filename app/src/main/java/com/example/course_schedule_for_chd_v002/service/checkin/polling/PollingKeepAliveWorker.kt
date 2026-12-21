@@ -25,6 +25,8 @@ import java.util.concurrent.TimeUnit
  * - 课前 10 分钟 OneTime「确保 PollingService 在位」（未运行则拉起，醒了链式自续下一个）
  * - 窗内/全天 15 分钟 Periodic 兜底（服务死了拉起）
  * - 每次唤醒留痕 TAG=KeepAlive（L1 §2.9，A6' 可验收）
+ * - [v178] 课前预热先自检（构建层 S3b；契约层 §2.3「触发二」）：只在原本要拉起轮询的分支里做，
+ *   窗外待命的唤醒不发请求。自检按结果分流，见 [PreClassSelfCheck]
  *
  * 已知限制（L1 风险节）：课中被杀的短窗口兜不住（WorkManager 15 分钟粒度）。
  */
@@ -65,11 +67,24 @@ class PollingKeepAliveWorker(
             .any { it.start.isAfter(nowTime) && !it.start.isAfter(nowTime.plusMinutes(10)) }
 
         if (inWindow || startsSoon) {
-            val started = runCatching { PollingService.start(applicationContext) }.isSuccess
-            AppLogger.i(
-                TAG,
-                "event=WAKE action=${if (started) "ensure_service" else "start_failed"} win=$inWindow soon=$startsSoon week=$week campus=$campus"
-            )
+            // [v178] 先自检再决定拉不拉起。失效且救不回、或域名查不到：不拉起，发失效提醒（同一次失效只提醒一次）
+            val decision = runCatching {
+                koin.get<PreClassSelfCheck>().run()
+            }.getOrElse {
+                AppLogger.w(TAG, "event=PRECHECK action=error type=${it.javaClass.simpleName}（按拉起处理）")
+                PreClassSelfCheck.Decision.StartPolling
+            }
+            if (decision == PreClassSelfCheck.Decision.Remind) {
+                runCatching { koin.get<com.example.course_schedule_for_chd_v002.service.checkin.TronClassExpiryAlerter>().notify(applicationContext) }
+                    .onFailure { AppLogger.w(TAG, "event=PRECHECK action=remind_failed type=${it.javaClass.simpleName}") }
+                AppLogger.i(TAG, "event=WAKE action=remind_reconnect win=$inWindow soon=$startsSoon week=$week campus=$campus")
+            } else {
+                val started = runCatching { PollingService.start(applicationContext) }.isSuccess
+                AppLogger.i(
+                    TAG,
+                    "event=WAKE action=${if (started) "ensure_service" else "start_failed"} win=$inWindow soon=$startsSoon week=$week campus=$campus"
+                )
+            }
         } else {
             AppLogger.i(TAG, "event=WAKE action=idle（窗外，无需服务）")
         }

@@ -9,6 +9,12 @@ import com.example.course_schedule_for_chd_v002.data.repository.CheckInLocationR
 import com.example.course_schedule_for_chd_v002.data.repository.CourseRepositoryImpl
 import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginEnrollment
 import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginCoordinator
+import com.example.course_schedule_for_chd_v002.service.checkin.TronClassExpiryAlerter
+import com.example.course_schedule_for_chd_v002.service.checkin.polling.PreClassSelfCheck
+import com.example.course_schedule_for_chd_v002.service.checkin.polling.PollingRelauncher
+import com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassOrgResolver
+import com.example.course_schedule_for_chd_v002.service.checkin.reconnect.TronClassReconnector
+import okhttp3.OkHttpClient
 import com.example.course_schedule_for_chd_v002.data.remote.api.EamsApi
 import com.example.course_schedule_for_chd_v002.domain.repository.ICheckInLocationRepository
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
@@ -176,8 +182,24 @@ val appModule = module {
 
     // ViewModels
     viewModel { LoginViewModel(get(), get(), get()) }
+    // [v178] 畅课登录失效提醒（同一次失效只发一次）与自动重连的占位入口（构建层 S3b）
+    single { TronClassExpiryAlerter(prefs = get()) }
+    single { TronClassReconnector() }
+    // [v178] 课前预热先自检：复用单次轮询；域名没配置时查学校域名
+    single {
+        PreClassSelfCheck(
+            prefs = get(),
+            pollOnce = { get<TronClassPoller>().pollOnce() },
+            lookupBaseUrl = { TronClassOrgResolver.resolve(client = OkHttpClient(), keywords = "长安大学")?.apiUrl },
+            reconnector = get(),
+            traceStore = get(),
+        )
+    }
+    // [v178] 重连闭环：连接页连接成功后拉起轮询、排保活、重置已提醒
+    single { PollingRelauncher(appContext = androidContext(), prefs = get(), alerter = get()) }
+
     // [v129] B5 畅课连接页
-    viewModel { TronClassConnectViewModel(get()) }
+    viewModel { TronClassConnectViewModel(get(), get()) }
     viewModel { params ->
         ScheduleViewModel(
             repository = get(),

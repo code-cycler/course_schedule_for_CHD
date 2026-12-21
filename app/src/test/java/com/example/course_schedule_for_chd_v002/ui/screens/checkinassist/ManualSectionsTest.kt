@@ -74,27 +74,28 @@ class ManualSectionsTest {
         assertEquals(buildManualSections(BuildFlags.QR_UI), buildManualSections())
     }
 
-    // ================ [v168] 调试维护的条目（构建层 S1 丙、丁）；[v177] 加「制造挂起现场」 ================
+    // ================ [v168] 调试维护的条目（构建层 S1 丙、丁）；[v177] 加「制造挂起现场」；[v178] 加「改坏畅课凭据」 ================
 
     private val maintenanceEntries = listOf(
         "「换票链探测」按钮",
         "「清除教务登录态」按钮",
         "「清除畅课登录态」按钮",
         "「立即自检一次」按钮",
-        "「制造挂起现场」按钮"
+        "「制造挂起现场」按钮",
+        "「改坏畅课凭据」按钮"
     )
     private val withMaintenance = buildManualSections(qrUi = false, maintenance = true)
     private val withoutMaintenance = buildManualSections(qrUi = false, maintenance = false)
 
     @Test
-    fun `maintenance build keeps the five entries at the end of the developer section`() {
+    fun `maintenance build keeps the six entries at the end of the developer section`() {
         val developer = withMaintenance.single { it.title == "开发者选项" }
-        assertEquals(maintenanceEntries, developer.entries.takeLast(5).map { it.controlName })
+        assertEquals(maintenanceEntries, developer.entries.takeLast(6).map { it.controlName })
     }
 
     @Test
-    fun `build without maintenance drops exactly the five entries and nothing else`() {
-        assertEquals(entries(withMaintenance).size - 5, entries(withoutMaintenance).size)
+    fun `build without maintenance drops exactly the six entries and nothing else`() {
+        assertEquals(entries(withMaintenance).size - 6, entries(withoutMaintenance).size)
         assertEquals(
             entries(withMaintenance).filterNot { it.controlName in maintenanceEntries },
             entries(withoutMaintenance)

@@ -1023,6 +1023,24 @@ class UserPreferences(private val context: Context) : CredentialPreferences {
         }
     }
 
+    /** [v178] 只写畅课域名（课前自检查到学校域名后存下；连接页之外的入口） */
+    suspend fun saveTronClassBaseUrl(baseUrl: String) {
+        context.dataStore.edit { it[KEY_TRONCLASS_BASE_URL] = baseUrl.trim().trimEnd('/') }
+    }
+
+    // ================ [v178] 畅课登录态「失效已提醒」（构建层 S3b；契约层 §2.3「统一的失效提醒」第 4 条） ================
+
+    private val KEY_TRONCLASS_EXPIRY_NOTIFIED = booleanPreferencesKey("tronclass_expiry_notified")
+
+    /** [v178] 这次失效有没有提醒过。默认没有；发提醒时置位，连接成功或自动重连成功时重置 */
+    suspend fun getTronClassExpiryNotifiedOnce(): Boolean {
+        return context.dataStore.data.map { it[KEY_TRONCLASS_EXPIRY_NOTIFIED] ?: false }.first()
+    }
+
+    suspend fun saveTronClassExpiryNotified(notified: Boolean) {
+        context.dataStore.edit { it[KEY_TRONCLASS_EXPIRY_NOTIFIED] = notified }
+    }
+
     suspend fun savePollingEnabled(enabled: Boolean) {
         context.dataStore.edit { it[KEY_POLLING_ENABLED] = enabled }
     }

@@ -1,5 +1,7 @@
 package com.example.course_schedule_for_chd_v002
 
+import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
@@ -27,6 +29,22 @@ class MainActivity : ComponentActivity() {
         /** [v152] E3 QR 深链 extras（QrGuidanceNotifications 深链 Intent 写入；onCreate 一次性读） */
         const val EXTRA_QR_ROLLCALL_ID = "extra_qr_rollcall_id"
         const val EXTRA_QR_COURSE_HINT = "extra_qr_course_hint"
+
+        /** [v178] 引导通知的目标页（构建层 S3b）：畅课登录失效提醒写入，主界面创建时读一次，第一帧跳过去 */
+        const val EXTRA_TARGET_SCREEN = "extra_target_screen"
+
+        /** [v178] 目标页：畅课连接页 */
+        const val TARGET_TRONCLASS_CONNECT = "tronclass_connect"
+
+        /** [v178] 打开主界面的意图。带了目标页就附上，没带就是普通启动 */
+        fun targetIntent(context: Context, targetScreen: String?): Intent =
+            Intent(context, MainActivity::class.java).apply {
+                targetScreen?.let { putExtra(EXTRA_TARGET_SCREEN, it) }
+            }
+
+        /** [v178] 从意图里取目标页。没有或是空白返回空 */
+        fun targetScreenOf(intent: Intent?): String? =
+            intent?.getStringExtra(EXTRA_TARGET_SCREEN)?.takeIf { it.isNotBlank() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,6 +59,8 @@ class MainActivity : ComponentActivity() {
         val qrRollcallId = intent?.getStringExtra(EXTRA_QR_ROLLCALL_ID)
             ?.takeIf { it.isNotBlank() && it != Screen.QrSubmit.NONE }
         val qrCourseHint = intent?.getStringExtra(EXTRA_QR_COURSE_HINT)
+        // [v178] 目标页：畅课登录失效提醒等引导通知带来的，做法照搬二维码通知（构建层 S3b）
+        val targetScreen = targetScreenOf(intent)
 
         enableEdgeToEdge()
         setContent {
@@ -53,7 +73,8 @@ class MainActivity : ComponentActivity() {
                     AppNavigation(
                         navController = navController,
                         qrSubmitRollcallId = qrRollcallId,
-                        qrSubmitCourseHint = qrCourseHint
+                        qrSubmitCourseHint = qrCourseHint,
+                        targetScreen = targetScreen
                     )
                 }
             }

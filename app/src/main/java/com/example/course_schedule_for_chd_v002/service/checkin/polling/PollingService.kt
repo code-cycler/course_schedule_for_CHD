@@ -143,6 +143,9 @@ class PollingService : Service() {
     private suspend fun pollingLoop() {
         val koin = GlobalContext.get()
         val prefs = koin.get<com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences>()
+        // [v178] 失效提醒与自动重连入口（构建层 S3b）
+        val expiryAlerter = koin.get<com.example.course_schedule_for_chd_v002.service.checkin.TronClassExpiryAlerter>()
+        val reconnector = koin.get<com.example.course_schedule_for_chd_v002.service.checkin.reconnect.TronClassReconnector>()
         val repo = koin.get<com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository>()
         val poller = koin.get<TronClassPoller>()
         val coordinator = koin.get<CheckInTriggerCoordinator>()
@@ -412,9 +415,21 @@ class PollingService : Service() {
                             }
                         }
                         is TronClassPollResult.SessionExpired -> {
-                            AppLogger.w(TAG, "tick#$tick event=SELF_STOP reason=token_expired")
-                            stopSelf()
-                            return
+                            // [v178] 判定失效不立即停：先尝试自动重连，等到结果（构建层 S3b「轮询主路径」）。
+                            // 成功就继续轮询，轮询器每拍都重新读凭据；没成功才发失效提醒，然后停。
+                            // S3c 之前自动重连是占位，总按失败算
+                            val reconnected = runCatching { reconnector.reconnect() }
+                                .onFailure { AppLogger.w(TAG, "tick#$tick event=RECONNECT action=error type=${it.javaClass.simpleName}") }
+                                .getOrNull() is com.example.course_schedule_for_chd_v002.service.checkin.reconnect.TronClassReconnector.Outcome.Success
+                            if (reconnected) {
+                                AppLogger.i(TAG, "tick#$tick event=RECONNECT action=ok（继续轮询）")
+                            } else {
+                                AppLogger.w(TAG, "tick#$tick event=SELF_STOP reason=token_expired")
+                                runCatching { expiryAlerter.notify(this) }
+                                    .onFailure { AppLogger.w(TAG, "tick#$tick event=EXPIRY_REMIND action=error type=${it.javaClass.simpleName}") }
+                                stopSelf()
+                                return
+                            }
                         }
                         else -> Unit // NoActiveCheckIn / NetworkError / ParseError：下个 tick 再试
                     }

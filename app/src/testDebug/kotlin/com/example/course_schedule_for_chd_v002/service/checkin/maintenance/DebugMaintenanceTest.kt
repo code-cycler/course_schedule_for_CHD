@@ -27,6 +27,7 @@ import org.junit.Test
  *
  * 守的是构建层写死的边界：三个动作只清凭据、制造过期现场，**不直接触发静默重登**。
  * [v177] 第四个「制造挂起现场」只写挂起标记，同属制造现场，一样不触发重登。
+ * [v178] 第五个「改坏畅课凭据」只把偏好里的畅课凭据换成固定假值，用来造「凭据还在、已被拒」的现场。
  * 本类的依赖里没有凭据存储，也没有重登协调器，所以从构造上就触发不了。
  * 这里的断言把「不得越过的东西」逐项钉住：已登录标记、密码密文、静默重登的开关与记录、轮询开关。
  * 测试数据全是假的。
@@ -96,8 +97,11 @@ class DebugMaintenanceTest {
         AppLogger.clear()
     }
 
-    /** 不得越过的东西：一项都没被调用过 */
-    private fun verifyForbiddenThingsUntouched() {
+    /**
+     * 不得越过的东西：一项都没被调用过。
+     * [v178] 「改坏畅课凭据」本来就要写畅课凭据，调这个检查时把那一张放开（[tronclassCredentialTouched]）
+     */
+    private fun verifyForbiddenThingsUntouched(tronclassCredentialTouched: Boolean = false) {
         coVerify(exactly = 0) { prefs.updateLoginState(any()) }
         coVerify(exactly = 0) { prefs.clear() }
         coVerify(exactly = 0) { prefs.saveSilentReloginEnabled(any()) }
@@ -105,7 +109,7 @@ class DebugMaintenanceTest {
         coVerify(exactly = 0) { prefs.saveSilentReloginAsked(any()) }
         coVerify(exactly = 0) { prefs.savePasswordCipher(any()) }
         coVerify(exactly = 0) { prefs.savePollingEnabled(any()) }
-        coVerify(exactly = 0) { prefs.saveTronClassConnection(any(), any()) }
+        if (!tronclassCredentialTouched) coVerify(exactly = 0) { prefs.saveTronClassConnection(any(), any()) }
     }
 
     private fun loggedMessages(): List<String> = AppLogger.getAllLogs().filter { it.tag == TAG }.map { it.message }
@@ -288,6 +292,44 @@ class DebugMaintenanceTest {
             listOf("制造挂起现场 已写挂起标记，原因记要验证码。密码、开关、已登录标记都没动"),
             loggedMessages()
         )
+    }
+
+    // ================ [v178] 改坏畅课凭据（构建层 S3b 真机验收 B3 的现场） ================
+
+    @Test
+    fun `v178 breaking the tronclass credential writes a fake value and keeps the domain`() = runTest {
+        val changed = maintenance.breakTronClassCredential()
+
+        assertTrue(changed)
+        coVerify(exactly = 1) { prefs.saveTronClassConnection(BROKEN_TRONCLASS_CREDENTIAL, TRON_BASE) }
+        coVerify(exactly = 0) { prefs.clearTronClassCredential() }
+        coVerify(exactly = 0) { prefs.clearTronClassConnection() }
+        // 除了畅课凭据这一张，教务这边、两份登录态存储、轮询都不碰
+        verifyForbiddenThingsUntouched(tronclassCredentialTouched = true)
+        coVerify(exactly = 0) { prefs.savePollingEnabled(any()) }
+        verify(exactly = 0) { cookieManager.clearForHost(any()) }
+        assertTrue(webViewCookies.cleared.isEmpty())
+        coVerify(exactly = 0) { poller.pollOnce() }
+    }
+
+    @Test
+    fun `v178 breaking the credential does nothing without a configured domain`() = runTest {
+        every { prefs.tronClassBaseUrl } returns flowOf("  ")
+
+        val changed = maintenance.breakTronClassCredential()
+
+        assertFalse(changed)
+        verifyForbiddenThingsUntouched()
+        coVerify(exactly = 0) { prefs.clearTronClassCredential() }
+    }
+
+    @Test
+    fun `v178 the broken credential is obviously fake and never logged`() = runTest {
+        maintenance.breakTronClassCredential()
+
+        assertTrue(BROKEN_TRONCLASS_CREDENTIAL.contains("FAKE"))
+        val messages = loggedMessages()
+        assertEquals(listOf("改坏畅课凭据 已换成固定假值。域名、轮询开关、教务这边都没动"), messages)
     }
 
     // ================ 日志：只记数量与类别 ================

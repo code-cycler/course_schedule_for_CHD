@@ -37,6 +37,7 @@ import com.example.course_schedule_for_chd_v002.ui.screens.login.WebViewScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.ScheduleScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.inferCurrentSemester
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.semesterCode
+import com.example.course_schedule_for_chd_v002.MainActivity
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import com.example.course_schedule_for_chd_v002.util.Constants
 import com.example.course_schedule_for_chd_v002.util.CrashHandler
@@ -58,7 +59,9 @@ fun AppNavigation(
     navController: NavHostController,
     // [v152] E3 QR 深链（L1 §4）：通知 extras 拉起后的首帧导航目标；null = 普通启动
     qrSubmitRollcallId: String? = null,
-    qrSubmitCourseHint: String? = null
+    qrSubmitCourseHint: String? = null,
+    // [v178] 引导通知的目标页（构建层 S3b）：畅课登录失效提醒点开后第一帧跳到畅课连接页；null = 普通启动
+    targetScreen: String? = null
 ) {
     val repository: ICourseRepository = koinInject()
     val context = LocalContext.current
@@ -96,6 +99,12 @@ fun AppNavigation(
                 launchSingleTop = true
             }
         }
+    }
+
+    // [v178] 目标页首帧跳转：做法照搬二维码通知。launchSingleTop，已在连接页时不重复压栈
+    if (targetScreen == MainActivity.TARGET_TRONCLASS_CONNECT) LaunchedEffect(targetScreen) {
+        AppLogger.i(TAG, "[NAV] 目标页导航：畅课连接页")
+        navController.navigate(Screen.TronClassConnect.route) { launchSingleTop = true }
     }
 
     // 崩溃报告弹窗

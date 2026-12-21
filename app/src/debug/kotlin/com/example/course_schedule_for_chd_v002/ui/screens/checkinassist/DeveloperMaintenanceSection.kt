@@ -31,7 +31,7 @@ import org.koin.compose.koinInject
  * [v168] 开发者选项末尾的调试维护区（构建层 S1 丙、丁；这一份是调试包）。
  * 正式包那份是同名的空函数，见 release 源集。
  *
- * 五个按钮：换票链探测、清除教务登录态、清除畅课登录态、立即自检一次、制造挂起现场。
+ * 六个按钮：换票链探测、清除教务登录态、清除畅课登录态、立即自检一次、制造挂起现场、改坏畅课凭据。
  * 探测的屏幕只显示每一跳的序号、域名、状态码，加终态。四个维护动作点了直接执行。
  * [v177] 「制造挂起现场」只写挂起标记，用来看课表页顶部的「登录已过期」轻提示（构建层 S3a）。
  */
@@ -53,7 +53,7 @@ fun DeveloperMaintenanceSection() {
     var message by remember { mutableStateOf<String?>(null) }
     val hops = remember { mutableStateListOf<TicketChainProbe.Hop>() }
 
-    // 一件事做完之前五个按钮都点不动
+    // 一件事做完之前六个按钮都点不动
     fun run(action: suspend () -> String) {
         if (busy) return
         busy = true
@@ -122,6 +122,20 @@ fun DeveloperMaintenanceSection() {
             enabled = !busy,
             modifier = Modifier.fillMaxWidth()
         ) { Text("制造挂起现场") }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = {
+                run {
+                    if (maintenance.breakTronClassCredential()) {
+                        "已把畅课凭据换成假的，域名保留。课前自检或轮询一拍之后会出现「畅课登录已失效」提醒；到连接页重新连接即恢复"
+                    } else {
+                        "没配置畅课域名，没改。先到连接页连一次"
+                    }
+                }
+            },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("改坏畅课凭据") }
         message?.let { text ->
             Spacer(Modifier.height(8.dp))
             Text(text = text, style = MaterialTheme.typography.bodySmall)

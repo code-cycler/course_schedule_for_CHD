@@ -16,6 +16,9 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private const val TAG = "DebugMaintenance"
 
+/** [v178] 改坏畅课凭据时写进去的固定假值。一看就是假的 */
+internal const val BROKEN_TRONCLASS_CREDENTIAL = "session=FAKE-BROKEN-CREDENTIAL-ZZZ"
+
 /**
  * [v168] 调试维护动作与换票链探测的编排（构建层 S1 丙、丁；只在调试包）。
  *
@@ -28,6 +31,8 @@ private const val TAG = "DebugMaintenance"
  * - 清除畅课登录态：清偏好里的凭据与连接时间、网页控件里畅课域的登录态。域名保留，真实过期时域名也还在。
  * - 立即自检一次：复用连接页的单次轮询自检。
  * - [v177] 制造挂起现场：只写静默重登的挂起标记，课表页顶部的轻提示据此出现。同样不触发重登。
+ * - [v178] 改坏畅课凭据：把偏好里的畅课凭据换成固定假值，域名保留。用来造「凭据还在、但已被拒」的现场，
+ *   看畅课登录失效提醒。只改偏好里的凭据，不碰别的。
  *
  * 日志只记数量与类别，不记任何登录态的内容。
  */
@@ -112,6 +117,26 @@ class DebugMaintenance(
     suspend fun stageReloginSuspension() {
         prefs.saveSilentReloginSuspended(SuspendReason.CAPTCHA_REQUIRED.wire)
         AppLogger.i(TAG, "制造挂起现场 已写挂起标记，原因记要验证码。密码、开关、已登录标记都没动")
+    }
+
+    /**
+     * [v178] 改坏畅课凭据（构建层 S3b 真机验收 B3 的现场，由人在开工面板选定）。
+     *
+     * 把偏好里的畅课凭据换成固定假值，域名保留。之后课前自检、轮询主路径都会判失效，
+     * 畅课登录失效提醒出现。没有域名时什么都不做（没地方可发请求）。
+     * 到连接页重新连接即恢复。网页控件那份登录态不动
+     *
+     * @return 有没有改成
+     */
+    suspend fun breakTronClassCredential(): Boolean {
+        val base = prefs.tronClassBaseUrl.first()?.trim()?.trimEnd('/')
+        if (base.isNullOrBlank()) {
+            AppLogger.i(TAG, "改坏畅课凭据 没配置畅课域名，没改")
+            return false
+        }
+        prefs.saveTronClassConnection(BROKEN_TRONCLASS_CREDENTIAL, base)
+        AppLogger.i(TAG, "改坏畅课凭据 已换成固定假值。域名、轮询开关、教务这边都没动")
+        return true
     }
 
     /** 立即自检一次：用已存的凭据发一次畅课轮询请求，返回屏幕上显示的文案 */
