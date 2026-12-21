@@ -11,7 +11,7 @@
 **一句话**：一个把长安大学（CHD）教务系统课表「搬」到手机上、并能离线查看的 Android App。
 
 **要解决的问题**：
-- 教务系统（`bkjw.chd.edu.cn`，beangle 框架）的课表页**重度依赖 JavaScript 动态渲染**，安卓系统 WebView 直接打开会白屏（外部 JS 资源加载不全）。
+- 教务系统（`bkjw.chd.edu.cn`，beangle 框架）的课表页**重度依赖 JavaScript 动态渲染**，安卓系统 WebView 直接打开会白屏（外部 JS 资源加载不全）。〔2026-12-21 修订注：括号里的原因后来查清是误诊，不是「外部 JS 资源加载不全」。真因见 §2 表的修订注与 [ADR-0017](./adr/0017-course-table-direct-read.md) 的修订。〕
 - 课表数据不在原始 HTML 里，而是由页面里的 JS（`table0.activities`、`TaskActivity`）运行后才生成。
 - 登录要走学校 CAS 单点登录（`ids.chd.edu.cn`），还要处理 Cookie。
 
@@ -28,7 +28,7 @@
 |------|---------|
 | JS 依赖重 | 页面依赖 jQuery、beangle(`bg`)、underscore(`_`) 等库 |
 | 动态渲染 | 课表数据靠 JS 运行后注入 `table0.activities`，原始 HTML 里没有 |
-| WebView 加载不全 | 系统 WebView 无法正确加载教务系统的外部 JS 资源 → 白屏 |
+| WebView 加载不全 | 系统 WebView 无法正确加载教务系统的外部 JS 资源 → 白屏〔2026-12-21 修订注：原因已查清，系统网页控件能正常加载外部脚本。真因是网页控件给应用发起的请求自动带一个 X-Requested-With 请求头（自报身份的一行标记）。教务服务器见到它就只给页面主体、省掉 `<head>`，脚本库的引用全在 `<head>` 里。对策是这两个页面由应用自己取回、原样交给网页控件，见 ADR-0017 修订〕 |
 | CAS 单点登录 | 要在 `ids.chd.edu.cn` 登录，再把会话带到 `bkjw.chd.edu.cn`，Cookie 跨域 |
 | 课表编码诡异 | 时间用「53 位周数位图」表示，还有 +1 偏移（见 §6 的坑） |
 
@@ -36,7 +36,7 @@
 
 ## 3. 整体方案（一图流）
 
-**核心思路：既然 WebView 能登录，那就让 WebView 把课表「渲染出来」，再把渲染后的 HTML 抠出来自己解析。** 外部 JS 加载不全？那就在 HTML 里**注入自己写的 JS 环境模拟**（假 jQuery / beangle / underscore），骗过页面让它正常渲染。
+**核心思路：既然 WebView 能登录，那就让 WebView 把课表「渲染出来」，再把渲染后的 HTML 抠出来自己解析。** 外部 JS 加载不全？那就在 HTML 里**注入自己写的 JS 环境模拟**（假 jQuery / beangle / underscore），骗过页面让它正常渲染。〔2026-12-21 修订注：本段核心思路已作废。现在不注入模拟环境，改为直接读教务页面自己生成的课表数据对象，见 [ADR-0017](./adr/0017-course-table-direct-read.md)。下图与原注保留作历史记录，现状见图后的修订注。〕
 
 ```
 用户在 WebView 登录 CAS
@@ -63,6 +63,33 @@
   导航到 ScheduleScreen，离线展示
 ```
 
+〔2026-12-21 修订注：现状流程如下。`WebViewScreen` 的步骤名没变，只多一步「正在读课表」（READING_TABLE），做法全换了。〕
+
+```
+用户在 WebView 登录 CAS
+        │
+        ▼
+CAS_LOGIN → EAMS_HOME → EXTRACT_HOME_HTML
+        │  首页与课表页由 EamsPageFetcher 代取，源码原样交给 WebView，不注入
+        │  跳转来的第一次首页加载拦不到，仍「1.5 秒后重载一次」
+        ▼
+  等教学周信息出现，用只读脚本读出首页 HTML
+        │
+        ▼
+COURSE_TABLE → READING_TABLE
+        │  等页面自己生成课表数据（最多 9.5 秒），用只读脚本读出 JSON
+        │  读不到就重载课表页一次，再读不到就中止，不覆盖本地课表
+        ▼
+  onCasLoginSuccess(课表数据 JSON, 首页 HTML)
+        │
+        ├─ parseCurrentWeek(首页HTML) → (学期, 当前周) → 反推学期开始日期 → DataStore
+        └─ ScheduleHtmlParser.parseTableObject(课表 JSON) → List<CourseEntity> → Room 入库
+        ▼
+  导航到 ScheduleScreen，离线展示
+```
+
+〔后台同步与取其它学期不经过登录页：走接口取课表页源码，由 `parse` 解析页面脚本文本。〕
+
 ---
 
 ## 4. 架构蓝图
@@ -86,6 +113,8 @@ di/            ← Koin 模块：networkModule / databaseModule / appModule
 util/          ← ScriptInjector、TimeUtils、JsonUtils、WebViewLogger、Constants、NetworkUtils、JsCompatibilityPolyfill
 ```
 
+〔2026-12-21 修订注：图中 `ScriptInjector` 已删，`util/` 一行里的 `JsCompatibilityPolyfill` 也已删（两份共 2,648 行）。代取页面在 `ui/screens/login/EamsPageFetcher.kt`，只读脚本在 `ui/screens/login/CourseTableReader.kt`。图里没有的三个目录是后来加的：`service/`（日历同步、签到、定位）、`data/local/security`（凭据存储、登录态回写）、`data/local/trace`（留痕）。〕
+
 ### 4.2 登录状态机（在 `WebViewScreen.kt`）
 
 ```
@@ -103,12 +132,16 @@ DONE             回调 onCasLoginSuccess(课表HTML, 首页HTML)
 
 **关键**：`shouldInterceptRequest` 拿到 HTML 后，用 `java.net.URL.openConnection()` 带 WebView 的 Cookie 重新抓一份原始 HTML，注入脚本后再作为响应返回给 WebView。CAS 登录页（`ids.chd.edu.cn`）不拦截。
 
+〔2026-12-21 修订注：本节两处「注入脚本」已下线。首页与课表页仍经过 `shouldInterceptRequest`，但只做一件事：由 `EamsPageFetcher` 代取源码后原样放行，不改一个字。真机实测完全不拦截时读不到教学周，所以拦截层留着。课表页不再「抠 HTML」，改为只读脚本读出课表数据对象，状态机多一步 READING_TABLE（正在读，见 §3 图后的修订注）。统一认证登录页不拦，这一点没变。〕
+
 ### 4.3 课表解析（`ScheduleHtmlParser.kt`）
 
 三条解析路径，按优先级 fallback：
 1. **TaskActivity JS 数据**（主）：正则切 `var teachers[…]…var courseName="…"…new TaskActivity(…)` 块，提取教师/教室/53 位周位图/`index=day*unitCount+node`。
 2. **`td.infoTitle` 单元格**（备）：JS 渲染后的表格单元格 `title` 属性。
 3. **`table0.activities` JSON**（备）：`parseActivitiesJson`。
+
+〔2026-12-21 修订注：三条路径只剩第 1 条，它解析的是课表页源码里的页面脚本文本，供后台同步与取其它学期的接口链路用。第 2 条「渲染后单元格」与第 3 条已删。登录页直读另走新入口 `parseTableObject`，输入是只读脚本读出的 JSON。两个入口共用下面的合并与去重。〕
 
 解析后做三步加工：
 - **连续节次合并**：同一课同一星期相邻节次合成一张卡。
@@ -131,7 +164,7 @@ DONE             回调 onCasLoginSuccess(课表HTML, 首页HTML)
 > 这节是「代码和 git log 不会告诉你的」部分。改这些地方前先看这里。
 
 ### 5.1 为什么用 WebView + 脚本注入，而不是纯接口抓课表？
-CAS 有验证码/风控，纯接口登录极不稳定。**让用户在 WebView 里手动登录最可靠**，登录后 WebView 已经是「已登录 + 已渲染」的状态，直接抠 HTML 即可。外部 JS 加载不全就**自己写一套假环境**（`ScriptInjector`：jQuery + beangle(bg) + underscore(_) + CourseTable + TaskActivity）注入进去骗页面渲染。这是个 hack，但有效。
+CAS 有验证码/风控，纯接口登录极不稳定。**让用户在 WebView 里手动登录最可靠**，登录后 WebView 已经是「已登录 + 已渲染」的状态，直接抠 HTML 即可。外部 JS 加载不全就**自己写一套假环境**（`ScriptInjector`：jQuery + beangle(bg) + underscore(_) + CourseTable + TaskActivity）注入进去骗页面渲染。这是个 hack，但有效。〔2026-12-21 修订注：「脚本注入」已下线，登录让用户在 WebView 里手动做这一条不变。课表不再靠假环境渲染：首页与课表页由应用代取后原样交给网页控件，页面靠教务自带的脚本渲染，再用只读脚本读出课表数据对象。回头看的教训是当年把白屏误诊成「外部 JS 加载不全」，真因见 §2 表。见 [ADR-0017](./adr/0017-course-table-direct-read.md)。〕
 
 ### 5.2 网络层就是 OkHttp（`EamsClient`）
 当初规划过用 Retrofit（曾有个 `EamsService` 接口），但实际网络全是 OkHttp 手写 `Request`（`CasApi` / `EamsApi`，经 `EamsClient` 统一封装并绑 `CookieManager`）。文档治理后 Retrofit 依赖与空壳 `EamsService` 已删除——网络层没有别的抽象，改网络请求直接看 `data/remote/api/` 和 `client/EamsClient.kt`。
@@ -148,6 +181,8 @@ CAS 有验证码/风控，纯接口登录极不稳定。**让用户在 WebView �
 
 `build.gradle` 的 `versionName` 曾长期停在 `1.0`（已修正为 `2.2`）。两套号并存容易混，详见 [OPEN-DECISIONS](./OPEN-DECISIONS.md#内部迭代版本号-vxx--与发布版本号两套并存要不要统一)。
 
+〔2026-12-21 修订注：上面两处版本号已过时。现已发到 `v2.5.1`，`versionName` 同步改成 `2.5.1`（构建层 S4）。装机前检查第四查会核对安装包版本与最新标记，不一致或取不到标记都报错。〕
+
 ### 5.6 为什么水课 / 冲突缓存 / 校区存 DataStore，不进 Room？
 这些都是「少量、低频、键值型」的用户偏好/派生数据，不是课程实体。Room 适合结构化课程行；DataStore 适合这种零碎状态。水课和冲突缓存用**手写 JSON** 序列化（`UserPreferences` 里自己拼/解 JSON，没用 Gson）——够用就行。
 
@@ -158,7 +193,7 @@ CAS 有验证码/风控，纯接口登录极不稳定。**让用户在 WebView �
 > 这些都是「看着别扭但有原因 / 暂不动」的。完整清单与 revisit 触发条件见 [OPEN-DECISIONS.md](./OPEN-DECISIONS.md)。
 
 - **位图偏移（v96 反复修正过）**：学校系统位图 **bitmap[0] = 第 0 周（预备周）**，不是第 1 周。所以解析时 `week = index + 1` 后还要 `-1` 修正；`Course.isWeekInRange()` 直接用 `bitmap[week]`（因为 bitmap 下标即周次）。改这块务必看 `ScheduleHtmlParser.parseWeeksBitmap` 和 `Course.isWeekInRange` 的注释。
-- **`unitCount` = 11，但 `CourseTable` 默认 77**：学校每天 11 节课，解析固定用 11；`ScriptInjector` 里 `CourseTable` 构造的 `unitCounts || 77` 是占位，实际靠 `window.unitCount = 11`。
+- **`unitCount` = 11，但 `CourseTable` 默认 77**：学校每天 11 节课，解析固定用 11；`ScriptInjector` 里 `CourseTable` 构造的 `unitCounts || 77` 是占位，实际靠 `window.unitCount = 11`。〔2026-12-21 修订注：`ScriptInjector` 已删，`unitCounts || 77` 的占位随之消失。现在每天节数从读出的数据对象取：页面声明是 11，或总格数除以 7 等于 11，才认；否则判页面结构变了（`ScheduleHtmlParser.resolveUnitCount`）〕
 - **默认学期硬编码 `2024-2025-1`**（已解决 2026-07）：原散落在 `AppNavigation` / `LoginViewModel`，启动时 NavHost startDestination 带路径参数首次组合绑不上，fallback 到此硬编码 → 进错学期。现 `AppNavigation` 用无参 `schedule_root` 跳板读 DataStore 真实学期后 navigate 规避；`LoginViewModel.onCasLoginSuccess` 先解析真实学期再入库。详见 [SEMESTER-SWITCH.md](./SEMESTER-SWITCH.md)。
 - **`getStudentId` URL**：必须 GET `courseTableForStd.action`（不带感叹号）；误用 `!courseTable.action` 会 500（该 action 须 POST）。详见 [SEMESTER-SWITCH.md](./SEMESTER-SWITCH.md)「getStudentId 坑」。
 - **POST `!courseTable.action` 须带 `setting.kind=std`**：beangle 的 resource type，缺则 500 `Resource type:null`。`getCourseTableHtml` formBuilder 必须加此字段。详见 [SEMESTER-SWITCH.md](./SEMESTER-SWITCH.md)「setting.kind 坑」。
@@ -280,6 +315,8 @@ util/                      AppForegroundTracker
 
 ## 7⅞. 签到辅助 v6：QR 链 + 数据体系 + 页面重组（v152–v156，2026-11-04）
 
+〔2026-12-21 修订注：本节的二维码手动提交链已整体删除（构建层 S4）。`QrSubmitScreen`、`QrPayloadParser`、`QrCodeSubmitter`，连同数字码的确认页与通知，以及相机与扫码依赖，全部删掉，两种包都不再有入口。检出二维码或数字签到时统一发通用强提醒，让用户去畅课自行签到。`RollcallKind` 的 QR 分型与引擎的零请求处理保留。〕
+
 治理与决策全量见 [ADR-0014](docs/adr/0014-qr-checkin-launch-export-governance.md)；三层设计见 `harness/design/qr-checkin-export-ui/`。要点备忘：
 
 - **QR 分型**：`RollcallKind` 增 QR（判据 `source=="qr"`，number 安全侧优先不变——v151 B5 §6.3 ④ 实锤判源）；引擎 QR 分流在 number 同位（去重后、base/token 前）：markSession + `Skipped.QrDetected` 零请求（THU 逆向实锤 data 服务器生成学生端不回传 → 引导不押注网络）。
@@ -295,13 +332,15 @@ util/                      AppForegroundTracker
 
 设计轮收尾（2026-12-19，用户裁决）：实现期单线程。自用验证不适用，因为设计产物是 App 功能设计，不是工具或模板。对抗压测本轮未做，留到构建层阶段 S1 的四项验证之后，再对实现计划做小范围压测。本节只是占位，完整补记放在实现收尾的阶段 S4。
 
+〔2026-12-21 实现注记：标题里的「实现未开工」已过时。构建层 S0 至 S3c 的代码都已本地提交，从 [v158] 起，记录在各提交信息里；静默重登已真机验证。还在等真机的有三项：失效提醒与课前自检、畅课自动重连、两种包交替安装（验收编号见契约层 §7）。本节仍是占位，完整补记等这三项验过后在 S4 收尾时写。〕
+
 ## 7. 心智模型（改代码时的地图）
 
 | 我想… | 去哪改 |
 |------|--------|
 | 加一个新课表相关功能（UI） | `ui/screens/schedule/`（Screen + ViewModel + UiState） |
 | 改登录/抓取流程 | `ui/screens/login/WebViewScreen.kt`（状态机）+ `LoginViewModel.onCasLoginSuccess` |
-| 改课表解析（数据不对） | `data/remote/parser/ScheduleHtmlParser.kt` + `util/ScriptInjector.kt` |
+| 改课表解析（数据不对） | `data/remote/parser/ScheduleHtmlParser.kt`〔2026-12-21 修订注：`util/ScriptInjector.kt` 已删。登录页读课表数据在 `ui/screens/login/CourseTableReader.kt`，代取页面在 `ui/screens/login/EamsPageFetcher.kt`〕 |
 | 加/改网络请求 | `data/remote/api/`（`CasApi`/`EamsApi`，OkHttp 裸调）+ `data/remote/client/EamsClient.kt` |
 | 改本地存储 | 课程→`data/local/database/`（Room）；偏好/缓存→`data/local/preferences/UserPreferences.kt`（DataStore） |
 | 改依赖注入 | `di/`（Koin：networkModule/databaseModule/appModule） |
