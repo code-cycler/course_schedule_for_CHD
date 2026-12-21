@@ -188,3 +188,43 @@
 **Current placeholder:** 导出器原样导出运行日志。新代码（静默重登链路）只写结果分类，不写凭据与响应原文，由 [契约层文档](../harness/design/mychu-lessons/L1-contract-mychu-lessons.md) §2.1 的日志红线约束。
 **Reversibility:** 高——加一个导出前的打码步骤即可。
 **Trigger — revisit when:** 要把日志发给别人排查之前；或用户提出。
+
+---
+
+## 「采集当前位置」把真实坐标写进应用日志 — 要不要不记或打码
+
+**Status:** deferred（2026-12-21，mychu-lessons S4 隐私说明盘点；人在审查面板选定「先如实写，记入未决清单」）
+**Why deferred:** 不在本轮范围。改它要动位置采集这条在用的链路，属于脱敏边界。
+**Current placeholder:** `CurrentLocationPicker.kt` 采集成功时以调试级别记一行经纬度，日志导出原样带出。README 的隐私说明已如实写明「日志里可能有采集当前位置时的坐标」。
+**Reversibility:** 高——删掉那一行，或改成只记精度即可。
+**Trigger — revisit when:** 要把日志发给别人排查之前；或用户提出。
+
+---
+
+## 畅课通知原文写进应用日志 — 要不要只记长度
+
+**Status:** deferred（2026-12-21，mychu-lessons S4 隐私说明盘点；人在审查面板选定「先如实写，记入未决清单」）
+**Why deferred:** 不在本轮范围。那两行日志是校准签到关键字时的排查依据，去掉前要先定替代的排查手段。
+**Current placeholder:** `CheckInNotificationListener.kt` 把畅课通知的标题与正文整段写进日志，没命中关键字的也记；日志导出原样带出，签到数据导出也含通知记录。README 的隐私说明已如实写明。
+**Reversibility:** 高——改成只记长度与命中与否即可。
+**Trigger — revisit when:** 收到真实签到通知、关键字校准完成之后；或用户提出。
+
+---
+
+## 应用允许系统备份且备份规则是空模板 — 要不要把凭据排除出备份
+
+**Status:** deferred（2026-12-21，mychu-lessons S4 隐私说明盘点；人在审查面板选定「先如实写，记入未决清单」）
+**Why deferred:** 不在本轮范围。备份规则牵涉换机迁移要不要带上密码与登录态，是产品决定。
+**Current placeholder:** 主清单 `allowBackup="true"`，两份备份规则文件是未改动的模板。README 的隐私说明已如实写明数据可能随系统云备份一起备份。
+**Reversibility:** 高——在备份规则里排除凭据相关的键与文件即可。
+**Trigger — revisit when:** 对外分发正式包之前；或用户提出。
+
+---
+
+## 主网络客户端带完整请求体级别的日志组件 — 要不要摘掉
+
+**Status:** deferred（2026-12-21，F040 审查面板「只记录，不立项」；S4 盘点再次看到，人在审查面板选定记入未决清单）
+**Why deferred:** 既有代码，不在本功能范围。真机系统日志里没有查到它往外写内容，没有证据它造成泄露。
+**Current placeholder:** `EamsClient.okHttpClient` 挂着请求体级别的 `HttpLoggingInterceptor`，两种包都带；静默重登专用的客户端已经摘掉它。它写的是系统日志，不进日志导出的采集范围。
+**Reversibility:** 高——正式包里关掉或降级即可。
+**Trigger — revisit when:** 对外分发正式包之前；或系统日志里查到它写出了登录态字段。
