@@ -28,7 +28,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- [v140] 签到辅助 v3 C5：全屏强通知（息屏点亮全屏提醒签到；Android 14+ 用户可撤销→代码降级回退横幅） -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-    <!-- [v160] 相机权限与相机特性声明只在调试包：见 app/src/debug/AndroidManifest.xml（契约层 §2.5） -->
+    <!-- [v181] 二维码与数字码的手动提交代码已删（F051）：相机权限与相机特性声明两种包都不再声明 -->
 
     <application
         android:name=".CourseApplication"
@@ -65,7 +65,7 @@
             android:turnScreenOn="true"
             android:theme="@style/Theme.Course_schedule_for_CHD_v002" />
 
-        <!-- [v160] 数字码确认页与直输回执接收器只在调试包声明：见 app/src/debug/AndroidManifest.xml -->
+        <!-- [v181] 数字码确认页与直输回执接收器已随手动提交代码删除（F051） -->
 
         <!-- FileProvider：分享课表图片 / 日志文件 -->
         <provider
