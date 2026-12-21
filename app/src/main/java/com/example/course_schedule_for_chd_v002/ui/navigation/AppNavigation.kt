@@ -28,7 +28,6 @@ import com.example.course_schedule_for_chd_v002.ui.components.CrashReportDialog
 import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.ManualScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.TronClassConnectScreen
-import com.example.course_schedule_for_chd_v002.util.BuildFlags
 import com.example.course_schedule_for_chd_v002.util.LogExporter
 import com.example.course_schedule_for_chd_v002.util.LogExporter.CrashLogSummary
 import com.example.course_schedule_for_chd_v002.ui.screens.login.CredentialPromptDialog
@@ -57,9 +56,6 @@ private const val TAG = "AppNavigation"
 @Composable
 fun AppNavigation(
     navController: NavHostController,
-    // [v152] E3 QR 深链（L1 §4）：通知 extras 拉起后的首帧导航目标；null = 普通启动
-    qrSubmitRollcallId: String? = null,
-    qrSubmitCourseHint: String? = null,
     // [v178] 引导通知的目标页（构建层 S3b）：畅课登录失效提醒点开后第一帧跳到畅课连接页；null = 普通启动
     targetScreen: String? = null
 ) {
@@ -88,18 +84,6 @@ fun AppNavigation(
     }
 
     AppLogger.i(TAG, "[NAV] NavHost 初始化，startDestination=${Screen.ScheduleRoot.route}")
-
-    // [v152] E3 QR 深链首帧导航：通知 extras 带来的 qr_submit 目标（launchSingleTop 幂等，
-    // 与 ScheduleRoot 跳板的先后竞态都收敛到合法栈形：schedule 之下压 qr_submit）
-    // [v160] 挂在构建类型常量后面：正式包没有二维码页面，深链 extras 不生效（契约层 §2.5）
-    if (BuildFlags.QR_UI) LaunchedEffect(qrSubmitRollcallId) {
-        qrSubmitRollcallId?.let { id ->
-            AppLogger.i(TAG, "[NAV] QR 深链导航 qr_submit rollcall=$id hint=$qrSubmitCourseHint")
-            navController.navigate(Screen.QrSubmit.createRoute(id, qrSubmitCourseHint)) {
-                launchSingleTop = true
-            }
-        }
-    }
 
     // [v178] 目标页首帧跳转：做法照搬二维码通知。launchSingleTop，已在连接页时不重复压栈
     if (targetScreen == MainActivity.TARGET_TRONCLASS_CONNECT) LaunchedEffect(targetScreen) {
@@ -161,16 +145,6 @@ fun AppNavigation(
             CheckInAssistScreen(
                 onBack = { navController.popBackStack() },
                 onNavigateToConnect = { navController.navigate(Screen.TronClassConnect.route) },
-                // [v160] 二维码的两个跳转挂在构建类型常量后面：正式包不跳（页面也没注册）
-                onNavigateToQrScanTest = {
-                    if (BuildFlags.QR_UI) navController.navigate(Screen.QrScanTest.route)
-                },
-                // [v152] E3 手动提交入口：条目点击 → qr_submit 深链（带 rollcallId + courseHint）
-                onNavigateToQrSubmit = { rollcallId, courseHint ->
-                    if (BuildFlags.QR_UI) {
-                        navController.navigate(Screen.QrSubmit.createRoute(rollcallId, courseHint))
-                    }
-                },
                 // [v152] E5 分区 3 使用手册入口
                 onNavigateToManual = { navController.navigate(Screen.Manual.route) }
             )
@@ -185,10 +159,6 @@ fun AppNavigation(
         composable(Screen.TronClassConnect.route) {
             TronClassConnectScreen(onBack = { navController.popBackStack() })
         }
-
-        // [v152] E1 识别栈实测闸门 + [v152] E3 二维码代提交屏。
-        // [v160] 两个页面只进调试包：注册代码按构建类型各放一份，见 debug 与 release 源集里的 QrRoutes.kt
-        qrRoutes(onBack = { navController.popBackStack() })
 
         // 登录界面
         composable(Screen.Login.route) {

@@ -51,12 +51,6 @@ data class ManualSection(
     val entries: List<ManualEntry>
 )
 
-/** 手册里与二维码有关的分节标题。整节 7 条，正式包不显示（契约层 §2.5） */
-private const val QR_SECTION_TITLE = "手动提交（二维码）"
-
-/** 手册里与二维码有关的第 8 条：开发者选项末尾的「QR 识别测试」按钮 */
-private const val QR_TEST_ENTRY_CONTROL = "「QR 识别测试」按钮"
-
 /** [v168] 手册里调试维护的条目：开发者选项末尾的换票链探测与维护动作，正式包不显示（构建层 S1 丙、丁）。[v177] 加「制造挂起现场」；[v178] 加「改坏畅课凭据」 */
 private val MAINTENANCE_ENTRY_CONTROLS = listOf(
     "「换票链探测」按钮",
@@ -102,54 +96,6 @@ private val manualSectionsAll: List<ManualSection> = listOf(
                 what = "超过 24 小时无监听心跳时页面顶部出现警示；「验证监听」发探针通知实测回调，「去设置」跳系统通知使用权页",
                 whenToUse = "看到「通知监听可能未生效」警示时（荣耀真机常见授权但未绑定）",
                 result = "验证监听=3 秒内收到探针提示正常，否则提示重开开关；去设置=在系统页关掉再重开本应用的通知使用权"
-            )
-        )
-    ),
-    ManualSection(
-        title = "手动提交（二维码）",
-        subtitle = "检出未自动处理的签到，点按拍码补交",
-        entries = listOf(
-            ManualEntry(
-                controlName = "手动提交条目卡",
-                what = "列出近期检出、尚未成功提交的签到（进程内缓存 + 历史表近 2 小时兜底双源）",
-                whenToUse = "二维码签到被检出后（自动链不代交 QR），或你想手动补交时",
-                result = "点按进入拍码/相册/粘贴三入口提交页"
-            ),
-            ManualEntry(
-                controlName = "「状态未知，可能已关闭」标注",
-                what = "红色小字，表示该条目来自历史兜底源（非实时缓存）",
-                whenToUse = "条目信息里出现该标注时",
-                result = "提示签到可能已关闭；提交结果以服务端判定为准"
-            ),
-            ManualEntry(
-                controlName = "拍码区（提交页）",
-                what = "相机实时取景，对准现场二维码自动识别",
-                whenToUse = "老师屏幕/现场有码、可以直接拍时",
-                result = "检出即停止扫描并回填解析结果，确认后可提交"
-            ),
-            ManualEntry(
-                controlName = "「从相册选二维码图识别」按钮（提交页）",
-                what = "选一张相册图片做静态二维码识别",
-                whenToUse = "拍码不便，或已有二维码截图时",
-                result = "识别成功回填解析结果；失败提示重新选图"
-            ),
-            ManualEntry(
-                controlName = "「粘贴二维码内容」输入框（提交页）",
-                what = "粘贴二维码链接 / JSON / 紧凑串，输入即解析",
-                whenToUse = "同学转发给你二维码内容文本时",
-                result = "解析成功提示可提交；不是畅课二维码内容会即时报错"
-            ),
-            ManualEntry(
-                controlName = "「提交二维码签到」按钮（提交页）",
-                what = "以你的畅课身份代提交该二维码",
-                whenToUse = "预览确认是本场签到后尽快点（二维码秒级时效）",
-                result = "成功=已提交；过期=提示重拍重贴；网络错误=可重发同码；首次使用会弹一次性确认框"
-            ),
-            ManualEntry(
-                controlName = "相机权限与降级（提交页）",
-                what = "相机权限未授予时拍码区降级为提示卡",
-                whenToUse = "提交页显示「相机权限未授予」时",
-                result = "相册识别与粘贴全程可用不受影响；点「去设置」授权相机后重进恢复拍码"
             )
         )
     ),
@@ -391,12 +337,6 @@ private val manualSectionsAll: List<ManualSection> = listOf(
                 whenToUse = "需要离线分析问题或把日志发给他人时",
                 result = "提示导出的文件名与大小"
             ),
-            ManualEntry(
-                controlName = "「QR 识别测试」按钮",
-                what = "打开 QR 拍码/相册识别回填的验证屏",
-                whenToUse = "验证识别栈（ML Kit/CameraX）在本机可用时",
-                result = "识别文本回填显示（闸门验证屏，非正式提交页）"
-            ),
             // [v168] 调试维护四条（构建层 S1 丙、丁），正式包不显示
             ManualEntry(
                 controlName = "「换票链探测」按钮",
@@ -441,21 +381,17 @@ private val manualSectionsAll: List<ManualSection> = listOf(
 )
 
 /**
- * [v160] 按构建类型生成手册分节（契约层 §2.5「手册」）：与二维码有关的 8 条挂在构建类型常量后面，
- * 正式包不显示。开关做成参数，是为了让单测在两种构建下都能验证两种结果。
- * [v168] 调试维护的 4 条同理，挂在另一个构建类型常量后面。
+ * [v160] 按构建类型生成手册分节（契约层 §2.5「手册」）。
+ * [v168] 调试维护的条目挂在构建类型常量后面，正式包不显示。开关做成参数，是为了让单测在两种构建下都能验证两种结果。
+ * [v181] 与二维码有关的 8 条已随手动提交代码删除（F051），对应的开关与参数一并去掉。
  */
 internal fun buildManualSections(
-    qrUi: Boolean = BuildFlags.QR_UI,
     maintenance: Boolean = BuildFlags.MAINTENANCE_TOOLS
 ): List<ManualSection> {
-    if (qrUi && maintenance) return manualSectionsAll
+    if (maintenance) return manualSectionsAll
     return manualSectionsAll
-        .filterNot { !qrUi && it.title == QR_SECTION_TITLE }
         .map { section ->
-            var entries = section.entries
-            if (!qrUi) entries = entries.filterNot { it.controlName == QR_TEST_ENTRY_CONTROL }
-            if (!maintenance) entries = entries.filterNot { it.controlName in MAINTENANCE_ENTRY_CONTROLS }
+            val entries = section.entries.filterNot { it.controlName in MAINTENANCE_ENTRY_CONTROLS }
             if (entries.size == section.entries.size) section else section.copy(entries = entries)
         }
 }

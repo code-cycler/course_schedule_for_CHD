@@ -41,29 +41,9 @@ sealed class Screen(val route: String) {
     object CheckInAssist : Screen("checkin_assist")
     // [v129] B5 畅课连接页（WebView 登录捕获 token）
     object TronClassConnect : Screen("tronclass_connect")
-    // [v152] E1 识别栈实测闸门：QR 拍码/相册识别回填原文（验证屏，非最终 QrSubmitScreen）
-    object QrScanTest : Screen("qr_scan_test")
 
     /**
      * [v152] E5 使用手册屏（L1 §6.3：静态数据结构，独立路由不进 UiState）。
      */
     object Manual : Screen("manual")
-
-    /**
-     * [v152] E3 二维码代提交屏（L1 §4 深链契约：`qr_submit/{rollcallId}?courseHint=`，
-     * 通知与手动入口共用）。rollcallId 为路径参数必填——无深链 id 场景用 [NONE] 占位，
-     * 屏内按 null 处理（一致性警示只对深链 id 生效）；courseHint 为 query 参数可选
-     * （navArgument defaultValue ""，Navigation 对 query 值自动 Uri-decode，
-     * 调用方用 [createRoute] 统一 Uri.encode）。
-     */
-    object QrSubmit : Screen("qr_submit/{rollcallId}?courseHint={courseHint}") {
-        const val ROLLCALL_ARG = "rollcallId"
-        const val COURSE_HINT_ARG = "courseHint"
-
-        /** 无深链 id 的占位字面量（路径参数必填的空值表达） */
-        const val NONE = "none"
-
-        fun createRoute(rollcallId: String?, courseHint: String?): String =
-            "qr_submit/${rollcallId ?: NONE}?courseHint=${android.net.Uri.encode(courseHint.orEmpty())}"
-    }
 }

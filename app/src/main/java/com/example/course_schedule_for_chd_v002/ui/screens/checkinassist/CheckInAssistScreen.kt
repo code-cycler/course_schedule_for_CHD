@@ -77,27 +77,24 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import com.example.course_schedule_for_chd_v002.domain.model.CheckInLocation
 import com.example.course_schedule_for_chd_v002.util.AppLogger
-import com.example.course_schedule_for_chd_v002.util.BuildFlags
 import org.koin.androidx.compose.koinViewModel
 
 /**
  * [v114] 签到辅助主界面
  * [v152] E5 六分区信息架构重组（L1 §6.1，破坏式更新）：
  * 顶部 NLS 警示条之下依次为——
- * ① 状态总览（四芯片只读汇总）→ 手动提交（二维码）→ ② 签到历史 → ③ 使用手册入口 →
+ * ① 状态总览（四芯片只读汇总）→ ② 签到历史 → ③ 使用手册入口 →
  * ④ 畅课连接与轮询（原「设置」+「轮询通道」+「权限状态」三区合并）→ ⑤ 签到位置 →
  * ⑥ 开发者选项（默认折叠，开发向按钮藏不删）。
- * 共 7 个可见分组（手动提交算常用功能独立分区，不计入六分区）。
- * [v160] 手动提交分区与开发者选项里的「QR 识别测试」按钮挂在构建类型常量后面，只在调试包（契约层 §2.5）。
+ * 共 6 个可见分组。
+ * [v181] 「手动提交（二维码）」分区与开发者选项里的「QR 识别测试」按钮已删（F051，目标层乙-2）：
+ * 二维码与数字码不再支持，检出后只提醒用户去畅课自行签到。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun CheckInAssistScreen(
     onBack: () -> Unit,
     onNavigateToConnect: () -> Unit = {},
-    onNavigateToQrScanTest: () -> Unit = {},
-    // [v152] E3 手动提交入口组：条目点击 → qr_submit 深链（rollcallId + courseHint）
-    onNavigateToQrSubmit: (String, String?) -> Unit = { _, _ -> },
     // [v152] E5 分区 3：使用手册入口 → ManualScreen
     onNavigateToManual: () -> Unit = {},
     viewModel: CheckInAssistViewModel = koinViewModel()
@@ -152,7 +149,6 @@ fun CheckInAssistScreen(
                 viewModel.refreshPermissions()
                 viewModel.checkNlsHealth()
                 viewModel.checkFullscreenChannel() // [v143] 从系统设置回来后降级警示自动消解
-                viewModel.refreshManualSubmitEntries() // [v152] E3 手动提交入口组随回前台刷新
                 // [v128] 刚从自启动设置页回来 → 弹回报确认框（无 API 可查，只能问用户）
                 if (viewModel.uiState.value.autoStartConfirmPending) showAutoStartConfirm = true
             }
@@ -421,63 +417,7 @@ fun CheckInAssistScreen(
 
             Spacer(Modifier.height(16.dp))
 
-            // [v160] 手动提交分区挂在构建类型常量后面：正式包不带这个分区（契约层 §2.5）
-            if (BuildFlags.QR_UI) {
-                // ===== [v152] E3 手动提交（二维码代提交入口组；E5 重组为独立分区，置于历史之前）=====
-                SectionHeader("手动提交（二维码）", "检出未自动处理的签到，点按拍码补交")
-                if (state.manualSubmitEntries.isEmpty()) {
-                    Text(
-                        "暂无可提交的签到——先连接畅课并保持轮询开启，检出签到后会出现在这里",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    state.manualSubmitEntries.forEach { entry ->
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                                .clickable {
-                                    onNavigateToQrSubmit(entry.rollcallId, entry.courseHint)
-                                }
-                        ) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text(
-                                    entry.courseHint ?: "签到 ${entry.rollcallId}",
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    buildString {
-                                        append("签到号 ${entry.rollcallId} · ${entry.kind.name}")
-                                        append(" · ").append(
-                                            java.text.SimpleDateFormat(
-                                                "HH:mm", java.util.Locale.getDefault()
-                                            ).format(java.util.Date(entry.detectedAt))
-                                        )
-                                        append(" 检出")
-                                        if (entry.statusUnknown) append(" · 状态未知，可能已关闭")
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (entry.statusUnknown) {
-                                        MaterialTheme.colorScheme.error
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-                Text(
-                    "点条目进入拍码/相册/粘贴提交页；二维码有时效（秒级），检出后尽快提交",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(Modifier.height(16.dp))
-            }
-
-            // ===== [v152] E5 分区 2 · 签到历史卡片（E4 建区迁位至状态总览/手动提交之后）=====
+            // ===== [v152] E5 分区 2 · 签到历史卡片（E4 建区迁位至状态总览之后）=====
             var historyExpandedUi by remember { mutableStateOf(false) }
             SectionHeader("签到历史", "自动/手动签到记录与数据导出（已脱敏）")
             if (state.history.isEmpty()) {
@@ -949,15 +889,6 @@ fun CheckInAssistScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("导出日志（含触发管线事件）") }
-                    // [v160] 识别测试入口挂在构建类型常量后面：正式包不带
-                    if (BuildFlags.QR_UI) {
-                        Spacer(Modifier.height(8.dp))
-                        // [v152] E1 识别栈实测闸门入口
-                        OutlinedButton(
-                            onClick = onNavigateToQrScanTest,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("QR 识别测试") }
-                    }
                     // [v168] 调试维护区：换票链探测与三个维护动作。两份源集各有一个同名函数，正式包那份是空的
                     DeveloperMaintenanceSection()
                 }

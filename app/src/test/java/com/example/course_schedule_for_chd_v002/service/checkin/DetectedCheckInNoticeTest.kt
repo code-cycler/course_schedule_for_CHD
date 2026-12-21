@@ -1,38 +1,14 @@
 package com.example.course_schedule_for_chd_v002.service.checkin
 
-import com.example.course_schedule_for_chd_v002.service.checkin.DetectedCheckInNotice.Channel
-import com.example.course_schedule_for_chd_v002.util.BuildFlags
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 /**
- * [v160] 检出数字码或二维码后的通知分流（契约层 §2.5「正式包检出两类签到」）。
- * 在两种构建类型下都跑，各自按本包的常量断言：调试包走各自的引导通知，正式包走通用强提醒。
+ * [v160] 检出数字码或二维码后发的通用强提醒的文案（契约层 §2.5「检出两类签到」）。
+ * 在两种构建类型下都跑。
+ * [v181] 按构建类型分流的断言随手动提交代码删除（F051）：两种包检出后都只发通用强提醒。
  */
 class DetectedCheckInNoticeTest {
-
-    @Test
-    fun `number detection follows the number switch`() {
-        val expected = if (BuildFlags.NUMBER_UI) Channel.NUMBER_REMOTE_INPUT else Channel.UNSUPPORTED
-        assertEquals(expected, DetectedCheckInNotice.forNumber())
-    }
-
-    @Test
-    fun `qr detection follows the qr switch`() {
-        val expected = if (BuildFlags.QR_UI) Channel.QR_GUIDE else Channel.UNSUPPORTED
-        assertEquals(expected, DetectedCheckInNotice.forQr())
-    }
-
-    @Test
-    fun `a switched off build never gets a guidance channel`() {
-        // 不管跑的是哪种构建：开关是假就绝不能发引导通知（引导指向的页面在那种包里并不存在）
-        if (!BuildFlags.NUMBER_UI) assertNotEquals(Channel.NUMBER_REMOTE_INPUT, DetectedCheckInNotice.forNumber())
-        if (!BuildFlags.QR_UI) assertNotEquals(Channel.QR_GUIDE, DetectedCheckInNotice.forQr())
-        // 数字码的分流永远不会给出二维码引导，反之亦然
-        assertNotEquals(Channel.QR_GUIDE, DetectedCheckInNotice.forNumber())
-        assertNotEquals(Channel.NUMBER_REMOTE_INPUT, DetectedCheckInNotice.forQr())
-    }
 
     @Test
     fun `unsupported text is the sentence fixed by the contract`() {

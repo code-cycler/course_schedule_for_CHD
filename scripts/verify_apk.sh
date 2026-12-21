@@ -14,6 +14,8 @@
 #   5. 正式包裁剪核对（只对正式包）：清单里没有相机权限与两个调试组件；
 #      映射文件里没有调试专属类，也没有相机与扫码库
 #   6. 数据库结构一致：app/schemas 下的结构文件与入库的那份逐字相同
+#   [v181] 第 5 查改为两种包都查（F051，契约层 §2.5 订正）：清单里没有相机权限与手动提交的组件；
+#          安装包里没有相机与扫码库的类，也没有手动提交的类。映射文件只有正式包有，调试专属类只对正式包查
 #   源集守卫：数据库相关文件只允许在主源集（测试源集不进安装包，不算）
 # 第四查（版本标记一致）在 S4 加。
 # 用法补充: scripts/verify_apk.sh [apk路径] [映射文件路径]   # 正式包缺省取 app/build/outputs/mapping/release/mapping.txt
@@ -66,40 +68,64 @@ echo "[OK] FlowRow 签名与 BOM 2024.09.00（foundation-layout 1.7.x）一致"
 # ===== [v161] 以下为新增三项（构建层 S0.5）。上面三查原文不动 =====
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
-# 第 5 查: 正式包裁剪核对，只对正式包。看清单里有没有 debuggable 标记来认出调试包（比看路径稳）
+# 第 5 查: 两种包都不带二维码与数字码的手动提交（[v181] F051，契约层 §2.5 订正）。
+# 清单与安装包里的类两种包都查；映射文件只有正式包有，调试专属类只对正式包查。
+# 看清单里有没有 debuggable 标记来认出调试包（比看路径稳）
 AAPT2=""
 for a in ~/Library/Android/sdk/build-tools/*/aapt2; do AAPT2="$a"; done
 [ -x "$AAPT2" ] || { echo "[FAIL] 找不到 aapt2（需 Android SDK build-tools）"; exit 1; }
 MANIFEST_DUMP="$TMP/manifest.txt"
 "$AAPT2" dump xmltree --file AndroidManifest.xml "$APK" > "$MANIFEST_DUMP" 2>/dev/null \
   || { echo "[FAIL] 第 5 查：读不出安装包里的清单"; exit 1; }
-if grep -q "android:debuggable" "$MANIFEST_DUMP"; then
-  echo "[跳过] 第 5 查：调试包不做（只对正式包）"
+IS_DEBUG=0
+if grep -q "android:debuggable" "$MANIFEST_DUMP"; then IS_DEBUG=1; fi
+
+LEAK=0
+# 手动提交用到的名字：包路径按 dex 的写法（斜杠）与映射文件的写法（点号）各写一份
+MANUAL_DEX='course_schedule_for_chd_v002/(service/checkin/qr/|ui/screens/checkinassist/qr/|service/checkin/auto/Number)'
+MANUAL_MAPPING='course_schedule_for_chd_v002\.(service\.checkin\.qr\.|ui\.screens\.checkinassist\.qr\.|service\.checkin\.auto\.Number)'
+for needle in "android.permission.CAMERA" "android.hardware.camera" \
+              "NumberConfirmActivity" "NumberCodeActionReceiver"; do
+  if grep -q -F "$needle" "$MANIFEST_DUMP"; then
+    echo "[FAIL] 第 5 查：清单里仍有 $needle"; LEAK=1
+  fi
+done
+if [ "$IS_DEBUG" = "1" ]; then
+  # 调试包不混淆，类名原样在安装包里
+  CLASSLIST="$TMP/classes.txt"
+  for d in "$TMP"/classes*.dex; do "$DEXDUMP" -l plain "$d" 2>/dev/null; done \
+    | awk '/^ *Class descriptor *:/{gsub(/\x27/,"",$NF); print $NF}' > "$CLASSLIST"
+  if grep -q -E "^L(androidx/camera|com/google/mlkit)/" "$CLASSLIST"; then
+    echo "[FAIL] 第 5 查：安装包里仍有相机或扫码库的类（androidx.camera / mlkit）"; LEAK=1
+  fi
+  if grep -q -E "$MANUAL_DEX" "$CLASSLIST"; then
+    echo "[FAIL] 第 5 查：安装包里仍有手动提交的类（checkin/qr、checkinassist/qr、checkin/auto 下的 Number 开头）"; LEAK=1
+  fi
 else
-  LEAK=0
-  for needle in "android.permission.CAMERA" "android.hardware.camera" \
-                "NumberConfirmActivity" "NumberCodeActionReceiver"; do
-    if grep -q -F "$needle" "$MANIFEST_DUMP"; then
-      echo "[FAIL] 第 5 查：清单里仍有 $needle"; LEAK=1
-    fi
-  done
   MAPPING="${2:-$ROOT/app/build/outputs/mapping/release/mapping.txt}"
   if [ ! -f "$MAPPING" ]; then
     echo "[FAIL] 第 5 查：找不到映射文件 $MAPPING（正式包必须核对映射文件）"; LEAK=1
   else
-    # [v168] 调试专属类的名单加上调试维护相关的三个（构建层 S1 丙、丁）。它们只在调试源集里
-    if grep -q -E "QrAnalyzer|QrScanTestScreen|QrSubmitScreen|TicketChainProbe|DebugMaintenance|AndroidWebViewCookieStore" "$MAPPING"; then
-      echo "[FAIL] 第 5 查：映射文件里仍有调试专属类（QrAnalyzer / QrScanTestScreen / QrSubmitScreen / TicketChainProbe / DebugMaintenance / AndroidWebViewCookieStore）"; LEAK=1
+    # [v168] 调试专属类的名单：调试维护相关的三个（构建层 S1 丙、丁）。它们只在调试源集里
+    if grep -q -E "TicketChainProbe|DebugMaintenance|AndroidWebViewCookieStore" "$MAPPING"; then
+      echo "[FAIL] 第 5 查：映射文件里仍有调试专属类（TicketChainProbe / DebugMaintenance / AndroidWebViewCookieStore）"; LEAK=1
     fi
     if grep -q -E "androidx\.camera|mlkit" "$MAPPING"; then
       echo "[FAIL] 第 5 查：映射文件里仍有相机或扫码库的类（androidx.camera / mlkit）"; LEAK=1
     fi
+    if grep -q -E "$MANUAL_MAPPING" "$MAPPING"; then
+      echo "[FAIL] 第 5 查：映射文件里仍有手动提交的类（checkin.qr、checkinassist.qr、checkin.auto 下的 Number 开头）"; LEAK=1
+    fi
   fi
-  if [ "$LEAK" = "0" ]; then
-    echo "[OK] 第 5 查：清单无相机权限与调试组件；映射文件无调试专属类与相机、扫码库"
+fi
+if [ "$LEAK" = "0" ]; then
+  if [ "$IS_DEBUG" = "1" ]; then
+    echo "[OK] 第 5 查：清单无相机权限与手动提交组件；安装包无相机、扫码库与手动提交的类"
   else
-    exit 1
+    echo "[OK] 第 5 查：清单无相机权限与手动提交组件；映射文件无调试专属类、相机与扫码库、手动提交的类"
   fi
+else
+  exit 1
 fi
 
 # 源集守卫: 数据库相关文件只允许在主源集。放到别的源集会让两种包的数据库结构不一致。

@@ -67,7 +67,6 @@ class CheckInAssistViewModel(
         observeTronClassConnection()
         checkPollingHealth() // [v138] C2 轮询停滞警示（进页即查一次）
         checkFullscreenChannel() // [v143] C5 全屏渠道降级警示（A5' step3）
-        refreshManualSubmitEntries() // [v152] E3 手动提交入口组（进页即派生一次，回前台再刷）
         observeHistory() // [v152] E4 签到历史摘要订阅（历史卡片）
     }
 
@@ -179,29 +178,6 @@ class CheckInAssistViewModel(
             _uiState.update { it.copy(message = "分享失败：数据组装出错") }
         }
         return intent
-    }
-
-    /**
-     * [v152] E3 手动提交入口组（L1 §4 双兜底数据源）：进程内缓存优先
-     * （PollingService.recentDiscoveries），缓存空查历史表近 2h 检出且无 Submitted 终态的
-     * rollcall（条目标注「状态未知，可能已关闭」）；两源皆空 UI 提示先连接畅课。
-     * 派生逻辑单源在 ManualSubmitEntries.derive（纯函数，单测锚定）。
-     */
-    fun refreshManualSubmitEntries() {
-        viewModelScope.launch {
-            val cache = com.example.course_schedule_for_chd_v002.service.checkin.polling
-                .PollingService.recentDiscoveries()
-            val rows = runCatching {
-                checkInHistoryRepository.since(
-                    System.currentTimeMillis() -
-                        com.example.course_schedule_for_chd_v002.service.checkin.qr
-                            .ManualSubmitEntries.FALLBACK_WINDOW_MS
-                )
-            }.getOrDefault(emptyList())
-            val entries = com.example.course_schedule_for_chd_v002.service.checkin.qr
-                .ManualSubmitEntries.derive(cache, rows, now = System.currentTimeMillis())
-            _uiState.update { it.copy(manualSubmitEntries = entries) }
-        }
     }
 
     /**

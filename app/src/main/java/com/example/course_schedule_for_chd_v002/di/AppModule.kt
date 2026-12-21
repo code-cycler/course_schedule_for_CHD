@@ -129,26 +129,6 @@ val appModule = module {
         )
     }
 
-    // [v151] F3 数字码代提交器（通知直输链用；deviceId 与三类签到同身份——ADR-0010 决策 5）
-    single {
-        val prefs = get<com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences>()
-        com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter(
-            baseUrl = { runBlocking { prefs.tronClassBaseUrl.firstOrNull() } },
-            token = { runBlocking { prefs.tronClassToken.firstOrNull() } },
-            deviceIdProvider = { prefs.getOrCreateCheckInDeviceId() }
-        )
-    }
-
-    // [v152] E2 二维码代提交器（E3 QrSubmitScreen 消费；deviceId 与数字/雷达同身份）
-    single {
-        val prefs = get<com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences>()
-        com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter(
-            baseUrl = { runBlocking { prefs.tronClassBaseUrl.firstOrNull() } },
-            token = { runBlocking { prefs.tronClassToken.firstOrNull() } },
-            deviceIdProvider = { prefs.getOrCreateCheckInDeviceId() }
-        )
-    }
-
     // [v152] E2 探针结构化样本存储（JSONL 环形 cap 100；采集点接线留 E3）
     single {
         com.example.course_schedule_for_chd_v002.service.checkin.polling.ProbeSampleStore(
@@ -271,15 +251,4 @@ val appModule = module {
 
     // [v114] 签到辅助 ViewModel（[v152] E3 历史仓库 + [v152] E4 探针样本 store：导出链 probeSamples 节）
     viewModel { CheckInAssistViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
-
-    // [v152] E3 二维码代提交 ViewModel（三入口 + 首次确认 + Manual 历史；深链参数按位注入）
-    viewModel { params ->
-        com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.qr.QrSubmitViewModel(
-            submitter = get(),
-            userPreferences = get(),
-            historyRepository = get(),
-            deepLinkRollcallIdArg = params.get(),
-            courseHintArg = params.get()
-        )
-    }
 }

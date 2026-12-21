@@ -3,8 +3,6 @@ package com.example.course_schedule_for_chd_v002.service.checkin
 import com.example.course_schedule_for_chd_v002.data.repository.CheckInHistoryEvent
 import com.example.course_schedule_for_chd_v002.data.repository.CheckInHistoryRepository
 import com.example.course_schedule_for_chd_v002.service.checkin.auto.AutoCheckInResult
-import com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter
-import com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter
 
 /**
  * [v152] E3 历史写入接线件（L1 §5.2 四处写入点的终态短码映射单源）。
@@ -16,8 +14,9 @@ import com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitt
  * 通道语义（CheckInChannel 闭集）：
  * - Auto = 自动链终态（Submitted/Failed/非引导 Skipped）；
  * - Guidance = 引导检出（NumberDetected / QrDetected——检测到了、待用户上手）；
- * - Manual = QrSubmitScreen 代提交终态；
- * - RemoteInput = 数字通知直输链提交终态（NumberCodeActionReceiver）。
+ * - Manual = 二维码代提交终态；
+ * - RemoteInput = 数字通知直输链提交终态。
+ *   〔v181〕这两个通道不再有写入方（F051 删除了手动提交），旧数据里仍会出现，读出与导出照旧。
  *
  * 三链检出族（QrDetected/NumberDetected）只记 Guidance 一行（不双写 Auto）：检出与引导
  * 通知是同一物理事件，outcome 短码本身已携带链路终态信息，双行会在历史卡片重复计数。
@@ -37,26 +36,6 @@ fun AutoCheckInResult.historyOutcome(): String = when (this) {
     is AutoCheckInResult.Failed.Rejected -> "FAIL_REJECTED"
     is AutoCheckInResult.Failed.Network -> "FAIL_NETWORK"
     is AutoCheckInResult.Failed.SessionExpired -> "FAIL_SESSION_EXPIRED"
-}
-
-/** 二维码代提交终态 → 历史短码（QrSubmitScreen 提交后接线用） */
-fun QrCodeSubmitter.Result.historyOutcome(): String = when (this) {
-    is QrCodeSubmitter.Result.Submitted -> "SUBMITTED"
-    is QrCodeSubmitter.Result.QrExpired -> "QR_EXPIRED"
-    is QrCodeSubmitter.Result.AlreadyClosed -> "ALREADY_CLOSED"
-    is QrCodeSubmitter.Result.Rejected -> "REJECTED"
-    is QrCodeSubmitter.Result.Network -> "NETWORK"
-    is QrCodeSubmitter.Result.SessionExpired -> "SESSION_EXPIRED"
-}
-
-/** 数字码代提交终态 → 历史短码（NumberCodeActionReceiver 提交后接线用） */
-fun NumberCodeSubmitter.Result.historyOutcome(): String = when (this) {
-    is NumberCodeSubmitter.Result.Submitted -> "SUBMITTED"
-    is NumberCodeSubmitter.Result.WrongCode -> "WRONG_NUMBER_CODE"
-    is NumberCodeSubmitter.Result.AlreadyClosed -> "ALREADY_CLOSED"
-    is NumberCodeSubmitter.Result.Rejected -> "REJECTED"
-    is NumberCodeSubmitter.Result.Network -> "NETWORK"
-    is NumberCodeSubmitter.Result.SessionExpired -> "SESSION_EXPIRED"
 }
 
 /**

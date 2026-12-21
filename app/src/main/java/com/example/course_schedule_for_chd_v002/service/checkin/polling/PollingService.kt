@@ -14,11 +14,9 @@ import com.example.course_schedule_for_chd_v002.service.checkin.CheckInTriggerSo
 import com.example.course_schedule_for_chd_v002.service.checkin.CourseTitleMatcher
 import com.example.course_schedule_for_chd_v002.service.checkin.DetectedCheckInNotice
 import com.example.course_schedule_for_chd_v002.service.checkin.auto.AutoCheckInResult
-import com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeNotifications
 import com.example.course_schedule_for_chd_v002.service.checkin.auto.notificationReason
 import com.example.course_schedule_for_chd_v002.service.checkin.auto.notificationTitle
 import com.example.course_schedule_for_chd_v002.service.checkin.historyOutcome
-import com.example.course_schedule_for_chd_v002.service.checkin.qr.QrGuidanceNotifications
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,32 +54,6 @@ class PollingService : Service() {
 
         fun stop(context: Context) {
             context.stopService(Intent(context, PollingService::class.java))
-        }
-
-        // ================ [v152] E3 进程内最近发现列表（手动提交入口双兜底源 1） ================
-
-        /** companion 持有 = 进程级缓存（服务重建不清零，进程存活期有效）；cap 10 环形 */
-        private val recentRollcalls = ArrayList<RecentRollcall>()
-        private const val RECENT_ROLLCALL_CAP = 10
-
-        /** 只读快照（手动提交入口组读取） */
-        fun recentDiscoveries(): List<RecentRollcall> =
-            synchronized(recentRollcalls) { recentRollcalls.toList() }
-
-        /** 记录一次发现（同 id 去重取最新检出时刻；纯增量调用，异常不影响轮询主链） */
-        fun recordRecentRollcall(
-            rollcallId: String,
-            courseHint: String?,
-            kind: RollcallKind,
-            now: Long = System.currentTimeMillis()
-        ) {
-            runCatching {
-                synchronized(recentRollcalls) {
-                    recentRollcalls.removeAll { it.rollcallId == rollcallId }
-                    recentRollcalls.add(RecentRollcall(rollcallId, courseHint, kind, now))
-                    while (recentRollcalls.size > RECENT_ROLLCALL_CAP) recentRollcalls.removeAt(0)
-                }
-            }
         }
     }
 
@@ -252,12 +224,6 @@ class PollingService : Service() {
                             // [v151] F2：type 弃用（恒 "another"），改传 kind 判型（B5 §6.3 ④）。
                             var handledByAuto = false
                             if (rollcallId != null) {
-                                // [v152] E3 进程内最近发现列表（纯增量记录，不参与判定/分发）：
-                                // 手动提交入口双兜底源 1，cap 10 同 id 去重
-                                PollingService.recordRecentRollcall(
-                                    rollcallId, matchedHint,
-                                    engineRollcall?.kind ?: RollcallKind.UNKNOWN
-                                )
                                 val autoResult = withContext(Dispatchers.IO) {
                                     autoEngine.handle(
                                         rollcallId, matchedHint,
@@ -309,60 +275,36 @@ class PollingService : Service() {
                                         )
                                     }
                                     is AutoCheckInResult.Skipped.NumberDetected -> {
-                                        // [v151] F2+F3（ADR-0013 决策 3）：number 引导通知（带
-                                        // RemoteInput 直输 4 位码 action，F020）——不回落旧管线
-                                        // （Mock 定位链对数字签到无意义，且防 11-03 误导横幅 +
-                                        // 后台引导横幅叠加复发）；普通 HIGH 通知非全屏（数字窗口
-                                        // 5 分钟，直输回执压到 ~10 秒级）
+                                        // [v151] 检出数字签到后提醒、不回落旧管线（Mock 定位链对数字签到无意义，
+                                        // 且防 11-03 误导横幅 + 后台引导横幅叠加复发）。
+                                        // [v181] 数字码代提交已删（F051，目标层乙-2）：两种包统一发通用强提醒，
+                                        // 让用户去畅课自行签到（契约层 §2.5「检出两类签到」）
                                         handledByAuto = true
-                                        // [v160] 按构建类型分流（契约层 §2.5）：正式包不带数字码入口，走通用强提醒
-                                        when (DetectedCheckInNotice.forNumber()) {
-                                            DetectedCheckInNotice.Channel.NUMBER_REMOTE_INPUT -> {
-                                                NumberCodeNotifications.postGuidanceWithRemoteInput(
-                                                    this, rollcallId, matchedHint,
-                                                    autoResult.notificationTitle() + (matchedHint?.let { "：$it" } ?: ""),
-                                                    "${autoResult.notificationReason()}。点下方「输入数字码」可直接代提交"
-                                                )
-                                                AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 数字直输引导通知（不回落旧管线）")
-                                            }
-                                            else -> {
-                                                CheckInGuidance.postFullScreen(
-                                                    this,
-                                                    DetectedCheckInNotice.unsupportedTitle(
-                                                        DetectedCheckInNotice.NUMBER_KIND_LABEL, matchedHint
-                                                    ),
-                                                    DetectedCheckInNotice.UNSUPPORTED_TEXT,
-                                                    rollcallId
-                                                )
-                                                AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 本包不带数字码代提交，发通用强提醒（不回落旧管线）")
-                                            }
-                                        }
+                                        CheckInGuidance.postFullScreen(
+                                            this,
+                                            DetectedCheckInNotice.unsupportedTitle(
+                                                DetectedCheckInNotice.NUMBER_KIND_LABEL, matchedHint
+                                            ),
+                                            DetectedCheckInNotice.UNSUPPORTED_TEXT,
+                                            rollcallId
+                                        )
+                                        AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 本包不带数字码代提交，发通用强提醒（不回落旧管线）")
                                     }
                                     is AutoCheckInResult.Skipped.QrDetected -> {
-                                        // [v152] E3（ADR-0014 决策 1 / L1 §4）：二维码拍码引导通知——
-                                        // 挂老渠道 checkin_assist_alert_channel（荣耀坑 2：不开新 HIGH
-                                        // 渠道）+ notificationIdFor(rollcallId) 同签到覆盖；标题
-                                        // 「检测到二维码签到：{courseHint}」；handledByAuto=true 不回落
-                                        // 旧管线（Mock 定位链对二维码签到无意义，NumberDetected 同构）
+                                        // [v152] 检出二维码签到后提醒、不回落旧管线（E3，ADR-0014 决策 1 / L1 §4）：
+                                        // 二维码是服务器生成的秒级时效令牌，学生端拿不到，只能提醒。
+                                        // [v181] 二维码代提交已删（F051，目标层乙-2）：两种包统一发通用强提醒，
+                                        // 让用户去畅课自行签到（契约层 §2.5「检出两类签到」）
                                         handledByAuto = true
-                                        // [v160] 按构建类型分流（契约层 §2.5）：正式包不带二维码入口，走通用强提醒
-                                        when (DetectedCheckInNotice.forQr()) {
-                                            DetectedCheckInNotice.Channel.QR_GUIDE -> {
-                                                QrGuidanceNotifications.postGuidance(this, rollcallId, matchedHint)
-                                                AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 二维码拍码引导通知（不回落旧管线）")
-                                            }
-                                            else -> {
-                                                CheckInGuidance.postFullScreen(
-                                                    this,
-                                                    DetectedCheckInNotice.unsupportedTitle(
-                                                        DetectedCheckInNotice.QR_KIND_LABEL, matchedHint
-                                                    ),
-                                                    DetectedCheckInNotice.UNSUPPORTED_TEXT,
-                                                    rollcallId
-                                                )
-                                                AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 本包不带二维码代提交，发通用强提醒（不回落旧管线）")
-                                            }
-                                        }
+                                        CheckInGuidance.postFullScreen(
+                                            this,
+                                            DetectedCheckInNotice.unsupportedTitle(
+                                                DetectedCheckInNotice.QR_KIND_LABEL, matchedHint
+                                            ),
+                                            DetectedCheckInNotice.UNSUPPORTED_TEXT,
+                                            rollcallId
+                                        )
+                                        AppLogger.i(TAG, "tick#$tick auto=${autoResult.code()} → 本包不带二维码代提交，发通用强提醒（不回落旧管线）")
                                     }
                                     is AutoCheckInResult.Failed.SessionExpired -> {
                                         // L1 §2.2：自动链发现登录态失效 → 全屏提醒重连 + 停轮询
@@ -476,14 +418,3 @@ class PollingService : Service() {
     }
 }
 
-/**
- * [v152] E3 最近发现的进行中签到轻量缓存条目（L1 §4 手动入口组数据源；文件级顶层类——
- * companion 内嵌类无法经外部类名引用。纯增量记录，不参与任何判定/分发——只供
- * CheckInAssistScreen「手动提交」入口组读取）。
- */
-data class RecentRollcall(
-    val rollcallId: String,
-    val courseHint: String?,
-    val kind: RollcallKind,
-    val detectedAt: Long
-)

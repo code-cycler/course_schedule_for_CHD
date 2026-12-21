@@ -4,9 +4,7 @@ import com.example.course_schedule_for_chd_v002.data.repository.CheckInChannel
 import com.example.course_schedule_for_chd_v002.data.repository.CheckInHistoryEvent
 import com.example.course_schedule_for_chd_v002.data.repository.CheckInHistoryRepository
 import com.example.course_schedule_for_chd_v002.service.checkin.auto.AutoCheckInResult
-import com.example.course_schedule_for_chd_v002.service.checkin.auto.NumberCodeSubmitter
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.RollcallKind
-import com.example.course_schedule_for_chd_v002.service.checkin.qr.QrCodeSubmitter
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -18,9 +16,10 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * [v152] E3 历史写入接线单测：三链终态 → outcome 短码闭集映射（channel=Auto/Guidance/
+ * [v152] 历史写入接线单测：自动链终态 → outcome 短码闭集映射（channel=Auto/Guidance/
  * Manual/RemoteInput 四通道闭集的字段映射在 E2 CheckInHistoryRepositoryTest 已锚，
  * 此处锚「终态 → 短码」单源与 [RollcallHistoryRecorder] 会话级去重）。
+ * [v181] 二维码与数字码代提交的两段映射随手动提交代码删除（F051），对应断言一并删。
  */
 class CheckInHistoryOutcomesTest {
 
@@ -63,40 +62,6 @@ class CheckInHistoryOutcomesTest {
             "FAIL_REJECTED",
             AutoCheckInResult.Failed.Rejected("some_code").historyOutcome()
         )
-    }
-
-    // ================ 二维码代提交终态映射（写入点③ Manual） ================
-
-    @Test
-    fun `qr submitter result maps to closed-set short outcomes`() {
-        val cases: List<Pair<String, QrCodeSubmitter.Result>> = listOf(
-            "SUBMITTED" to QrCodeSubmitter.Result.Submitted("data-token"),
-            "QR_EXPIRED" to QrCodeSubmitter.Result.QrExpired,
-            "ALREADY_CLOSED" to QrCodeSubmitter.Result.AlreadyClosed,
-            "REJECTED" to QrCodeSubmitter.Result.Rejected("not_found_qr_rollcall"),
-            "NETWORK" to QrCodeSubmitter.Result.Network("timeout"),
-            "SESSION_EXPIRED" to QrCodeSubmitter.Result.SessionExpired
-        )
-        cases.forEach { (expected, result) ->
-            assertEquals("[$result]", expected, result.historyOutcome())
-        }
-    }
-
-    // ================ 数字直输提交终态映射（写入点② RemoteInput） ================
-
-    @Test
-    fun `number submitter result maps to closed-set short outcomes`() {
-        val cases: List<Pair<String, NumberCodeSubmitter.Result>> = listOf(
-            "SUBMITTED" to NumberCodeSubmitter.Result.Submitted("1234"),
-            "WRONG_NUMBER_CODE" to NumberCodeSubmitter.Result.WrongCode,
-            "ALREADY_CLOSED" to NumberCodeSubmitter.Result.AlreadyClosed,
-            "REJECTED" to NumberCodeSubmitter.Result.Rejected("rollcall_unknown_student"),
-            "NETWORK" to NumberCodeSubmitter.Result.Network("timeout"),
-            "SESSION_EXPIRED" to NumberCodeSubmitter.Result.SessionExpired
-        )
-        cases.forEach { (expected, result) ->
-            assertEquals("[$result]", expected, result.historyOutcome())
-        }
     }
 
     // ================ RollcallHistoryRecorder 会话级去重 ================

@@ -51,8 +51,6 @@ data class CheckInAssistUiState(
     val autoSubmitEnabled: Boolean = false,
     /** [v143] C5 全屏渠道被系统降级（A5' step3：警示条 + 设置引导；假设 G 已实证 MagicOS 会降） */
     val fullscreenChannelDegraded: Boolean = false,
-    /** [v152] E3 手动提交入口组（L1 §4 双兜底数据源派生；UiState 扩展最小化纪律下的新增摘要字段） */
-    val manualSubmitEntries: List<com.example.course_schedule_for_chd_v002.service.checkin.qr.ManualSubmitEntry> = emptyList(),
     /** [v152] E4 签到历史摘要（L1 §6.4 UiState 最小化扩展：默认最近 10 条，「查看全部」切全量） */
     val history: List<com.example.course_schedule_for_chd_v002.data.local.database.entity.CheckInHistoryEntity> = emptyList(),
     /** [v152] E4 导出进行中标志（SAF 另存 / 分享共用，防重复触发） */

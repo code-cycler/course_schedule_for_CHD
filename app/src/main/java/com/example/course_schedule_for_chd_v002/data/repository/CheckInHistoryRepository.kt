@@ -37,8 +37,8 @@ data class CheckInHistoryEvent(
 /**
  * [v152] E2 签到历史仓库（L1 §5.1–5.2）：单一写入口 record() + 查询 recent/all + clear。
  *
- * 本批只建能力（record/recent/all/clear + 事件转换单源）；四处写入点的接线留 E3/E4
- * （PollingService 终态分发 / NumberCodeActionReceiver / QrSubmitScreen / 引导检出）。
+ * 本批只建能力（record/recent/all/clear + 事件转换单源）；写入点的接线在 PollingService
+ * （终态分发与引导检出）。〔v181〕二维码与数字码手动提交的两个写入点随 F051 删除。
  */
 class CheckInHistoryRepository(private val dao: CheckInHistoryDao) {
 

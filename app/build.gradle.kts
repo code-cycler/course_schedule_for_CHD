@@ -217,14 +217,6 @@ dependencies {
     implementation(libs.okhttp.logging)
     implementation(libs.jsoup)
 
-    // [v152] E1 识别栈实测闸门：ML Kit QR 条码识别 + CameraX 相机流（三步闸门不过即退 zxing-embedded 备选链）
-    // [v160] 两种包接缝（契约层 §2.5）：相机与扫码依赖只在调试包，正式包不带
-    debugImplementation(libs.mlkit.barcode.scanning)
-    debugImplementation(libs.androidx.camera.core)
-    debugImplementation(libs.androidx.camera.camera2)
-    debugImplementation(libs.androidx.camera.lifecycle)
-    debugImplementation(libs.androidx.camera.view)
-
     // Room 数据库
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
