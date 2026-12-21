@@ -24,12 +24,15 @@ private val HTTP_DATE: DateTimeFormatter = DateTimeFormatter.RFC_1123_DATE_TIME
  * - 只写这两域。不读、不清其它域。
  * - 每条登录态的路径、域、有效期、Secure、HttpOnly 原样带过去。
  * - 名或值里带分号、逗号、空白、控制字符的登录态不写：拼出来的串会被网页控件拆成别的意思。
+ * - [v179] 已经过期的登录态不写。2026-12-21 真机：服务器发来的删除指令（有效期是最小值）留在存储里，
+ *   回写时给它拼日期抛了异常，整次回写一行都没写进去。现在存储那边不留过期的，这里再拦一道
  * - 写入在主线程执行（网页控件的登录态存储的要求）。
  * - 失败不抛：只记日志，重登结果不受影响。重发的原请求不经过网页控件那份登录态。
  * - 日志只写条数与异常的类名，不记任何登录态的内容。
  *
  * @param cookieManager 应用登录态存储
  * @param mainDispatcher 主线程调度器，单测可换
+ * @param now 时钟，用来判断有没有过期，单测可换
  * @param setCookie 往网页控件写一条。给的是地址与「名=值; 属性」串。系统的接口没有返回值，写了算数
  * @param flush 让网页控件立即落盘
  * @param logger 日志器，可注入，金丝雀单测用
@@ -37,6 +40,7 @@ private val HTTP_DATE: DateTimeFormatter = DateTimeFormatter.RFC_1123_DATE_TIME
 class LoginStateWriteBack(
     private val cookieManager: CookieManager,
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
+    private val now: () -> Long = System::currentTimeMillis,
     private val setCookie: (url: String, value: String) -> Unit,
     private val flush: () -> Unit,
     private val logger: (String) -> Unit = { AppLogger.i(TAG, it) },
@@ -46,12 +50,14 @@ class LoginStateWriteBack(
     suspend fun writeBack() {
         try {
             var total = 0
+            val clock = now()
             val lines = HOSTS.flatMap { host ->
                 val cookies = cookieManager.getCookiesForHost(host)
                 total += cookies.size
                 cookies.mapNotNull { cookie ->
-                    // 不安全的那几条不写，也不拼成串
-                    if (cookie.isSafeToWrite()) urlFor(host, cookie) to cookie.toSetCookieString() else null
+                    // 不安全的那几条不写，也不拼成串；已经过期的也不写
+                    if (!cookie.isSafeToWrite() || cookie.expiresAt <= clock) return@mapNotNull null
+                    urlFor(host, cookie) to cookie.toSetCookieString()
                 }
             }
             withContext(mainDispatcher) {

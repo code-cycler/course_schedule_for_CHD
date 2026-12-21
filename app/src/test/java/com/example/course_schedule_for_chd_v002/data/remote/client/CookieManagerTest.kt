@@ -3,6 +3,7 @@ package com.example.course_schedule_for_chd_v002.data.remote.client
 import okhttp3.Cookie
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /**
@@ -55,6 +56,34 @@ class CookieManagerTest {
 
         assertEquals(listOf("FAKE_EAMS_SESSION"), manager.loadForRequest(eamsHome).map { it.value })
         assertEquals(listOf("FAKE_CAS_SESSION"), manager.loadForRequest(casLogin).map { it.value })
+    }
+
+    @Test
+    fun `v179 a deletion cookie removes the stored one instead of being kept`() {
+        val manager = managerWithBothDomains()
+        // 服务器让删掉这条：有效期已经过去
+        val deletion = Cookie.Builder().name("CASTGC").value("").hostOnlyDomain("ids.chd.edu.cn").path("/")
+            .expiresAt(System.currentTimeMillis() - 60_000).build()
+
+        manager.saveFromResponse(casLogin, listOf(deletion))
+
+        assertEquals(listOf("route"), manager.loadForRequest(casLogin).names())
+        assertEquals(listOf("route"), manager.getCookiesForHost("ids.chd.edu.cn").names())
+        // 统一认证域里不再有通行凭据（教务域自己的会话登录态不受影响）
+        assertFalse(manager.getCookiesForHost("ids.chd.edu.cn").names().any { it.contains("TGC") })
+    }
+
+    @Test
+    fun `v179 a cookie that expires while stored is no longer sent`() {
+        val manager = managerWithBothDomains()
+        val soon = Cookie.Builder().name("short").value("FAKE_SHORT_1").hostOnlyDomain("ids.chd.edu.cn").path("/")
+            .expiresAt(System.currentTimeMillis() + 400).build()
+        manager.saveFromResponse(casLogin, listOf(soon))
+        assertEquals(listOf("CASTGC", "route", "short"), manager.loadForRequest(casLogin).names())
+
+        Thread.sleep(600)
+
+        assertEquals(listOf("CASTGC", "route"), manager.loadForRequest(casLogin).names())
     }
 
     @Test

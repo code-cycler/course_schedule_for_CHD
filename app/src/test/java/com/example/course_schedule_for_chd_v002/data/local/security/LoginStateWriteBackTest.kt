@@ -8,6 +8,8 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import io.mockk.every
+import io.mockk.mockk
 import okhttp3.Cookie
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
@@ -189,6 +191,53 @@ class LoginStateWriteBackTest {
         assertEquals(0, attempts.size)
         assertEquals(1, flushed)
         assertEquals("登录态回写：共 0 条，可写 0 条，已写入", logs.toString().trim())
+    }
+
+    @Test
+    fun `v179 an already expired login state is left out and the others are still written`() = runTest {
+        // 存储正常不会给出过期的条目；这里硬塞一条，验回写自己这道拦截
+        // 2026-12-21 真机：服务器发来的删除指令（有效期是最小值）让整次回写一行都没写进去
+        val expired = cookie("TGC", "", "ids.chd.edu.cn", path = "/authserver", secure = true, expiresAt = 1_000L)
+        val live = cookie("JSESSIONID", "FAKE_SESSION_1", "bkjw.chd.edu.cn")
+        val stubborn = mockk<CookieManager>()
+        every { stubborn.getCookiesForHost("ids.chd.edu.cn") } returns listOf(expired)
+        every { stubborn.getCookiesForHost("bkjw.chd.edu.cn") } returns listOf(live)
+
+        LoginStateWriteBack(
+            cookieManager = stubborn,
+            mainDispatcher = StandardTestDispatcher(testScheduler),
+            setCookie = { url, value -> attempts += url to value },
+            flush = { flushed++ },
+            logger = { logs.appendLine(it) },
+        ).writeBack()
+        runCurrent()
+
+        assertEquals(1, attempts.size)
+        assertTrue(attempts.single().second.startsWith("JSESSIONID=FAKE_SESSION_1"))
+        assertEquals(1, flushed)
+        assertTrue(logs.toString().contains("共 2 条，可写 1 条，已写入"))
+    }
+
+    @Test
+    fun `v179 a login state expiring exactly now is left out`() = runTest {
+        val expiry = 1_800_000_000_000L
+        val live = cookie("JSESSIONID", "FAKE_SESSION_1", "bkjw.chd.edu.cn", expiresAt = expiry)
+        val stubborn = mockk<CookieManager>()
+        every { stubborn.getCookiesForHost("bkjw.chd.edu.cn") } returns listOf(live)
+        every { stubborn.getCookiesForHost("ids.chd.edu.cn") } returns emptyList()
+
+        LoginStateWriteBack(
+            cookieManager = stubborn,
+            mainDispatcher = StandardTestDispatcher(testScheduler),
+            now = { expiry },
+            setCookie = { url, value -> attempts += url to value },
+            flush = { flushed++ },
+            logger = { logs.appendLine(it) },
+        ).writeBack()
+        runCurrent()
+
+        assertEquals(0, attempts.size)
+        assertEquals("登录态回写：共 1 条，可写 0 条，已写入", logs.toString().trim())
     }
 
     @Test

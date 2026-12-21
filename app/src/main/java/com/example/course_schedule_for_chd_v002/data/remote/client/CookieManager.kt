@@ -9,6 +9,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  * Cookie 管理器
  * 用于管理 CAS 登录后的会话 Cookie，按主机分组存放
  * [v175] 发请求时只带要发往那个主机的登录态，不再跨域共享（CAS 和教务系统各带各的）
+ * [v179] 已经过期的条目不存、不发。服务器发来的过期条目是「删掉同名那条」的指令，
+ * 留着它会让后面按有效期拼日期的地方出错（2026-12-21 真机：静默重登成功后登录态回写整个失败）
  */
 class CookieManager : CookieJar {
 
@@ -25,6 +27,8 @@ class CookieManager : CookieJar {
         for (cookie in cookies) {
             // 移除同名旧 Cookie，避免重复
             existingCookies.removeAll { it.name == cookie.name }
+            // [v179] 已经过期的是删除指令：旧的删掉了，这条不留。会话型的有效期是极大值，不受影响
+            if (cookie.expiresAt <= System.currentTimeMillis()) continue
             existingCookies.add(cookie)
         }
     }
@@ -38,7 +42,9 @@ class CookieManager : CookieJar {
      * 现在按域名隔离：发给教务的只带教务域的，发给统一认证的只带统一认证域的
      */
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
-        return cookieStore[url.host] ?: emptyList()
+        // [v179] 存着放久了会过期，发之前再筛一遍
+        val now = System.currentTimeMillis()
+        return cookieStore[url.host]?.filter { it.expiresAt > now } ?: emptyList()
     }
 
     /**
@@ -77,7 +83,9 @@ class CookieManager : CookieJar {
      * 获取指定域名的 Cookie
      */
     fun getCookiesForHost(host: String): List<Cookie> {
-        return cookieStore[host] ?: emptyList()
+        // [v179] 同上，过期的不给
+        val now = System.currentTimeMillis()
+        return cookieStore[host]?.filter { it.expiresAt > now } ?: emptyList()
     }
 
     /**
