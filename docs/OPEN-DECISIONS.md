@@ -154,6 +154,7 @@
 
 **Status:** deferred（裁决项维持 pending；2026-11-03 晚 `feature-qr-checkin-export-ui` L0 W00 要点 2：THU 情报 = 预期管理不提前否决，QR 主体交付改为兜底链先行——**K 的裁决不再阻塞交付**，见 [ADR-0014](./adr/0014-qr-checkin-launch-export-governance.md)）
 **2026-12-18 更新：** 范围冻结修订了下方占位方案的落点——K 过 → 只记录留痕，自动链不动工；是否解冻由用户另行裁决。探针保留，观测继续（[ADR-0015](./adr/0015-checkin-scope-freeze.md) 决策 4）。
+**2026-12-24 更新：** 标题里的「QR 链已启动」「兜底链不等 K」是 2026-11-03 的状态，现已不成立：二维码手动提交的代码已于 2026-12-21 删除（F051），兜底链不再存在。探针观测照旧。标题保留原文，免得断链接。
 **Why deferred:** 假设 K 本身 pending 探针数据（v4 L0 假设台账）。**2026-11-03 THU 源码精读补强否证信号**：QR data 由服务器端生成、学生端任何 API 不回传（金钥爆破/AES-HMAC 演算/IDOR/BOLA/340 租户普查全败）；但 CHD 租户未验证，探针数据免费，维持裁决。
 **Current placeholder:** 现有 RollcallProbe 预案已覆盖（新 rollcall 发现即三连探针，QR 签到自然被采 lite/detail/student 形态）——无需改代码。QR 兜底链（拍码/相册/粘贴）按 ADR-0014 决策 1 先行落地；K 过 → 自动链动工 + A2'' QR 计数起算，K 败 → 兜底链即终态（不缩水）。
 **Reversibility:** 高——纯观测 + 条件分支。
