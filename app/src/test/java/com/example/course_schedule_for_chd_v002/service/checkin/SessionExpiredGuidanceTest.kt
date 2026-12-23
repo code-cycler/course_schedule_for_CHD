@@ -1,5 +1,6 @@
 package com.example.course_schedule_for_chd_v002.service.checkin
 
+import android.content.Intent
 import com.example.course_schedule_for_chd_v002.MainActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -39,5 +40,15 @@ class SessionExpiredGuidanceTest {
     fun `the tronclass connect target is a fixed stable string`() {
         assertEquals("tronclass_connect", MainActivity.TARGET_TRONCLASS_CONNECT)
         assertEquals("extra_target_screen", MainActivity.EXTRA_TARGET_SCREEN)
+    }
+
+    @Test
+    fun `the target intent reaches a main activity that is already running`() {
+        // [v183] 真机上点失效提醒到不了连接页：应用已在运行时，只带新任务的意图被系统丢掉。
+        // 标志必须是「栈顶就交给它」加「提到栈顶」，且不能再带清空任务或新建文档这类会让界面重建的标志
+        val flags = MainActivity.TARGET_LAUNCH_FLAGS
+        assertEquals(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP, flags)
+        assertEquals(0, flags and Intent.FLAG_ACTIVITY_NEW_TASK)
+        assertEquals(0, flags and Intent.FLAG_ACTIVITY_CLEAR_TASK)
     }
 }

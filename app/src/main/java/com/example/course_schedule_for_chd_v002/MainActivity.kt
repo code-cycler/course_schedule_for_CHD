@@ -11,6 +11,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.navigation.compose.rememberNavController
 import com.example.course_schedule_for_chd_v002.ui.navigation.AppNavigation
@@ -22,6 +25,9 @@ import com.example.course_schedule_for_chd_v002.util.AppLogger
  */
 class MainActivity : ComponentActivity() {
 
+    /** [v183] 等着跳过去的目标页。跳过一次就清空，下次点通知才会再触发；界面已存在时由 [onNewIntent] 写入 */
+    private var pendingTarget by mutableStateOf<String?>(null)
+
     companion object {
         private const val TAG = "MainActivity"
 
@@ -31,9 +37,16 @@ class MainActivity : ComponentActivity() {
         /** [v178] 目标页：畅课连接页 */
         const val TARGET_TRONCLASS_CONNECT = "tronclass_connect"
 
-        /** [v178] 打开主界面的意图。带了目标页就附上，没带就是普通启动 */
+        /**
+         * [v183] 目标页意图的启动标志。应用已经在运行时，只带新任务的意图会被系统丢掉（任务原样切回前台），
+         * 真机上点失效提醒到不了连接页就是这个原因。加上这两个标志：主界面在栈里就把它提到栈顶，并把新意图交给它
+         */
+        const val TARGET_LAUNCH_FLAGS: Int = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+
+        /** [v178] 打开主界面的意图。带了目标页就附上，没带就是普通启动。[v183] 带上启动标志，见 [TARGET_LAUNCH_FLAGS] */
         fun targetIntent(context: Context, targetScreen: String?): Intent =
             Intent(context, MainActivity::class.java).apply {
+                addFlags(TARGET_LAUNCH_FLAGS)
                 targetScreen?.let { putExtra(EXTRA_TARGET_SCREEN, it) }
             }
 
@@ -49,8 +62,8 @@ class MainActivity : ComponentActivity() {
 
         AppLogger.i(TAG, "MainActivity 启动，Koin 已在 Application 中初始化")
 
-        // [v178] 目标页：畅课登录失效提醒等引导通知带来的（构建层 S3b）
-        val targetScreen = targetScreenOf(intent)
+        // [v178] 目标页：畅课登录失效提醒等引导通知带来的（构建层 S3b）。[v183] 界面不存在时从这里进来
+        pendingTarget = targetScreenOf(intent)
 
         enableEdgeToEdge()
         setContent {
@@ -62,11 +75,24 @@ class MainActivity : ComponentActivity() {
                     val navController = rememberNavController()
                     AppNavigation(
                         navController = navController,
-                        targetScreen = targetScreen
+                        targetScreen = pendingTarget,
+                        onTargetConsumed = {
+                            pendingTarget = null
+                            // 用完就从意图里摘掉：界面重建（转屏等）时不会再跳一次
+                            intent?.removeExtra(EXTRA_TARGET_SCREEN)
+                        }
                     )
                 }
             }
         }
+    }
+
+    /** [v183] 应用已在运行时点开引导通知：界面不重建，目标页从这里进来 */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        AppLogger.i(TAG, "主界面已在运行，按新意图里的目标页跳转：${targetScreenOf(intent) ?: "无"}")
+        pendingTarget = targetScreenOf(intent)
     }
 
     private fun logAppStartup() {

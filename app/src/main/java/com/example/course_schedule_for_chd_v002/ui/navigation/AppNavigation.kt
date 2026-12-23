@@ -57,7 +57,9 @@ private const val TAG = "AppNavigation"
 fun AppNavigation(
     navController: NavHostController,
     // [v178] 引导通知的目标页（构建层 S3b）：畅课登录失效提醒点开后第一帧跳到畅课连接页；null = 普通启动
-    targetScreen: String? = null
+    targetScreen: String? = null,
+    // [v183] 跳过之后告诉主界面把目标页清掉：应用已在运行时再点一次通知，才会再触发一次跳转
+    onTargetConsumed: () -> Unit = {}
 ) {
     val repository: ICourseRepository = koinInject()
     val context = LocalContext.current
@@ -89,6 +91,7 @@ fun AppNavigation(
     if (targetScreen == MainActivity.TARGET_TRONCLASS_CONNECT) LaunchedEffect(targetScreen) {
         AppLogger.i(TAG, "[NAV] 目标页导航：畅课连接页")
         navController.navigate(Screen.TronClassConnect.route) { launchSingleTop = true }
+        onTargetConsumed()
     }
 
     // 崩溃报告弹窗
