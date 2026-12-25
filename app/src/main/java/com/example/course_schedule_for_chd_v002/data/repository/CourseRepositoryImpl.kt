@@ -500,9 +500,10 @@ class CourseRepositoryImpl(
                 }
             // 「没有权限」页和出错页是明确的取不到，不是登录过期
             CourseTableResponseKind.NO_PERMISSION, CourseTableResponseKind.ERROR_PAGE -> return unavailable()
-            // 没有课表定义：先看是不是登录页。是就按登录过期处理，交给静默重登
+            // 没有课表定义或空白：只凭「登录」「cas」判登录过期；
+            // 缺 TaskActivity/table0 的提示页（如「请不要过快点击」）或空白页算取不到，不触发静默重登
             CourseTableResponseKind.NO_TABLE, CourseTableResponseKind.OTHER ->
-                return if (looksLikeLoginPage(html)) Result.failure(SessionExpiredException()) else unavailable()
+                return if (looksLikeClassTableLoginPage(html)) Result.failure(SessionExpiredException()) else unavailable()
         }
 
         val merged = CourseMerger.merge(
@@ -550,10 +551,14 @@ class CourseRepositoryImpl(
         values.classTableId?.let { userPreferences.saveClassTableId(it) }
     }
 
-    /** [v158] 登录页判定，取课链路共用：cookie 过期时教务返回登录页而非课表 */
+    /** [v158] 登录页判定，学生课表链路共用：cookie 过期时教务返回登录页而非课表 */
     private fun looksLikeLoginPage(html: String): Boolean =
         html.contains("登录") || html.contains("cas") ||
             (!html.contains("TaskActivity") && !html.contains("table0"))
+
+    /** [v190] 班级课表专用的登录页判定：仅凭明确登录关键词，避免空白页或频控提示页误判过期 */
+    private fun looksLikeClassTableLoginPage(html: String): Boolean =
+        html.contains("登录") || html.contains("cas")
 
     override suspend fun promoteCurrentSemester(newSemester: String) {
         // 旧学期时间线对新学期无效：先清空，避免表头日期错（v113 同类坑）与周次错位

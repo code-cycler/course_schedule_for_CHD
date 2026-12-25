@@ -670,6 +670,8 @@ class CourseRepositoryImplTest {
             Result.success(refusedHtmls[1]),
             Result.failure(java.io.IOException("boom")),
             Result.success(noTableHtml),
+            Result.success(""),
+            Result.success("<html>请不要过快点击</html>"),
         )
         coEvery { eamsApi.getClassCourseTableHtml(classTableId, projectId, "242") } returnsMany answers
 
