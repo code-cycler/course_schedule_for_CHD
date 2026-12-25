@@ -12,7 +12,7 @@
 
 ### 下载
 
-前往本仓库的 [Releases](https://github.com/code-cycler/course_schedule_for_CHD/releases) 页面，下载最新版 APK（如 `课程表_CHD_v2.5.1_release_20261221_233234.apk`）。
+前往本仓库的 [Releases](https://github.com/code-cycler/course_schedule_for_CHD/releases) 页面，下载最新版 APK（文件名形如 `课程表_CHD_v2.6_release_<构建时间>.apk`）。
 
 ### 安装步骤
 
@@ -273,4 +273,4 @@ APK 输出位于 `app/build/outputs/apk/`，自动命名格式：`课程表_CHD_
 
 **开发者**: 缪承浩
 
-**版本**: 2.5.1
+**版本**: 2.6

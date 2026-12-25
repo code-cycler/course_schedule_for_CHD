@@ -19,7 +19,7 @@ android {
         minSdk = 28
         targetSdk = 36
         versionCode = 1
-        versionName = "2.5.1"  // [v182] F048：与最新标记 v2.5.1 对齐（契约层 §2.6，人在开工面板点头）
+        versionName = "2.6"  // 与标签 v2.6 对齐（2026-12-26 人发话发布新版；此前 [v182] F048 对齐 v2.5.1）
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
