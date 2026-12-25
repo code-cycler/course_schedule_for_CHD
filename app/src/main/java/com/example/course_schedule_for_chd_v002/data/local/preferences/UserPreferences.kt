@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.course_schedule_for_chd_v002.domain.model.CheckInAssistSettings
 import com.example.course_schedule_for_chd_v002.domain.model.ReminderSettings
@@ -475,6 +476,15 @@ class UserPreferences(private val context: Context) : CredentialPreferences {
 
     private val KEY_WATER_COURSES = stringPreferencesKey("water_courses")  // JSON 格式
 
+    // ================ [v186] 双课表：培养层次编号与「不上」记录（契约层 §2.1、§2.3） ================
+
+    // 最近一次从课表入口页名为 project.id 的下拉框读到的值。读不到时用这里的旧值，再没有按本科
+    private val KEY_PROJECT_ID = stringPreferencesKey("project_id")
+
+    // 「不上」记录每个学期一个键，键名带前缀与学期，值是该学期的安排指纹集合。按学期分键，
+    // 清某个学期只动一个键，做法同冲突缓存。指纹含任意字符，交给偏好存储自己持久化，不手拼 JSON
+    private val KEY_SKIPPED_ARRANGEMENTS_PREFIX = "skipped_arrangements_"
+
     // ================ [v125] 静默同步相关（L1 契约第 8 条） ================
 
     // [R6] 时间戳用 String 存 epoch millis：项目无 longPreferencesKey 先例（String/Int 是既有范式）
@@ -746,6 +756,73 @@ class UserPreferences(private val context: Context) : CredentialPreferences {
             .replace("\\\"", "\"")
             .replace("\\\\", "\\")
     }
+
+    // ================ [v186] 「不上」记录与培养层次编号 ================
+
+    /**
+     * [v186] 某学期的「不上」记录
+     * @param semester 学期
+     * @return 该学期被标了「不上」的安排指纹；没有为空集
+     */
+    suspend fun getSkippedArrangements(semester: String): Set<String> {
+        val key = skippedArrangementsKey(semester)
+        return context.dataStore.data.map { it[key] ?: emptySet() }.first()
+    }
+
+    /** [v186] 一条安排在某学期有没有被标「不上」 */
+    suspend fun isSkippedArrangement(fingerprint: String, semester: String): Boolean =
+        fingerprint in getSkippedArrangements(semester)
+
+    /**
+     * [v186] 标「不上」：把一条安排的指纹记进该学期
+     * 日志只记学期，不记指纹——指纹里有课程名、教师与教室
+     */
+    suspend fun addSkippedArrangement(fingerprint: String, semester: String) {
+        val key = skippedArrangementsKey(semester)
+        context.dataStore.edit { preferences ->
+            preferences[key] = (preferences[key] ?: emptySet()) + fingerprint
+        }
+        AppLogger.d("UserPreferences", "[v186] 标「不上」: semester=$semester")
+    }
+
+    /** [v186] 取消「不上」；该学期一条不剩时把键整个移除 */
+    suspend fun removeSkippedArrangement(fingerprint: String, semester: String) {
+        val key = skippedArrangementsKey(semester)
+        context.dataStore.edit { preferences ->
+            val remaining = (preferences[key] ?: emptySet()) - fingerprint
+            if (remaining.isEmpty()) preferences.remove(key) else preferences[key] = remaining
+        }
+        AppLogger.d("UserPreferences", "[v186] 取消「不上」: semester=$semester")
+    }
+
+    /** [v186] 删除某个学期的课表数据时调用：清掉该学期的「不上」记录 */
+    suspend fun clearSkippedArrangements(semester: String) {
+        val key = skippedArrangementsKey(semester)
+        context.dataStore.edit { it.remove(key) }
+        AppLogger.d("UserPreferences", "[v186] 清掉学期的「不上」记录: semester=$semester")
+    }
+
+    /** [v186] 清除所有课表数据时调用：清掉全部「不上」记录 */
+    suspend fun clearAllSkippedArrangements() {
+        context.dataStore.edit { preferences ->
+            preferences.asMap().keys
+                .filter { it.name.startsWith(KEY_SKIPPED_ARRANGEMENTS_PREFIX) }
+                .forEach { preferences.remove(it) }
+        }
+        AppLogger.d("UserPreferences", "[v186] 清掉全部「不上」记录")
+    }
+
+    /** [v186] 最近一次读到的培养层次编号；没读过为空 */
+    suspend fun getProjectIdOnce(): String? =
+        context.dataStore.data.map { it[KEY_PROJECT_ID] }.first()
+
+    /** [v186] 存培养层次编号。每次登录同步时刷新 */
+    suspend fun saveProjectId(projectId: String) {
+        context.dataStore.edit { it[KEY_PROJECT_ID] = projectId }
+    }
+
+    private fun skippedArrangementsKey(semester: String) =
+        stringSetPreferencesKey(KEY_SKIPPED_ARRANGEMENTS_PREFIX + semester)
 
     // ================ [课程提醒] 提醒设置相关 ================
 

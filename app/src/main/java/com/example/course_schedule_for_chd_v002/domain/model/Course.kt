@@ -51,6 +51,12 @@ data class Course(
     }
 
     /**
+     * [v186] remark 里周次位图的原字符串，没有为 null。只读。
+     * 给合并器与安排指纹用：它们与 [isWeekInRange] 取的是同一个位图，口径只有这一处。位图算法本身没动。
+     */
+    val weeksBitmap: String? get() = cachedWeeksBitmap
+
+    /**
      * [v93] 从 remark 中提取周数位图
      * 格式: "weeksBitmap:010101..."
      * @return 位图字符串，如果不存在则返回 null
