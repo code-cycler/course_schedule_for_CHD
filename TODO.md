@@ -2,9 +2,11 @@
 
 > 来自 [docs/retro/checkin-assist_v1.md](docs/retro/checkin-assist_v1.md) 的行动项。格式：问题 → 行动 → 核验时机。
 
-## 双课表、侧边栏精简与首次引导（design 2026-12-26，feature `dual-table-drawer-onboarding`，见 [L0](harness/design/dual-table-drawer-onboarding/L0-vision-dual-table-drawer-onboarding.md) · [L1](harness/design/dual-table-drawer-onboarding/L1-contract-dual-table-drawer-onboarding.md) · [ADR-0018](docs/adr/0018-dual-timetable-merge.md)）
+## 双课表、侧边栏精简与首次引导（design 2026-12-26，feature `dual-table-drawer-onboarding`，见 [L0](harness/design/dual-table-drawer-onboarding/L0-vision-dual-table-drawer-onboarding.md) · [L1](harness/design/dual-table-drawer-onboarding/L1-contract-dual-table-drawer-onboarding.md) · [L2](harness/design/dual-table-drawer-onboarding/L2-build-dual-table-drawer-onboarding.md) · [ADR-0018](docs/adr/0018-dual-timetable-merge.md)）
 
-- [x] **目标层与契约层落盘**（2026-12-26）。轻量模式加小波直问：四波十题定目标，探测后加一题定合并规则；契约层一波三题加十二条默认。决策记录 0018 与术语表三条已写。——核验：目标层验收 A1 至 C4 与回归 R1 至 R3 是后续唯一口径；契约层 §2 标 🔒 的条目是构建层硬约束。
+- [x] **目标层、契约层与构建层落盘**（2026-12-26）。轻量模式加小波直问：目标层四波十题，契约层与构建层各一波三题。决策记录 0018 与术语表三条已写。——核验：目标层验收 A1 至 C4 与回归 R1 至 R3 是后续唯一口径；契约层标 🔒 的条目与构建层的完成判定，是实现的硬约束。
+- [x] **规划段落盘**（2026-12-26）。从构建层六个阶段反推出 16 条任务，编号 F052 至 F067，记在本地功能清单里（不入库）。没写实现代码，停在实现闸门。——核验：开工时按清单顺序做，F054 要人登录一次。
+- [ ] **往真机装新包之前，先用旧版导出留底**。改造前的课程数据导出只拿得到这一次，验收 A9 与收尾阶段的前后导出比对都要用。装了新包就补不回来。——核验：留底文件在手，再去装机。
 - [ ] **实现第一步先验证班级课表请求**。登录后逐样去掉请求头各发一次，固定请求头再减参数，定下能取到班级课表的最小写法。验不出就按契约层 §2.1 的全套写法实现。——核验：三种请求头里哪一样必需、最简参数行不行，两条未验证假设销账。
 - [ ] **文档修订与截图排在界面定稿之后**。侧边栏要改成目录，日历同步要挪进独立页，现在截图会作废。README 过时内容的修订同批做。——核验：实现收尾后启动，见下方「README 更新」一节。
 
