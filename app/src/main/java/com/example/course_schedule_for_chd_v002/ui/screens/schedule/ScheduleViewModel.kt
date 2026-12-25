@@ -12,6 +12,7 @@ import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginEnr
 import com.example.course_schedule_for_chd_v002.domain.model.Campus
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.ReminderSettings
+import com.example.course_schedule_for_chd_v002.domain.model.ScheduleView
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
 import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
 import com.example.course_schedule_for_chd_v002.service.calendar.CalendarSyncService
@@ -382,12 +383,20 @@ class ScheduleViewModel(
 
             AppLogger.i("CHD_CurrentWeek", "========== [ScheduleViewModel] loadSchedule 开始 ==========")
 
-            val courses = repository.getLocalSchedule(semester)
-            AppLogger.i("CHD_CurrentWeek", "[Step1] 本地课程数: ${courses.size}")
+            // [v191] 合并视图口径固定用来算统计与冲突缓存；当前若处于单表视图，显示列表另按视图取
+            val mergedCourses = repository.getLocalSchedule(semester)
+            val currentView = _uiState.value.scheduleView
+            val courses = if (currentView == ScheduleView.MERGED) {
+                mergedCourses
+            } else {
+                repository.getCoursesByView(semester, currentView)
+            }
+            AppLogger.i("CHD_CurrentWeek", "[Step1] 合并课程数: ${mergedCourses.size}, 当前视图($currentView)课程数: ${courses.size}")
 
             // [切换学期] 加载本地所有学期（供学期选择器）
             val allSemesters = repository.getAllSemesters()
 
+            val mergedMaxWeek = findMaxWeekWithCourse(mergedCourses)
             val maxWeek = findMaxWeekWithCourse(courses)
             AppLogger.i("CHD_CurrentWeek", "[Step2] 最大周数: $maxWeek")
 
@@ -428,17 +437,17 @@ class ScheduleViewModel(
                 }
             }
 
-            // 冲突缓存
-            if (courses.isNotEmpty()) {
+            // 冲突缓存（[v191] 固定基于合并视图课程计算，不随所选视图变）
+            if (mergedCourses.isNotEmpty()) {
                 val cache = repository.getConflictCache(semester)
                 val cachedMaxWeek = cache.keys.maxOrNull() ?: 0
-                val isComplete = cache.isNotEmpty() && cachedMaxWeek >= maxWeek
+                val isComplete = cache.isNotEmpty() && cachedMaxWeek >= mergedMaxWeek
 
                 if (!isComplete) {
-                    AppLogger.i("CHD_Conflict", "缓存不完整: 缓存覆盖周1-$cachedMaxWeek, 需要1-$maxWeek, 重新预计算...")
+                    AppLogger.i("CHD_Conflict", "缓存不完整: 缓存覆盖周1-$cachedMaxWeek, 需要1-$mergedMaxWeek, 重新预计算...")
                     // [v123] 冲突预计算（CPU 循环 + JSON 序列化）移出主线程
                     withContext(defaultDispatcher) {
-                        repository.precomputeAndCacheConflicts(courses, semester)
+                        repository.precomputeAndCacheConflicts(mergedCourses, semester)
                     }
                 } else {
                     AppLogger.i("CHD_Conflict", "缓存完整: 覆盖周1-$cachedMaxWeek")
@@ -468,8 +477,8 @@ class ScheduleViewModel(
                 display to byWeek
             }
 
-            // [v124] 本学期课表统计（纯函数派生，供设置抽屉统计区）
-            val stats = ScheduleStatsCalculator.calculate(courses, waterCourses)
+            // [v124] 本学期课表统计（纯函数派生，供设置抽屉统计区；[v191] 口径固定为合并视图）
+            val stats = ScheduleStatsCalculator.calculate(mergedCourses, waterCourses)
 
             _uiState.update {
                 it.copy(
@@ -532,6 +541,51 @@ class ScheduleViewModel(
             }
         }
         return if (maxEndWeek == 0) Constants.Schedule.MAX_WEEKS else maxEndWeek
+    }
+
+    /**
+     * [v191] 切换课表视图（合并 / 只看学生课表 / 只看班级课表）。
+     * 只改显示用的课程与周索引；冲突缓存与课表统计固定为合并视图口径，不随所选视图改写
+     */
+    fun onScheduleViewSelected(view: ScheduleView) {
+        if (view == _uiState.value.scheduleView) return
+        viewModelScope.launch {
+            val viewCourses = repository.getCoursesByView(semester, view)
+            val maxWeek = findMaxWeekWithCourse(viewCourses)
+            val previousWeek = _uiState.value.currentWeek
+            val targetWeek = previousWeek.coerceIn(1, maxWeek)
+            val weekStartDate = if (targetWeek == previousWeek) {
+                _uiState.value.weekStartDate
+            } else {
+                val isCurrentSemester = semester == repository.getCurrentSemester()
+                val semesterStartDate = if (isCurrentSemester) userPreferences.getSemesterStartDateOnce() else null
+                if (semesterStartDate != null) {
+                    TimeUtils.calculateWeekStartDate(semesterStartDate, targetWeek)
+                } else {
+                    null
+                }
+            }
+            val (displayCourses, coursesByWeek) = withContext(defaultDispatcher) {
+                val display = viewCourses.filter { it.isWeekInRange(targetWeek) }
+                val byWeek = (1..maxWeek).associateWith { week ->
+                    viewCourses.filter { course -> course.isWeekInRange(week) }
+                }
+                display to byWeek
+            }
+            val conflicts = repository.getConflictsForWeek(semester, targetWeek) ?: emptySet()
+            _uiState.update {
+                it.copy(
+                    scheduleView = view,
+                    courses = viewCourses,
+                    maxWeeks = maxWeek,
+                    currentWeek = targetWeek,
+                    weekStartDate = weekStartDate,
+                    displayCourses = displayCourses,
+                    coursesByWeek = coursesByWeek,
+                    conflictingCourseIds = conflicts
+                )
+            }
+        }
     }
 
     fun onWeekSelected(week: Int) {
@@ -765,7 +819,8 @@ class ScheduleViewModel(
 
             _uiState.update { it.copy(calendarSyncState = CalendarSyncState.Syncing) }
 
-            val courses = _uiState.value.courses
+            // [v191] 日历同步固定用合并视图的课，不随所选视图变（契约层 §2.4 第 5 条）
+            val courses = repository.getLocalSchedule(semester)
             val semesterStartDate = userPreferences.getSemesterStartDateOnce()
             val campus = _uiState.value.campus
             val reminderSettings = _reminderSettings.value
@@ -960,14 +1015,21 @@ class ScheduleViewModel(
      * 编辑后刷新数据
      */
     private suspend fun refreshAfterEdit() {
-        val courses = repository.getLocalSchedule(semester)
+        // [v191] 冲突缓存与统计固定用合并视图口径；显示列表按当前视图取
+        val mergedCourses = repository.getLocalSchedule(semester)
+        val currentView = _uiState.value.scheduleView
+        val courses = if (currentView == ScheduleView.MERGED) {
+            mergedCourses
+        } else {
+            repository.getCoursesByView(semester, currentView)
+        }
         val maxWeek = findMaxWeekWithCourse(courses)
         val currentWeek = _uiState.value.currentWeek.coerceIn(1, maxWeek)
 
-        if (courses.isNotEmpty()) {
+        if (mergedCourses.isNotEmpty()) {
             // [v123] 冲突预计算移出主线程（与 loadSchedule 同款迁移）
             withContext(defaultDispatcher) {
-                repository.precomputeAndCacheConflicts(courses, semester)
+                repository.precomputeAndCacheConflicts(mergedCourses, semester)
             }
         }
 
@@ -985,9 +1047,9 @@ class ScheduleViewModel(
         val teachers = repository.getDistinctTeachers(semester)
         val locations = repository.getDistinctLocations(semester)
 
-        // [v124] 编辑后统计同步刷新
+        // [v124] 编辑后统计同步刷新（[v191] 口径固定为合并视图）
         val waterCourses = userPreferences.getWaterCoursesForSemester(semester)
-        val updatedStats = ScheduleStatsCalculator.calculate(courses, waterCourses)
+        val updatedStats = ScheduleStatsCalculator.calculate(mergedCourses, waterCourses)
 
         val currentGroupName = _uiState.value.editCourseGroup?.courseName
         val updatedGroup = if (currentGroupName != null) {

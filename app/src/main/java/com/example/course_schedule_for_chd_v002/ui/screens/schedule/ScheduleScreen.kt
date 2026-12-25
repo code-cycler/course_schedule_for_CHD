@@ -17,6 +17,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowRight
@@ -44,6 +45,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.example.course_schedule_for_chd_v002.domain.model.Campus
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek
+import com.example.course_schedule_for_chd_v002.domain.model.ScheduleView
 import com.example.course_schedule_for_chd_v002.ui.components.ScheduleGrid
 import com.example.course_schedule_for_chd_v002.ui.components.ScheduleSkeleton
 import com.example.course_schedule_for_chd_v002.ui.components.WeekSelector
@@ -153,6 +155,8 @@ fun ScheduleScreen(
     var showSemesterDialog by remember { mutableStateOf(false) }
     var showFetchSemesterDialog by remember { mutableStateOf(false) }
     var showCampusDialog by remember { mutableStateOf(false) }
+    // [v191] 三种视图底部菜单
+    var showViewSheet by remember { mutableStateOf(false) }
 
     // SAF 保存状态
     var pendingSaveFile by remember { mutableStateOf<File?>(null) }
@@ -360,6 +364,14 @@ fun ScheduleScreen(
                         }
                     },
                     actions = {
+                        // [v191] 切换课表视图（合并 / 只看学生课表 / 只看班级课表）
+                        IconButton(onClick = { showViewSheet = true }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.List,
+                                contentDescription = "切换课表视图"
+                            )
+                        }
+
                         // [导出图片] 导出当前周课表
                         IconButton(
                             onClick = {
@@ -798,12 +810,18 @@ fun ScheduleScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            // [v191] 单表视图为空时给专门提示（构建层 S2「三种视图」第 4 条）
+                            val (emptyTitle, emptySubtitle) = when (uiState.scheduleView) {
+                                ScheduleView.STUDENT -> "学生课表里暂时没有课程" to "可切回合并视图查看，或点「同步」获取"
+                                ScheduleView.CLASS -> "班级课表里暂时没有课程" to "可切回合并视图查看，或点「同步」获取"
+                                ScheduleView.MERGED -> stringResource(R.string.no_courses_found) to stringResource(R.string.please_login)
+                            }
                             Text(
-                                text = stringResource(R.string.no_courses_found),
+                                text = emptyTitle,
                                 style = MaterialTheme.typography.bodyLarge
                             )
                             Text(
-                                text = stringResource(R.string.please_login),
+                                text = emptySubtitle,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -984,6 +1002,51 @@ fun ScheduleScreen(
                 logExportResult = null
             }
         )
+    }
+
+    // [v191] 三种视图底部菜单（构建层 S2「三种视图」第 2 条）
+    if (showViewSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showViewSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 24.dp)
+            ) {
+                Text(
+                    text = "选择课表视图",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
+                )
+                ScheduleView.entries.forEach { view ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                viewModel.onScheduleViewSelected(view)
+                                showViewSheet = false
+                            }
+                            .padding(horizontal = 24.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = view == uiState.scheduleView,
+                            onClick = {
+                                viewModel.onScheduleViewSelected(view)
+                                showViewSheet = false
+                            }
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = view.menuLabel,
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    }
+                }
+            }
+        }
     }
 
     // [v120] 课程数据导出对话框

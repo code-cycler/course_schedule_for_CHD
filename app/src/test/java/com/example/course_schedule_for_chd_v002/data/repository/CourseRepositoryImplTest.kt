@@ -8,8 +8,10 @@ import com.example.course_schedule_for_chd_v002.data.remote.api.EamsApi.CourseTa
 import com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
 import com.example.course_schedule_for_chd_v002.data.remote.parser.TableStructureException
+import com.example.course_schedule_for_chd_v002.domain.merge.ArrangementFingerprint
 import com.example.course_schedule_for_chd_v002.domain.model.CourseSource
 import com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek
+import com.example.course_schedule_for_chd_v002.domain.model.ScheduleView
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
 import com.example.course_schedule_for_chd_v002.domain.repository.ReloginFailure
 import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
@@ -754,5 +756,57 @@ class CourseRepositoryImplTest {
 
         repository.fetchRemoteCoursesOnly(spring2026).getOrThrow()
         assertTrue(repository.classTableUnavailable.value.isEmpty())
+    }
+
+    // ================ [v191] 三种视图与取课口径（构建层 S2） ================
+
+    @Test
+    fun `getLocalSchedule and getCoursesByView enforce view rules and skip filtering`() = runTest {
+        val studentEntity = CourseEntity.fromDomainModel(studentCourse.toDomainModel().copy(source = CourseSource.STUDENT))
+        val bothEntity = CourseEntity.fromDomainModel(
+            TestDataFactory.createCourse(
+                id = 3, name = "大学物理", location = "C303", dayOfWeek = DayOfWeek.WEDNESDAY,
+                semester = spring2026,
+            ).copy(source = CourseSource.BOTH)
+        )
+        val classEntity = CourseEntity.fromDomainModel(classOnlyCourse.toDomainModel().copy(source = CourseSource.CLASS))
+        coEvery { courseDao.getBySemester(spring2026) } returns listOf(studentEntity, bothEntity, classEntity)
+        val skippedFp = ArrangementFingerprint.of(classEntity.toDomainModel())
+        coEvery { userPreferences.getSkippedArrangements(spring2026) } returns setOf(skippedFp)
+
+        assertEquals(listOf("高等数学", "大学物理"), repository.getLocalSchedule(spring2026).map { it.name })
+        assertEquals(listOf("高等数学", "大学物理"), repository.getCoursesByView(spring2026, ScheduleView.STUDENT).map { it.name })
+        assertEquals(listOf("大学物理", "专业导论"), repository.getCoursesByView(spring2026, ScheduleView.CLASS).map { it.name })
+        assertEquals(listOf("高等数学", "大学物理", "专业导论"), repository.getAllLocalCourses(spring2026).map { it.name })
+        assertEquals(
+            mapOf("高等数学" to setOf("A101"), "大学物理" to setOf("C303")),
+            repository.getCourseRoomUnion(spring2026)
+        )
+    }
+
+    @Test
+    fun `single table views do not read skipped preferences`() = runTest {
+        val classEntity = CourseEntity.fromDomainModel(classOnlyCourse.toDomainModel().copy(source = CourseSource.CLASS))
+        coEvery { courseDao.getBySemester(spring2026) } returns listOf(classEntity)
+
+        repository.getCoursesByView(spring2026, ScheduleView.STUDENT)
+        repository.getCoursesByView(spring2026, ScheduleView.CLASS)
+
+        coVerify(exactly = 0) { userPreferences.getSkippedArrangements(spring2026) }
+    }
+
+    @Test
+    fun `class table fallback still keeps a skipped local class course`() = runTest {
+        stubClassTableLookup()
+        stubStudentTableOk()
+        val classDomain = classOnlyCourse.toDomainModel().copy(source = CourseSource.CLASS)
+        coEvery { courseDao.getBySemester(spring2026) } returns listOf(CourseEntity.fromDomainModel(classDomain))
+        coEvery { userPreferences.getSkippedArrangements(spring2026) } returns setOf(ArrangementFingerprint.of(classDomain))
+        coEvery { eamsApi.getClassCourseTableHtml(classTableId, projectId, "242") } returns Result.success(refusedHtmls[0])
+
+        val remote = repository.fetchRemoteCoursesOnly(spring2026).getOrThrow()
+
+        assertFalse(remote.classTableFetched)
+        assertEquals(listOf("高等数学", "专业导论"), remote.courses.map { it.name })
     }
 }

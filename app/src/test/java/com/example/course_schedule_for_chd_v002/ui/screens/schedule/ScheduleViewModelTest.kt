@@ -6,8 +6,10 @@ import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.
 import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.SyncResult
 import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginEnrollment
 import com.example.course_schedule_for_chd_v002.domain.model.Course
+import com.example.course_schedule_for_chd_v002.domain.model.CourseSource
 import com.example.course_schedule_for_chd_v002.domain.model.CourseType
 import com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek
+import com.example.course_schedule_for_chd_v002.domain.model.ScheduleView
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
 import com.example.course_schedule_for_chd_v002.domain.repository.ReloginFailure
@@ -744,5 +746,77 @@ class ScheduleViewModelTest {
         assertEquals(CredentialPrompt.None, vm.credentialPrompt.prompt.value)
         coVerify(exactly = 1) { enrollment.decline() }
         assertFalse(vm.silentReloginEnabled.value)
+    }
+
+    // ================ [v191] 三种视图（构建层 S2） ================
+
+    @Test
+    fun `v191 默认合并视图；切到单表视图更新展示与副行，但不改统计与冲突缓存`() = runTest {
+        val studentCourse = TestDataFactory.createCourse(id = 1, name = "高等数学", credit = 4.0).copy(source = CourseSource.STUDENT)
+        val classCourse = TestDataFactory.createCourse(id = 2, name = "专业导论", credit = 2.0).copy(source = CourseSource.CLASS)
+        val merged = listOf(studentCourse, classCourse)
+        coEvery { repository.getLocalSchedule("2025-2026-2") } returns merged
+        coEvery { repository.getCoursesByView("2025-2026-2", ScheduleView.STUDENT) } returns listOf(studentCourse)
+        coEvery { repository.getCoursesByView("2025-2026-2", ScheduleView.CLASS) } returns listOf(classCourse)
+        val vm = ScheduleViewModel(
+            repository, userPreferences, "2025-2026-2", calendarSyncService,
+            traceStore = traceStore,
+            enrollment = enrollment,
+            defaultDispatcher = testDispatcher, ioDispatcher = testDispatcher,
+        )
+        advanceUntilIdle()
+
+        assertEquals(ScheduleView.MERGED, vm.uiState.value.scheduleView)
+        assertEquals(2, vm.uiState.value.courses.size)
+        assertEquals(6.0, vm.uiState.value.scheduleStats.totalCredits, 0.001)
+        assertNull(vm.uiState.value.getSubtitleText())
+
+        vm.onScheduleViewSelected(ScheduleView.CLASS)
+        advanceUntilIdle()
+
+        assertEquals(ScheduleView.CLASS, vm.uiState.value.scheduleView)
+        assertEquals(listOf("专业导论"), vm.uiState.value.courses.map { it.name })
+        assertEquals("班级课表", vm.uiState.value.getSubtitleText())
+        assertEquals(6.0, vm.uiState.value.scheduleStats.totalCredits, 0.001)
+        // 冲突缓存只应算在初始化合并视图时，切视图不能用单表课程覆写冲突缓存
+        coVerify(exactly = 1) { repository.precomputeAndCacheConflicts(merged, "2025-2026-2") }
+    }
+
+    @Test
+    fun `v191 副行在非当前周且非合并视图时同时显示周次与视图名`() {
+        val state = ScheduleUiState(
+            actualCurrentWeek = 5,
+            currentWeek = 3,
+            scheduleView = ScheduleView.STUDENT,
+        )
+        assertEquals("查看第3周 · 学生课表", state.getSubtitleText())
+    }
+
+    @Test
+    fun `v191 单表视图下同步系统日历仍使用合并视图口径`() = runTest {
+        val studentCourse = TestDataFactory.createCourse(id = 1, name = "高等数学").copy(source = CourseSource.STUDENT)
+        val classCourse = TestDataFactory.createCourse(id = 2, name = "专业导论").copy(source = CourseSource.CLASS)
+        val merged = listOf(studentCourse, classCourse)
+        coEvery { repository.getLocalSchedule("2025-2026-2") } returns merged
+        coEvery { repository.getCoursesByView("2025-2026-2", ScheduleView.STUDENT) } returns listOf(studentCourse)
+        coEvery { userPreferences.getSemesterStartDateOnce() } returns "2026-02-23"
+        coEvery { calendarSyncService.syncCoursesToCalendar(any(), any(), any(), any()) } returns
+            CalendarSyncService.Companion.SyncResult(successCount = 2, failCount = 0, reminderCount = 0, earlyMorningCount = 0)
+        val vm = ScheduleViewModel(
+            repository, userPreferences, "2025-2026-2", calendarSyncService,
+            traceStore = traceStore,
+            enrollment = enrollment,
+            defaultDispatcher = testDispatcher, ioDispatcher = testDispatcher,
+        )
+        advanceUntilIdle()
+
+        vm.onScheduleViewSelected(ScheduleView.STUDENT)
+        advanceUntilIdle()
+        vm.syncToCalendar()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            calendarSyncService.syncCoursesToCalendar(merged, "2026-02-23", any(), any())
+        }
     }
 }

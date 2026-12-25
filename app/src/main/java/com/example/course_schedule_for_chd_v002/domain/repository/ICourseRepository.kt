@@ -1,6 +1,7 @@
 package com.example.course_schedule_for_chd_v002.domain.repository
 
 import com.example.course_schedule_for_chd_v002.domain.model.Course
+import com.example.course_schedule_for_chd_v002.domain.model.ScheduleView
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
 import kotlinx.coroutines.flow.StateFlow
 
@@ -59,7 +60,22 @@ interface ICourseRepository {
      */
     suspend fun parseTableObjectToCourses(tableJson: String, semester: String): Result<List<Course>>
 
+    /**
+     * [v191] 取本地课表，口径等于合并视图里显示的课（过滤掉标了「不上」的安排）。
+     * 日历同步、课表统计、冲突检测和签到辅助经它读到的课都按这个口径走（契约层 §2.4 第 4 条）
+     */
     suspend fun getLocalSchedule(semester: String): List<Course>
+
+    /**
+     * [v191] 按视图取本地课表（契约层 §2.4 第 2 条）：
+     * 合并视图过滤「不上」；学生课表与班级课表两个单表视图不过滤「不上」
+     */
+    suspend fun getCoursesByView(semester: String, view: ScheduleView): List<Course>
+
+    /**
+     * [v191] 不过滤地取某学期本地全部课程记录，给差异比较与「班级课表取不到时本地顶上」用
+     */
+    suspend fun getAllLocalCourses(semester: String): List<Course>
     suspend fun saveSchedule(courses: List<Course>)
     suspend fun deleteSchedule(semester: String)
     suspend fun clearAllSchedules()

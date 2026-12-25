@@ -8,8 +8,10 @@ import com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
 import com.example.course_schedule_for_chd_v002.data.remote.parser.TableStructureException
 import com.example.course_schedule_for_chd_v002.domain.merge.CourseMerger
+import com.example.course_schedule_for_chd_v002.domain.merge.ScheduleViewFilter
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.CourseSource
+import com.example.course_schedule_for_chd_v002.domain.model.ScheduleView
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
 import com.example.course_schedule_for_chd_v002.domain.repository.CourseTableResponseClassifier
 import com.example.course_schedule_for_chd_v002.domain.repository.CourseTableResponseKind
@@ -269,11 +271,32 @@ class CourseRepositoryImpl(
     }
 
     /**
-     * 获取本地课表
+     * [v191] 获取本地课表，口径等于合并视图里显示的课（过滤掉标了「不上」的安排）
      * @param semester 学期标识
      * @return 课程列表
      */
     override suspend fun getLocalSchedule(semester: String): List<Course> {
+        return getCoursesByView(semester, ScheduleView.MERGED)
+    }
+
+    /**
+     * [v191] 按视图取本地课表（dual-table-drawer-onboarding 契约层 §2.4 第 2 条）
+     * 只有合并视图读「不上」记录并过滤；单表视图不读偏好、不过滤
+     */
+    override suspend fun getCoursesByView(semester: String, view: ScheduleView): List<Course> {
+        val all = getAllLocalCourses(semester)
+        val skipped = if (view == ScheduleView.MERGED) {
+            userPreferences.getSkippedArrangements(semester)
+        } else {
+            emptySet()
+        }
+        return ScheduleViewFilter.filter(all, view, skipped)
+    }
+
+    /**
+     * [v191] 不过滤地取某学期全部本地课程记录，给差异比较与「班级课表取不到时本地顶上」用
+     */
+    override suspend fun getAllLocalCourses(semester: String): List<Course> {
         return courseDao.getBySemester(semester).map { it.toDomainModel() }
     }
 
@@ -523,9 +546,8 @@ class CourseRepositoryImpl(
      * 与学生课表合并。本地一条都没有，就只剩学生课表
      */
     private suspend fun keepLocalClassTable(studentEntities: List<CourseEntity>, semester: String): List<CourseEntity> {
-        // 〔F057 待改〕取课函数的口径改成合并视图里显示的课之后，这里要换成不过滤的那个
-        val localClassSide = courseDao.getBySemester(semester)
-            .map { it.toDomainModel() }
+        // [v191] 用不过滤的取课函数：标了「不上」的班级来源记录同样要参与顶替，不能被滤掉
+        val localClassSide = getAllLocalCourses(semester)
             .filter { it.source == CourseSource.CLASS || it.source == CourseSource.BOTH }
         if (localClassSide.isEmpty()) return studentEntities
         val merged = CourseMerger.merge(
@@ -587,7 +609,9 @@ class CourseRepositoryImpl(
      * @param semester 学期标识
      * @return JSON 字符串
      */
-    override suspend fun exportScheduleToJson(semester: String): String {        val courses = getLocalSchedule(semester)
+    override suspend fun exportScheduleToJson(semester: String): String {
+        // 〔F060 待核对〕这里走 getLocalSchedule（合并视图口径）；A1/A9 导出验收前确认是否改用 getAllLocalCourses
+        val courses = getLocalSchedule(semester)
         return JsonUtils.exportCoursesToJson(courses)
     }
 
@@ -756,8 +780,8 @@ class CourseRepositoryImpl(
      * 供课程下拉预填（B4）与触发匹配回退（LocationSelection fallbackRooms）。
      */
     override suspend fun getCourseRoomUnion(semester: String): Map<String, Set<String>> {
-        return courseDao.getBySemester(semester)
-            .map { it.toDomainModel() }
+        // [v191] 经合并视图口径读课表，签到辅助不各自改（契约层 §2.4 第 4 条）
+        return getLocalSchedule(semester)
             .groupBy({ it.name }, { it.rooms })
             .mapValues { (_, roomsList) -> roomsList.flatten().toSet() }
     }

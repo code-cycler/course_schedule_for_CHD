@@ -4,6 +4,7 @@ import com.example.course_schedule_for_chd_v002.domain.model.Campus
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.CourseType
 import com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek
+import com.example.course_schedule_for_chd_v002.domain.model.ScheduleView
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import com.example.course_schedule_for_chd_v002.util.ScheduleDiff
@@ -85,6 +86,10 @@ data class ScheduleUiState(
     /** 课表页顶部的「班级课表没取到」横幅要不要显示。这次同步没取到、且用户没关过才显示 */
     val classTableUnavailable: Boolean = false,
 
+    // ================ [v191] 三种视图（dual-table-drawer-onboarding 契约层 §2.4） ================
+    /** 当前课表视图：合并、只看学生课表、只看班级课表。每次启动回到合并，不持久化 */
+    val scheduleView: ScheduleView = ScheduleView.MERGED,
+
     // 日历同步状态
     val calendarSyncState: CalendarSyncState = CalendarSyncState.Idle,
 
@@ -123,11 +128,14 @@ data class ScheduleUiState(
     }
 
     fun getSubtitleText(): String? {
-        return if (actualCurrentWeek != null && currentWeek != actualCurrentWeek) {
+        val weekPart = if (actualCurrentWeek != null && currentWeek != actualCurrentWeek) {
             "查看第${currentWeek}周"
         } else {
             null
         }
+        // [v191] 当前不是合并视图时，副行带上视图名（构建层 S2「三种视图」第 2 条）
+        val viewPart = if (scheduleView != ScheduleView.MERGED) scheduleView.displayLabel else null
+        return listOfNotNull(weekPart, viewPart).joinToString(" · ").ifEmpty { null }
     }
 
     fun hasConflict(course: Course): Boolean {
