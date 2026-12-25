@@ -2,6 +2,12 @@
 
 > 来自 [docs/retro/checkin-assist_v1.md](docs/retro/checkin-assist_v1.md) 的行动项。格式：问题 → 行动 → 核验时机。
 
+## 双课表、侧边栏精简与首次引导（design 2026-12-26，feature `dual-table-drawer-onboarding`，见 [L0](harness/design/dual-table-drawer-onboarding/L0-vision-dual-table-drawer-onboarding.md) · [L1](harness/design/dual-table-drawer-onboarding/L1-contract-dual-table-drawer-onboarding.md) · [ADR-0018](docs/adr/0018-dual-timetable-merge.md)）
+
+- [x] **目标层与契约层落盘**（2026-12-26）。轻量模式加小波直问：四波十题定目标，探测后加一题定合并规则；契约层一波三题加十二条默认。决策记录 0018 与术语表三条已写。——核验：目标层验收 A1 至 C4 与回归 R1 至 R3 是后续唯一口径；契约层 §2 标 🔒 的条目是构建层硬约束。
+- [ ] **实现第一步先验证班级课表请求**。登录后逐样去掉请求头各发一次，固定请求头再减参数，定下能取到班级课表的最小写法。验不出就按契约层 §2.1 的全套写法实现。——核验：三种请求头里哪一样必需、最简参数行不行，两条未验证假设销账。
+- [ ] **文档修订与截图排在界面定稿之后**。侧边栏要改成目录，日历同步要挪进独立页，现在截图会作废。README 过时内容的修订同批做。——核验：实现收尾后启动，见下方「README 更新」一节。
+
 ## 借鉴 MyCHU 改进与签到收缩（design 2026-12-18，feature `mychu-lessons`，见 [L0](harness/design/mychu-lessons/L0-vision-mychu-lessons.md) · [ADR-0015](docs/adr/0015-checkin-scope-freeze.md) · [ADR-0016](docs/adr/0016-silent-relogin-launch.md)）
 
 - [x] **目标层问卷处理与落盘**（2026-12-18）。主清单 10 条全采纳，批量区 7 条整包采纳。影子意见改采 7 处，盲点纳入 3 处。静默重登经裁决面板定为「做，默认开启」。已落盘：目标层文档、两份决策记录、未决清单、术语表。——核验：L0 验收 A1–C5 作为后续唯一口径。
@@ -56,7 +62,7 @@
 
 ## README 更新（design 2026-09-01，轻量模式）
 
-- [ ] **补「快速上手」章节截图**：README 中 6 处「📷 截图待补」占位（登录页 / 课表主界面 / 课程详情与编辑面板 / 学期选择器与新学期横幅 / 设置抽屉日历同步区 / 章首总占位），真机截图后替换占位标记。——核验：README 中 grep 不到「截图待补」。
+- [ ] **补「快速上手」章节截图**：README 中 6 处「📷 截图待补」占位（登录页 / 课表主界面 / 课程详情与编辑面板 / 学期选择器与新学期横幅 / 设置抽屉日历同步区 / 章首总占位），真机截图后替换占位标记。——核验：README 中 grep 不到「截图待补」。〔2026-12-26 加注：排在「双课表、侧边栏与首次引导」界面定稿之后。侧边栏要改成目录，日历同步要挪进独立页，现在截图会作废。见[目标层文档](harness/design/dual-table-drawer-onboarding/L0-vision-dual-table-drawer-onboarding.md)的「明确不做」。README 过时内容的修订也排在那之后〕
 
 ## 签到辅助
 
