@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -31,15 +32,17 @@ import org.koin.compose.koinInject
  * [v168] 开发者选项末尾的调试维护区（构建层 S1 丙、丁；这一份是调试包）。
  * 正式包那份是同名的空函数，见 release 源集。
  *
- * 六个按钮：换票链探测、清除教务登录态、清除畅课登录态、立即自检一次、制造挂起现场、改坏畅课凭据。
- * 探测的屏幕只显示每一跳的序号、域名、状态码，加终态。四个维护动作点了直接执行。
+ * 七个按钮：换票链探测、清除教务登录态、清除畅课登录态、立即自检一次、制造挂起现场、改坏畅课凭据、发一条测试失效提醒。
+ * 探测的屏幕只显示每一跳的序号、域名、状态码，加终态。六个维护动作点了直接执行。
  * [v177] 「制造挂起现场」只写挂起标记，用来看课表页顶部的「登录已过期」轻提示（构建层 S3a）。
+ * [v184] 「发一条测试失效提醒」只发通知，用来看提醒点开到不到连接页（构建层 S3b、S4）。
  */
 @Composable
 fun DeveloperMaintenanceSection() {
     val prefs = koinInject<UserPreferences>()
     val cookieManager = koinInject<CookieManager>()
     val poller = koinInject<TronClassPoller>()
+    val context = LocalContext.current
     val maintenance = remember {
         DebugMaintenance(
             prefs = prefs,
@@ -53,7 +56,7 @@ fun DeveloperMaintenanceSection() {
     var message by remember { mutableStateOf<String?>(null) }
     val hops = remember { mutableStateListOf<TicketChainProbe.Hop>() }
 
-    // 一件事做完之前六个按钮都点不动
+    // 一件事做完之前七个按钮都点不动
     fun run(action: suspend () -> String) {
         if (busy) return
         busy = true
@@ -136,6 +139,13 @@ fun DeveloperMaintenanceSection() {
             enabled = !busy,
             modifier = Modifier.fillMaxWidth()
         ) { Text("改坏畅课凭据") }
+        Spacer(Modifier.height(8.dp))
+        // [v184] 看「畅课登录已失效」提醒点开到不到连接页（构建层 S3b、S4）
+        OutlinedButton(
+            onClick = { run { maintenance.postTestExpiryReminder(context) } },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("发一条测试失效提醒") }
         message?.let { text ->
             Spacer(Modifier.height(8.dp))
             Text(text = text, style = MaterialTheme.typography.bodySmall)

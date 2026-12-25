@@ -1,7 +1,9 @@
 package com.example.course_schedule_for_chd_v002.service.checkin.maintenance
 
+import android.content.Context
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
 import com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager
+import com.example.course_schedule_for_chd_v002.service.checkin.CheckInGuidance
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassPollResult
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassPoller
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.selfTestText
@@ -28,6 +30,7 @@ import org.junit.Test
  * 守的是构建层写死的边界：三个动作只清凭据、制造过期现场，**不直接触发静默重登**。
  * [v177] 第四个「制造挂起现场」只写挂起标记，同属制造现场，一样不触发重登。
  * [v178] 第五个「改坏畅课凭据」只把偏好里的畅课凭据换成固定假值，用来造「凭据还在、已被拒」的现场。
+ * [v184] 第六个「发一条测试失效提醒」只发一条通知，同样不触发重登，也不碰「同一次失效只提醒一次」的标记。
  * 本类的依赖里没有凭据存储，也没有重登协调器，所以从构造上就触发不了。
  * 这里的断言把「不得越过的东西」逐项钉住：已登录标记、密码密文、静默重登的开关与记录、轮询开关。
  * 测试数据全是假的。
@@ -356,5 +359,64 @@ class DebugMaintenanceTest {
                 assertFalse("$message 里出现了「$it」", message.contains(it))
             }
         }
+    }
+
+    // ================ [v184] 发一条测试失效提醒 ================
+
+    @Test
+    fun `v184 the test expiry reminder waits for the delay then posts once and touches nothing else`() = runTest {
+        // 只发通知：不动凭据，不触发重登，也不碰「同一次失效只提醒一次」的标记
+        val context = mockk<Context>()
+        val posted = mutableListOf<Context>()
+        val scheduled = mutableListOf<Pair<Long, () -> Unit>>()
+        val poster = DebugMaintenance(
+            prefs = prefs,
+            cookieManager = cookieManager,
+            webViewCookies = webViewCookies,
+            poller = { poller },
+            postExpiryReminder = { posted += it },
+            schedule = { delayMs, action -> scheduled += delayMs to action },
+            mainDispatcher = Dispatchers.Unconfined,
+            ioDispatcher = Dispatchers.Unconfined
+        )
+
+        val text = poster.postTestExpiryReminder(context)
+
+        // 按下去的那一刻还没发：只排了一件事，留出按电源键息屏的时间
+        assertTrue(posted.isEmpty())
+        assertEquals(listOf(DebugMaintenance.TEST_REMINDER_DELAY_MS), scheduled.map { it.first })
+        assertEquals(emptyList<String>(), loggedMessages())
+
+        // 时间到了才发，而且只发一次
+        scheduled.single().second.invoke()
+        assertEquals(listOf(context), posted)
+        assertTrue(text.contains(CheckInGuidance.SESSION_EXPIRED_TITLE))
+        assertTrue(text.contains("${DebugMaintenance.TEST_REMINDER_DELAY_MS / 1000} 秒后"))
+        verifyForbiddenThingsUntouched()
+        coVerify(exactly = 0) { prefs.saveTronClassExpiryNotified(any()) }
+        coVerify(exactly = 0) { prefs.clearTronClassCredential() }
+        coVerify(exactly = 0) { prefs.clearTronClassConnection() }
+        coVerify(exactly = 0) { poller.pollOnce() }
+        assertEquals(listOf("已发测试失效提醒"), loggedMessages())
+    }
+
+    @Test
+    fun `v184 the test expiry reminder text says it is only a reminder`() = runTest {
+        val poster = DebugMaintenance(
+            prefs = prefs,
+            cookieManager = cookieManager,
+            webViewCookies = webViewCookies,
+            poller = { poller },
+            postExpiryReminder = {},
+            schedule = { _, _ -> },
+            mainDispatcher = Dispatchers.Unconfined,
+            ioDispatcher = Dispatchers.Unconfined
+        )
+
+        val text = poster.postTestExpiryReminder(mockk())
+
+        assertTrue(text.contains("只发提醒"))
+        assertTrue(text.contains("不改「已提醒」标记"))
+        assertTrue(text.contains("全屏页"))
     }
 }

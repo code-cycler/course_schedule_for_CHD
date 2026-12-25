@@ -1,8 +1,12 @@
 package com.example.course_schedule_for_chd_v002.service.checkin.maintenance
 
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
 import com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager
 import com.example.course_schedule_for_chd_v002.data.repository.SuspendReason
+import com.example.course_schedule_for_chd_v002.service.checkin.CheckInGuidance
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassPoller
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.selfTestText
 import com.example.course_schedule_for_chd_v002.service.checkin.reconnect.TicketChainProbe
@@ -33,6 +37,9 @@ internal const val BROKEN_TRONCLASS_CREDENTIAL = "session=FAKE-BROKEN-CREDENTIAL
  * - [v177] 制造挂起现场：只写静默重登的挂起标记，课表页顶部的轻提示据此出现。同样不触发重登。
  * - [v178] 改坏畅课凭据：把偏好里的畅课凭据换成固定假值，域名保留。用来造「凭据还在、但已被拒」的现场，
  *   看畅课登录失效提醒。只改偏好里的凭据，不碰别的。
+ * - [v184] 发一条测试失效提醒：走正式路径同一个发提醒函数，文案、通知号、目标页都一样。用来在真机上看
+ *   「点开到连接页」的横幅与全屏两条路。系统只在发通知的那一刻息屏或锁屏才直接拉起全屏页，而点按钮必须亮屏，
+ *   所以延后 15 秒发，留出按电源键息屏的时间。只发通知：不动凭据，不触发重登，也不碰「同一次失效只提醒一次」的标记。
  *
  * 日志只记数量与类别，不记任何登录态的内容。
  */
@@ -43,6 +50,11 @@ class DebugMaintenance(
     /** 网页控件的登录态存储 */
     private val webViewCookies: WebViewCookieStore,
     private val poller: () -> TronClassPoller,
+    /** [v184] 发失效提醒的那一步，单测换成不碰系统通知的替身 */
+    private val postExpiryReminder: (Context) -> Unit = { CheckInGuidance.postSessionExpired(it) },
+    /** [v184] 延后做一件事，单测换成只记不跑的替身 */
+    private val schedule: (delayMs: Long, action: () -> Unit) -> Unit =
+        { delayMs, action -> Handler(Looper.getMainLooper()).postDelayed(action, delayMs) },
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
@@ -145,6 +157,28 @@ class DebugMaintenance(
         // 只记类别。文案里的请求失败详情可能带服务器的回应片段，不进日志
         AppLogger.i(TAG, "立即自检 ${result.javaClass.simpleName}")
         return result.selfTestText()
+    }
+
+    /**
+     * [v184] 发一条测试失效提醒：走正式路径同一个函数，文案、通知号、目标页都一样。
+     * 用来在真机上看「点开到连接页」的横幅与全屏两条路。
+     * 延后 [TEST_REMINDER_DELAY_MS] 才发：系统只在发通知的那一刻息屏或锁屏才直接拉起全屏页，
+     * 而点按钮必须亮屏，所以留出按电源键息屏的时间。
+     * 只发通知。不动凭据，不触发重登，也不碰「同一次失效只提醒一次」的标记
+     * @return 屏幕上显示的文案
+     */
+    fun postTestExpiryReminder(context: Context): String {
+        schedule(TEST_REMINDER_DELAY_MS) {
+            postExpiryReminder(context)
+            AppLogger.i(TAG, "已发测试失效提醒")
+        }
+        return "${TEST_REMINDER_DELAY_MS / 1000} 秒后发一条测试用的「${CheckInGuidance.SESSION_EXPIRED_TITLE}」提醒。" +
+            "点开应到畅课连接页；想看全屏页，这段时间内按电源键息屏。只发提醒，不动凭据，不改「已提醒」标记"
+    }
+
+    companion object {
+        /** 测试失效提醒延后多久发，毫秒 */
+        const val TEST_REMINDER_DELAY_MS = 15_000L
     }
 }
 
