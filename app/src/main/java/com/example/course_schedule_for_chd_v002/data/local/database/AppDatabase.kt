@@ -11,8 +11,12 @@ import com.example.course_schedule_for_chd_v002.data.local.database.entity.Check
 import com.example.course_schedule_for_chd_v002.data.local.database.entity.CheckInLocationEntity
 import com.example.course_schedule_for_chd_v002.data.local.database.entity.CourseEntity
 import com.example.course_schedule_for_chd_v002.domain.model.CheckInLocation
+import com.example.course_schedule_for_chd_v002.domain.model.Course
+import com.example.course_schedule_for_chd_v002.domain.model.CourseType
+import com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import com.example.course_schedule_for_chd_v002.util.CheckInLocationBackup
+import com.example.course_schedule_for_chd_v002.util.JsonUtils
 import com.example.course_schedule_for_chd_v002.util.RoomsJson
 import java.io.File
 
@@ -22,7 +26,8 @@ import java.io.File
  */
 @Database(
     entities = [CourseEntity::class, CheckInLocationEntity::class, CheckInHistoryEntity::class],
-    version = 5,
+    // [v185] 5 → 6：courses 表加「来源」列，见 [createMigration56]
+    version = 6,
     // [v161] 导出数据库结构到 app/schemas 并入库（契约层 §2.5「数据库结构一致」）。
     // 装机前检查第六查核对它与入库的那份逐字相同；数据库相关文件只允许在主源集
     exportSchema = true
@@ -345,6 +350,65 @@ abstract class AppDatabase : RoomDatabase() {
         )
 
         /**
+         * [v185] 5 → 6：courses 表加「来源」列（dual-table-drawer-onboarding 契约层 §2.6）。
+         *
+         * 改动语句只有一条 [MIGRATION_5_6_ALTER_COURSE_SOURCE_SQL]：加一列 source，文本，非空，
+         * 默认 student。升级前的全部课程记录都来自学生课表（应用此前只读页面默认的那张表），
+         * 迁移后来源如实记为学生课表，一条不丢。
+         *
+         * 迁移前先备份课程表，沿用 2→3、3→4、4→5 的纪律（用户数据零损失兜底）。课程表里有
+         * 用户手动添加、编辑过的记录，不可再生。备份文件是导出格式，可用「导入课程数据」恢复。
+         * 备份失败不阻塞迁移：加列在 Room 事务内。
+         *
+         * 测试分两层：SQL 形态锚定在 JVM 单测；真跑一遍在仪器测试（项目无 room-testing，
+         * 纯 JVM 起不了内存 SQLite，取舍同 4→5）。
+         */
+        fun createMigration56(appContext: Context): Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // ① 迁移前备份
+                runCatching {
+                    val rows = mutableListOf<Course>()
+                    db.query(
+                        "SELECT id, name, teacher, location, dayOfWeek, startWeek, endWeek, startNode, endNode, courseType, credit, remark, semester FROM courses"
+                    ).use { cursor ->
+                        while (cursor.moveToNext()) {
+                            rows += Course(
+                                id = cursor.getLong(0),
+                                name = cursor.getString(1),
+                                teacher = cursor.getString(2),
+                                location = cursor.getString(3),
+                                dayOfWeek = DayOfWeek.fromValue(cursor.getInt(4)),
+                                startWeek = cursor.getInt(5),
+                                endWeek = cursor.getInt(6),
+                                startNode = cursor.getInt(7),
+                                endNode = cursor.getInt(8),
+                                courseType = CourseType.fromString(cursor.getString(9)),
+                                credit = cursor.getDouble(10),
+                                remark = cursor.getString(11),
+                                semester = cursor.getString(12)
+                            )
+                        }
+                    }
+                    val file = File(
+                        File(appContext.filesDir, "backup").apply { mkdirs() },
+                        "courses_v5_${System.currentTimeMillis()}.json"
+                    )
+                    file.writeText(JsonUtils.exportCoursesToJson(rows))
+                    AppLogger.i(TAG, "[v185] 迁移前备份完成: ${file.name}（${rows.size} 条）")
+                }.onFailure {
+                    AppLogger.e(TAG, "[v185] 迁移前备份失败（继续迁移，加列在 Room 事务内）: ${it.message}")
+                }
+
+                // ② 加列（唯一的改动语句）
+                db.execSQL(MIGRATION_5_6_ALTER_COURSE_SOURCE_SQL)
+            }
+        }
+
+        /** [v185] courses 加列 SQL（与 CourseEntity.source 的列定义对齐：TEXT、NOT NULL、默认 student） */
+        internal val MIGRATION_5_6_ALTER_COURSE_SOURCE_SQL =
+            "ALTER TABLE `courses` ADD COLUMN `source` TEXT NOT NULL DEFAULT 'student'"
+
+        /**
          * [优化] 数据库 Migration 列表
          * 当 schema 变更时，在此添加正式 Migration 而非销毁数据
          */
@@ -352,7 +416,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_1_2,
             createMigration23(context.applicationContext),
             createMigration34(context.applicationContext),
-            createMigration45(context.applicationContext)
+            createMigration45(context.applicationContext),
+            createMigration56(context.applicationContext)
         )
 
         /**

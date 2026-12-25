@@ -22,7 +22,10 @@ data class Course(
     val courseType: CourseType,
     val credit: Double,
     val remark: String = "",
-    val semester: String
+    val semester: String,
+    // [v185] 来源：学生课表 / 班级课表 / 两张表都有，见 CourseSource。加在末尾并带默认值，既有调用点不用改；
+    // 手动新增的课程不传它，自然记为学生课表（契约层 §2.2 第 7 条）
+    val source: CourseSource = CourseSource.DEFAULT
 ) {
     /**
      * 获取周次范围
