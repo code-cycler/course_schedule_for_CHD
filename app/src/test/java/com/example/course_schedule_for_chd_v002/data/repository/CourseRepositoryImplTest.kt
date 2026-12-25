@@ -809,4 +809,27 @@ class CourseRepositoryImplTest {
         assertFalse(remote.classTableFetched)
         assertEquals(listOf("高等数学", "专业导论"), remote.courses.map { it.name })
     }
+
+    // ================ [v192] 「不上」记录的两处清除（构建层 S2，待人逐行审查） ================
+
+    @Test
+    fun `deleteSchedule clears skipped arrangements for that semester only`() = runTest {
+        coEvery { courseDao.deleteBySemester(spring2026) } just Runs
+
+        repository.deleteSchedule(spring2026)
+
+        coVerify(exactly = 1) { courseDao.deleteBySemester(spring2026) }
+        coVerify(exactly = 1) { userPreferences.clearSkippedArrangements(spring2026) }
+        coVerify(exactly = 0) { userPreferences.clearAllSkippedArrangements() }
+    }
+
+    @Test
+    fun `clearAllSchedules clears all skipped arrangements`() = runTest {
+        coEvery { courseDao.deleteAll() } just Runs
+
+        repository.clearAllSchedules()
+
+        coVerify(exactly = 1) { courseDao.deleteAll() }
+        coVerify(exactly = 1) { userPreferences.clearAllSkippedArrangements() }
+    }
 }

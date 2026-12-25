@@ -686,6 +686,7 @@ private fun CourseCardInternal(
                 // [v124] 课程卡无障碍描述（原卡片无 contentDescription，读屏无法读出课程）
                 contentDescription = buildString {
                     append(course.name)
+                    if (course.showClassBadge) append("，班级课表")
                     if (course.location.isNotBlank()) append("，${course.location}")
                     append("，第${course.startNode}至${course.endNode}节")
                     if (hasConflict) append("，存在时间冲突")
@@ -706,11 +707,12 @@ private fun CourseCardInternal(
         val textAlpha = if (isWaterCourse) 0.7f else 1.0f
 
         Box(modifier = Modifier.fillMaxSize()) {
-            // 课程名称 - 上方区域
+            // 课程名称 - 上方区域（[v192] 右侧留出「班」字角标空间，避免重叠）
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(4.dp)
+                    .padding(end = if (course.showClassBadge) 14.dp else 0.dp)
             ) {
                 Row(
                     modifier = Modifier.weight(1f, fill = false),
@@ -731,6 +733,28 @@ private fun CourseCardInternal(
                         maxLines = 3,  // [v74] 改为三行
                         overflow = TextOverflow.Ellipsis,
                         color = Color.White.copy(alpha = textAlpha)  // [视觉优化]
+                    )
+                }
+            }
+
+            // [v192] 班级课表独有安排：卡片右上角加小字「班」（构建层 S2「班」字标记）
+            if (course.showClassBadge) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(2.dp)
+                        .background(
+                            color = Color.Black.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(3.dp)
+                        )
+                        .padding(horizontal = 2.dp, vertical = 0.dp)
+                ) {
+                    Text(
+                        text = "班",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 8.sp,
+                        lineHeight = 10.sp,
+                        color = Color.White.copy(alpha = textAlpha)
                     )
                 }
             }

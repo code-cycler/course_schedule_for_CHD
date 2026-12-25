@@ -5,6 +5,7 @@ import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore
 import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.Reason
 import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.SyncResult
 import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginEnrollment
+import com.example.course_schedule_for_chd_v002.domain.merge.ArrangementFingerprint
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.CourseSource
 import com.example.course_schedule_for_chd_v002.domain.model.CourseType
@@ -818,5 +819,42 @@ class ScheduleViewModelTest {
         coVerify(exactly = 1) {
             calendarSyncService.syncCoursesToCalendar(merged, "2026-02-23", any(), any())
         }
+    }
+
+    // ================ [v192] 「不上」开关（构建层 S2） ================
+
+    @Test
+    fun `v192 标「不上」存入指纹并刷新合并视图，再点一次取消并恢复`() = runTest {
+        val studentCourse = TestDataFactory.createCourse(id = 1, name = "高等数学", credit = 4.0).copy(source = CourseSource.STUDENT)
+        val classCourse = TestDataFactory.createCourse(id = 2, name = "专业导论", credit = 2.0).copy(source = CourseSource.CLASS)
+        val fp = ArrangementFingerprint.of(classCourse)
+        coEvery { userPreferences.getSkippedArrangements("2025-2026-2") } returns emptySet()
+        coEvery { repository.getLocalSchedule("2025-2026-2") } returnsMany listOf(
+            listOf(studentCourse, classCourse),
+            listOf(studentCourse),
+            listOf(studentCourse, classCourse),
+        )
+        val vm = ScheduleViewModel(
+            repository, userPreferences, "2025-2026-2", calendarSyncService,
+            traceStore = traceStore,
+            enrollment = enrollment,
+            defaultDispatcher = testDispatcher, ioDispatcher = testDispatcher,
+        )
+        advanceUntilIdle()
+
+        vm.toggleSkippedArrangement(classCourse)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { userPreferences.addSkippedArrangement(fp, "2025-2026-2") }
+        assertTrue(vm.uiState.value.isSkippedArrangement(classCourse))
+        assertEquals(listOf("高等数学"), vm.uiState.value.courses.map { it.name })
+        assertEquals(4.0, vm.uiState.value.scheduleStats.totalCredits, 0.001)
+
+        vm.toggleSkippedArrangement(classCourse)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { userPreferences.removeSkippedArrangement(fp, "2025-2026-2") }
+        assertFalse(vm.uiState.value.isSkippedArrangement(classCourse))
+        assertEquals(listOf("高等数学", "专业导论"), vm.uiState.value.courses.map { it.name })
     }
 }

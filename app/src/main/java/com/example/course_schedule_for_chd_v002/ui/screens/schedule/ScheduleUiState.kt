@@ -1,5 +1,6 @@
 package com.example.course_schedule_for_chd_v002.ui.screens.schedule
 
+import com.example.course_schedule_for_chd_v002.domain.merge.ArrangementFingerprint
 import com.example.course_schedule_for_chd_v002.domain.model.Campus
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.CourseType
@@ -90,6 +91,9 @@ data class ScheduleUiState(
     /** 当前课表视图：合并、只看学生课表、只看班级课表。每次启动回到合并，不持久化 */
     val scheduleView: ScheduleView = ScheduleView.MERGED,
 
+    // ================ [v192] 「不上」安排指纹集合（构建层 S2「班」字标记与「不上」） ================
+    val skippedFingerprints: Set<String> = emptySet(),
+
     // 日历同步状态
     val calendarSyncState: CalendarSyncState = CalendarSyncState.Idle,
 
@@ -113,6 +117,11 @@ data class ScheduleUiState(
 ) {
     fun isWaterCourse(courseName: String): Boolean {
         return courseName in waterCourseNames
+    }
+
+    /** [v192] 该安排在当前学期是否已标「不上」（按七字段指纹判断） */
+    fun isSkippedArrangement(course: Course): Boolean {
+        return ArrangementFingerprint.of(course) in skippedFingerprints
     }
 
     fun isViewingCurrentWeek(): Boolean {

@@ -149,6 +149,10 @@ data class Course(
      * @param other 另一门课程
      * @return 是否存在冲突
      */
+    /** [v192] 「班」字标记判定：仅来源为班级课表的记录带标记（契约层 §2.2 第 6 条） */
+    val showClassBadge: Boolean
+        get() = source == CourseSource.CLASS
+
     fun hasTimeConflict(other: Course): Boolean {
         // 不同星期不冲突
         if (dayOfWeek != other.dayOfWeek) return false

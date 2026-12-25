@@ -310,19 +310,20 @@ class CourseRepositoryImpl(
     }
 
     /**
-     * 删除课表
+     * 删除课表（[v192] 连带清掉该学期的「不上」记录，契约层 §2.3 第 5 条；待人逐行审查）
      * @param semester 学期标识
      */
     override suspend fun deleteSchedule(semester: String) {
         courseDao.deleteBySemester(semester)
+        userPreferences.clearSkippedArrangements(semester)
     }
 
     /**
-     * 获取所有学期
-     * @return 学期列表
+     * 清除所有课表数据（[v192] 连带清掉全部「不上」记录，契约层 §2.3 第 5 条；待人逐行审查）
      */
     override suspend fun clearAllSchedules() {
         courseDao.deleteAll()
+        userPreferences.clearAllSkippedArrangements()
     }
 
     override suspend fun getAllSemesters(): List<String> {

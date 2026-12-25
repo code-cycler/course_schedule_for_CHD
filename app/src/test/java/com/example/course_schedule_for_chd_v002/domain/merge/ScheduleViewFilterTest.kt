@@ -69,4 +69,11 @@ class ScheduleViewFilterTest {
             assertTrue(ScheduleViewFilter.filter(emptyList(), view, setOf("any")).isEmpty())
         }
     }
+
+    @Test
+    fun `v192 only class-only courses show the class badge`() {
+        assertEquals(false, studentOnly.showClassBadge)
+        assertEquals(false, bothSources.showClassBadge)
+        assertEquals(true, classOnly.showClassBadge)
+    }
 }

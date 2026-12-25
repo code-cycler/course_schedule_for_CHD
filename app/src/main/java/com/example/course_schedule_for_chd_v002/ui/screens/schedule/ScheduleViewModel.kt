@@ -9,6 +9,7 @@ import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.
 import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.SyncResult
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
 import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginEnrollment
+import com.example.course_schedule_for_chd_v002.domain.merge.ArrangementFingerprint
 import com.example.course_schedule_for_chd_v002.domain.model.Campus
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.ReminderSettings
@@ -418,7 +419,8 @@ class ScheduleViewModel(
             AppLogger.i("CHD_CurrentWeek", "[Step5] 今天是: $todayDayOfWeek")
 
             val waterCourses = userPreferences.getWaterCoursesForSemester(semester)
-            AppLogger.d("ScheduleViewModel", "水课数量: ${waterCourses.size}")
+            val skippedFingerprints = userPreferences.getSkippedArrangements(semester)
+            AppLogger.d("ScheduleViewModel", "水课数量: ${waterCourses.size}, 不上数量: ${skippedFingerprints.size}")
 
             val savedCurrentWeek = userPreferences.getCurrentWeekOnce()
             val initialWeek = when {
@@ -490,6 +492,7 @@ class ScheduleViewModel(
                     todayDayOfWeek = todayDayOfWeek,
                     weekStartDate = weekStartDate,
                     waterCourseNames = waterCourses,
+                    skippedFingerprints = skippedFingerprints,
                     allSemesters = allSemesters,
                     displayCourses = initialDisplayCourses,
                     coursesByWeek = initialCoursesByWeek,
@@ -696,6 +699,62 @@ class ScheduleViewModel(
                 _uiState.update {
                     it.copy(waterCourseNames = it.waterCourseNames + courseName)
                 }
+            }
+        }
+    }
+
+    /**
+     * [v192] 切换某条安排的「不上」标记（按七字段指纹存入偏好，不删数据库行）。
+     * 合并视图里会立即隐藏或恢复该安排，单表视图照常显示；冲突缓存与统计同步按合并视图重算
+     */
+    fun toggleSkippedArrangement(course: Course) {
+        viewModelScope.launch {
+            val fingerprint = ArrangementFingerprint.of(course)
+            val isSkipped = fingerprint in _uiState.value.skippedFingerprints
+            if (isSkipped) {
+                userPreferences.removeSkippedArrangement(fingerprint, semester)
+            } else {
+                userPreferences.addSkippedArrangement(fingerprint, semester)
+            }
+            val updatedSkipped = if (isSkipped) {
+                _uiState.value.skippedFingerprints - fingerprint
+            } else {
+                _uiState.value.skippedFingerprints + fingerprint
+            }
+            val mergedCourses = repository.getLocalSchedule(semester)
+            val currentView = _uiState.value.scheduleView
+            val displaySource = if (currentView == ScheduleView.MERGED) {
+                mergedCourses
+            } else {
+                repository.getCoursesByView(semester, currentView)
+            }
+            val maxWeek = findMaxWeekWithCourse(displaySource)
+            val targetWeek = _uiState.value.currentWeek.coerceIn(1, maxWeek)
+            if (mergedCourses.isNotEmpty()) {
+                withContext(defaultDispatcher) {
+                    repository.precomputeAndCacheConflicts(mergedCourses, semester)
+                }
+            }
+            val conflicts = repository.getConflictsForWeek(semester, targetWeek) ?: emptySet()
+            val (displayCourses, coursesByWeek) = withContext(defaultDispatcher) {
+                val display = displaySource.filter { it.isWeekInRange(targetWeek) }
+                val byWeek = (1..maxWeek).associateWith { week ->
+                    displaySource.filter { it.isWeekInRange(week) }
+                }
+                display to byWeek
+            }
+            val stats = ScheduleStatsCalculator.calculate(mergedCourses, _uiState.value.waterCourseNames)
+            _uiState.update {
+                it.copy(
+                    skippedFingerprints = updatedSkipped,
+                    courses = displaySource,
+                    maxWeeks = maxWeek,
+                    currentWeek = targetWeek,
+                    conflictingCourseIds = conflicts,
+                    displayCourses = displayCourses,
+                    coursesByWeek = coursesByWeek,
+                    scheduleStats = stats,
+                )
             }
         }
     }

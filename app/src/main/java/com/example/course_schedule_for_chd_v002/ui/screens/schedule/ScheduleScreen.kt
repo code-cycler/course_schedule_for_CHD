@@ -940,8 +940,10 @@ fun ScheduleScreen(
         CourseDetailDialog(
             course = course,
             isWaterCourse = uiState.isWaterCourse(course.name),
+            isSkipped = uiState.isSkippedArrangement(course),
             conflictingCourses = conflictingCourses,
             onToggleWaterCourse = viewModel::toggleWaterCourse,
+            onToggleSkipped = { viewModel.toggleSkippedArrangement(course) },
             onEditCourse = {
                 viewModel.onCourseSelected(null)
                 viewModel.openCourseEditor(course.name)
@@ -1219,8 +1221,10 @@ private fun ClassTableUnavailableBanner(onDismiss: () -> Unit) {
 private fun CourseDetailDialog(
     course: Course,
     isWaterCourse: Boolean,
+    isSkipped: Boolean,
     conflictingCourses: List<Course>,
     onToggleWaterCourse: (String) -> Unit,
+    onToggleSkipped: () -> Unit,
     onEditCourse: () -> Unit,
     onReportError: () -> Unit,
     onConflictCourseClick: (Course) -> Unit,
@@ -1244,6 +1248,43 @@ private fun CourseDetailDialog(
                 Text(weeksDisplayText)
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(stringResource(R.string.time, course.startNode, course.endNode))
+
+                // [v192] 「这不是我的课」与水课标注并排放在正文底部，避免弹窗底栏按钮拥挤
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = isWaterCourse,
+                        onClick = {
+                            onToggleWaterCourse(course.name)
+                            onDismiss()
+                        },
+                        label = {
+                            Text(
+                                stringResource(
+                                    if (isWaterCourse) R.string.unmark_water_course
+                                    else R.string.mark_as_water_course
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    )
+                    FilterChip(
+                        selected = isSkipped,
+                        onClick = {
+                            onToggleSkipped()
+                            onDismiss()
+                        },
+                        label = {
+                            Text(
+                                if (isSkipped) "取消「不上」" else "这不是我的课",
+                                maxLines = 1
+                            )
+                        }
+                    )
+                }
 
                 // 冲突详情区域
                 if (conflictingCourses.isNotEmpty()) {
@@ -1339,23 +1380,6 @@ private fun CourseDetailDialog(
                     Text(
                         text = "编辑课程",
                         color = MaterialTheme.colorScheme.tertiary
-                    )
-                }
-                TextButton(
-                    onClick = {
-                        onToggleWaterCourse(course.name)
-                        onDismiss()
-                    }
-                ) {
-                    Text(
-                        text = stringResource(
-                            if (isWaterCourse) R.string.unmark_water_course
-                            else R.string.mark_as_water_course
-                        ),
-                        color = if (isWaterCourse)
-                            MaterialTheme.colorScheme.error
-                        else
-                            MaterialTheme.colorScheme.primary
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
