@@ -432,6 +432,11 @@ fun ScheduleScreen(
                     )
                 }
 
+                // [v189] 班级课表没取到时的轻提示：排在登录过期横幅下面。只提醒，不弹窗、不发通知
+                if (uiState.classTableUnavailable) {
+                    ClassTableUnavailableBanner(onDismiss = { viewModel.dismissClassTableBanner() })
+                }
+
                 var isWeekendExpanded by remember { mutableStateOf(false) }
                 // [v124][C1] 用户手动切换过周末展开后，切周不再强制重置其选择
                 var weekendUserToggled by remember { mutableStateOf(false) }
@@ -1097,6 +1102,42 @@ private fun ReloginSuspendedBanner(
             TextButton(onClick = onOpenLogin) {
                 Text("去登录")
             }
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = "关闭提醒",
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * [v189] 班级课表没取到时的轻提示（dual-table-drawer-onboarding 构建层 S2「班级课表取不到」）。
+ *
+ * 这次同步没取到班级课表、课表里班级来源的记录还是之前保存的时候显示。
+ * 只提醒，不弹窗、不发通知：学生课表照常可用。点「关闭」这一轮不再显示，下次同步取到了自动恢复
+ */
+@Composable
+private fun ClassTableUnavailableBanner(onDismiss: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "班级课表没取到，显示的是之前保存的",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
             IconButton(onClick = onDismiss) {
                 Icon(
                     Icons.Filled.Close,

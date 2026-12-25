@@ -33,7 +33,11 @@ class SyncTraceStore(
         RECONNECT("reconnect"),
     }
 
-    /** 原因档（构建层 S0.3 第 5 条）。成功时固定用 [NONE] */
+    /**
+     * 原因档（构建层 S0.3 第 5 条）。一切正常时固定用 [NONE]。
+     * [v189] 同步成功、但班级课表没取到时用 [CLASS_TABLE_UNAVAILABLE]：结果分类照常记有没有差异
+     * （dual-table-drawer-onboarding 构建层 S2「班级课表取不到」）
+     */
     enum class Reason(val wire: String) {
         NONE("none"),
         NOT_CONFIGURED("not_configured"),
@@ -44,6 +48,7 @@ class SyncTraceStore(
         COOLING("cooling"),
         NETWORK("network"),
         UNKNOWN("unknown"),
+        CLASS_TABLE_UNAVAILABLE("class_table_unavailable"),
     }
 
     /** 静默同步的结果分类六种（契约层 §2.2 第 3 条） */
@@ -161,7 +166,7 @@ class SyncTraceStore(
         private val LINE_REGEX = Regex(
             """\{"t":\d{13},"src":"(sync|precheck|reconnect)",""" +
                 """"result":"(no_update|update_found|relogin_ok|relogin_failed|offline|other_error|ok|expired|cas_unrecoverable|chain_failed|chain_timeout|self_check_failed)",""" +
-                """"reason":"(none|not_configured|captcha_required|wrong_password|page_changed|suspended|cooling|network|unknown)","ms":\d{1,7}\}"""
+                """"reason":"(none|not_configured|captcha_required|wrong_password|page_changed|suspended|cooling|network|unknown|class_table_unavailable)","ms":\d{1,7}\}"""
         )
 
         /** 每种来源允许的结果分类。导出时用来过滤搭配不当的行 */

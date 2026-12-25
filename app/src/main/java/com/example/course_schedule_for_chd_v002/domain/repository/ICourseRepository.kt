@@ -2,6 +2,7 @@ package com.example.course_schedule_for_chd_v002.domain.repository
 
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * 课程仓库接口
@@ -81,8 +82,17 @@ interface ICourseRepository {
      * 失败语义：Result.failure 透传，调用方只看成功/失败两态（静默场景无错误分类需求）。
      *
      * [v173] 返回值带上「这次取数中途重登过没有」；登录已过期没救回来时，失败里带原因
+     *
+     * [v189] 返回的课表是学生课表与班级课表合并之后的一份；班级课表这次没取到时，
+     * 班级来源的记录是本地原有的，结果里带「没取到」
      */
     suspend fun fetchRemoteCoursesOnly(semester: String): Result<RemoteCourses>
+
+    /**
+     * [v189] 这次同步班级课表没取到的学期（本地学期标识）。
+     * 课表页据此给一句轻提示。只在内存里：进程重启就清空，下一次同步重新判；同步取到了就自动移出
+     */
+    val classTableUnavailable: StateFlow<Set<String>>
 
     /**
      * [跨学期] 把"当前学期"升级为指定学期：清旧学期时间线 → 尝试从教务首页取教学周重算开学日期 → 保存。

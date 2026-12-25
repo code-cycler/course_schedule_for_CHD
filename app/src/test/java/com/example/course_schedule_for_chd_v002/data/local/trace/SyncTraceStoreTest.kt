@@ -110,6 +110,27 @@ class SyncTraceStoreTest {
         bad.forEach { assertFalse(it, SyncTraceStore.isWellFormedLine(it)) }
     }
 
+    @Test
+    fun `the class table unavailable reason is written with every sync result and passes the whitelist`() {
+        // [v189] 班级课表没取到：原因档单独记一笔，结果分类照常。所以每一种同步结果都能配它
+        val store = store()
+        val entries = SyncResult.entries.map { Entry.Sync(it, Reason.CLASS_TABLE_UNAVAILABLE, 5) }
+        entries.forEach { store.record(it) }
+
+        val lines = traceFile(today()).readLines()
+        assertEquals(SyncResult.entries.size, lines.size)
+        lines.zip(SyncResult.entries).forEach { (line, outcome) ->
+            assertTrue(line, SyncTraceStore.isWellFormedLine(line))
+            assertTrue(line, line.startsWith("""{"t":$nowMs,"src":"sync","result":"${outcome.wire}","reason":"class_table_unavailable","ms":"""))
+        }
+        // 别的拼法不算合格：来源与结果搭配不当的行照样被挡下
+        assertFalse(
+            SyncTraceStore.isWellFormedLine(
+                """{"t":1734690000000,"src":"precheck","result":"no_update","reason":"class_table_unavailable","ms":5}"""
+            )
+        )
+    }
+
     // ================ 文件组织与清理 ================
 
     @Test

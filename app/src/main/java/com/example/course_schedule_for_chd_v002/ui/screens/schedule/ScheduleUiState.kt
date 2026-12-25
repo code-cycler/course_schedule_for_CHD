@@ -81,6 +81,10 @@ data class ScheduleUiState(
      */
     val reloginBannerVisible: Boolean = false,
 
+    // ================ [v189] 班级课表没取到时的轻提示（dual-table-drawer-onboarding 构建层 S2） ================
+    /** 课表页顶部的「班级课表没取到」横幅要不要显示。这次同步没取到、且用户没关过才显示 */
+    val classTableUnavailable: Boolean = false,
+
     // 日历同步状态
     val calendarSyncState: CalendarSyncState = CalendarSyncState.Idle,
 

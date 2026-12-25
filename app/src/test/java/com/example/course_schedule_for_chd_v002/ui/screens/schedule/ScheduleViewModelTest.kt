@@ -69,6 +69,8 @@ class ScheduleViewModelTest {
         traceStore = mockk(relaxed = true)
         // [v177] 静默重登的采集：关开关时清除、设置里走告知流程都交给它
         enrollment = mockk(relaxed = true)
+        // [v189] 仓库层的「哪些学期没取到班级课表」：默认空集合，课表页不显示轻提示。用到它的用例单独设定
+        every { repository.classTableUnavailable } returns MutableStateFlow(emptySet())
         // init 会跑 loadCampus/loadSchedule/loadReminderSettings；relaxed mock 让它们跑空不崩
         // [v123] 显式传 TestDispatcher：loadSchedule 内 withContext(defaultDispatcher) 若用真实
         // Dispatchers.Default，advanceUntilIdle 等不到真实线程恢复（经典 runTest 竞态），故注入替换
@@ -404,6 +406,62 @@ class ScheduleViewModelTest {
         advanceUntilIdle()
         coVerify(exactly = 0) { repository.fetchRemoteCoursesOnly(any()) }
         verify(exactly = 0) { traceStore.record(any()) }
+    }
+
+    @Test
+    fun `silent sync records the class table as unavailable in the reason while the result still tells the diff`() = runTest {
+        // [v189] 班级课表没取到：差异照常记，原因档单独记一笔。
+        // 〔偏离构建层字面〕构建层写的是「结果分类里加一个」；两者会同时发生，放进结果分类会丢掉差异
+        val vm = silentSyncViewModel()
+        coEvery { repository.fetchRemoteCoursesOnly("2025-2026-2") } returns Result.success(
+            RemoteCourses(
+                listOf(TestDataFactory.createCourse(name = "Math", semester = "2025-2026-2")),
+                relogined = false, classTableFetched = false,
+            )
+        )
+
+        vm.checkForUpdatesSilently()
+        advanceUntilIdle()
+
+        val entry = recordedSyncEntry()
+        assertEquals(SyncResult.UPDATE_FOUND, entry.outcome)
+        assertEquals(Reason.CLASS_TABLE_UNAVAILABLE, entry.reason)
+        assertTrue(vm.silentSyncState.value is SilentSyncState.HasUpdate)
+    }
+
+    // ================ [v189] 班级课表没取到时的轻提示（构建层 S2） ================
+
+    @Test
+    fun `the class table banner follows the repository for this semester and a dismissal lasts until the table is fetched`() = runTest {
+        val unavailable = MutableStateFlow<Set<String>>(emptySet())
+        every { repository.classTableUnavailable } returns unavailable
+        val vm = ScheduleViewModel(
+            repository, userPreferences, "2025-2026-2", calendarSyncService,
+            traceStore = traceStore,
+            enrollment = enrollment,
+            defaultDispatcher = testDispatcher, ioDispatcher = testDispatcher
+        )
+        assertFalse(vm.uiState.value.classTableUnavailable)
+
+        // 这个学期没取到：显示
+        unavailable.value = setOf("2025-2026-2")
+        assertTrue(vm.uiState.value.classTableUnavailable)
+
+        // 只是别的学期没取到：与本页无关
+        unavailable.value = setOf("2024-2025-1")
+        assertFalse(vm.uiState.value.classTableUnavailable)
+
+        // 用户关了：一直没取到，关一次管到取到为止
+        unavailable.value = setOf("2025-2026-2")
+        vm.dismissClassTableBanner()
+        assertFalse(vm.uiState.value.classTableUnavailable)
+        unavailable.value = setOf("2025-2026-2", "2024-2025-1")
+        assertFalse(vm.uiState.value.classTableUnavailable)
+
+        // 取到了：关过的记录作废。下次再没取到，是新的一次
+        unavailable.value = emptySet()
+        unavailable.value = setOf("2025-2026-2")
+        assertTrue(vm.uiState.value.classTableUnavailable)
     }
 
     // ================ clearAllSchedules ================

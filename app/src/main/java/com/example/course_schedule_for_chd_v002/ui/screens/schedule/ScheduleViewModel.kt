@@ -116,6 +116,9 @@ class ScheduleViewModel(
      */
     val deviceCalendars: StateFlow<List<CalendarSyncService.DeviceCalendarInfo>> = _deviceCalendars.asStateFlow()
 
+    /** [v189] 用户点关闭时，哪个学期没取到班级课表。这次取到了就作废，之后同一学期再没取到是新的一次 */
+    private var classTableBannerDismissedFor: String? = null
+
     // [v37] 添加初始化保护，防止启动崩溃
     init {
         try {
@@ -125,6 +128,7 @@ class ScheduleViewModel(
             loadReminderSettings()
             loadSilentSyncEnabled()
             observeSilentRelogin()
+            observeClassTableAvailability()
         } catch (e: Exception) {
             AppLogger.e("ScheduleViewModel", "[v37] 初始化失败: ${e.message}", e)
             _uiState.update { it.copy(isLoading = false, errorMessage = "初始化失败: ${e.message}") }
@@ -176,6 +180,32 @@ class ScheduleViewModel(
     fun dismissReloginBanner() {
         reloginBannerDismissedFor = suspendedReason
         applyReloginBanner()
+    }
+
+    // ================ [v189] 班级课表没取到时的轻提示（构建层 S2「班级课表取不到」） ================
+
+    /** 仓库层「哪些学期这次没取到班级课表」变了就跟着改。只看当前这个学期 */
+    private fun observeClassTableAvailability() {
+        viewModelScope.launch {
+            repository.classTableUnavailable.collect { unavailable ->
+                val isUnavailable = semester in unavailable
+                // 这次取到了，关过的记录一并作废：之后同一学期再没取到，是新的一次
+                if (!isUnavailable) classTableBannerDismissedFor = null
+                applyClassTableBanner(isUnavailable)
+            }
+        }
+    }
+
+    private fun applyClassTableBanner(isUnavailable: Boolean) {
+        _uiState.update {
+            it.copy(classTableUnavailable = isUnavailable && semester != classTableBannerDismissedFor)
+        }
+    }
+
+    /** 用户点关闭：这一轮不再显示。下次同步取到了会重置；一直没取到，关一次就管到取到为止 */
+    fun dismissClassTableBanner() {
+        classTableBannerDismissedFor = semester
+        applyClassTableBanner(semester in repository.classTableUnavailable.value)
     }
 
     /**
@@ -244,7 +274,10 @@ class ScheduleViewModel(
                     if (remote.relogined) {
                         AppLogger.i("ScheduleViewModel", "[v173] 静默同步: 登录已过期，自动重登后取到了课表")
                     }
-                    trace(outcome, Reason.NONE)
+                    // [v189] 班级课表没取到：有没有差异照常记，原因档单独记一笔。
+                    // 〔偏离构建层字面〕构建层写的是「结果分类里加一个」。差异与取不到会同时发生，
+                    // 放进结果分类会丢掉前者，所以记在原因档
+                    trace(outcome, if (remote.classTableFetched) Reason.NONE else Reason.CLASS_TABLE_UNAVAILABLE)
                 }
                 .onFailure { e ->
                     // cookie 过期/网络异常 → 完全静默（D5 验收：不干扰使用）

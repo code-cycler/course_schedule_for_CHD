@@ -7,8 +7,12 @@ import com.example.course_schedule_for_chd_v002.data.remote.api.EamsApi
 import com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
 import com.example.course_schedule_for_chd_v002.data.remote.parser.TableStructureException
+import com.example.course_schedule_for_chd_v002.domain.merge.CourseMerger
 import com.example.course_schedule_for_chd_v002.domain.model.Course
+import com.example.course_schedule_for_chd_v002.domain.model.CourseSource
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
+import com.example.course_schedule_for_chd_v002.domain.repository.CourseTableResponseClassifier
+import com.example.course_schedule_for_chd_v002.domain.repository.CourseTableResponseKind
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
 import com.example.course_schedule_for_chd_v002.domain.repository.ReloginFailure
 import com.example.course_schedule_for_chd_v002.domain.repository.RemoteCourses
@@ -21,7 +25,12 @@ import com.example.course_schedule_for_chd_v002.util.TimeUtils
 import com.example.course_schedule_for_chd_v002.util.WebViewLogger
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /**
@@ -34,8 +43,16 @@ import kotlinx.coroutines.withContext
  * - 提供本地课程数据访问
  * - [v173] 取数入口收到「登录已过期」时交给静默重登，成功把原请求重发一次。
  *   [v176] 仓库层不再有登录方法：主登录走网页控件，过期后的后台恢复走静默重登协调器
+ * - [v189] 四条取数链路都取两张课表：先学生课表，隔一会儿再班级课表，合并后入库
+ *   （dual-table-drawer-onboarding 契约层 §2.1、§2.2，构建层 S2）
  */
 private const val REPO_TAG = "CourseRepository"
+
+/** [v189] 取学生课表与取班级课表之间的间隔（契约层 §2.1「两张表的先后」，不短于 1.5 秒） */
+private const val CLASS_TABLE_GAP_MS = 1500L
+
+/** [v189] 入口页没读到培养层次编号时按本科 */
+private const val DEFAULT_PROJECT_ID = "1"
 
 class CourseRepositoryImpl(
     private val eamsApi: EamsApi,
@@ -46,8 +63,14 @@ class CourseRepositoryImpl(
     // [v173] 静默重登协调器：取数入口收到「登录已过期」时交给它
     private val reloginCoordinator: SilentReloginCoordinator,
     // [v123] 注入式 IO 调度器：冲突缓存 JSON 序列化/写盘移出调用方线程（单测可换 TestDispatcher）
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    // [v189] 两张表之间的等待。平时真等；测试里换成不真等的
+    private val classTableDelay: suspend () -> Unit = { delay(CLASS_TABLE_GAP_MS) }
 ) : ICourseRepository {
+
+    /** [v189] 这次同步班级课表没取到的学期。只在内存里，见 [ICourseRepository.classTableUnavailable] */
+    private val _classTableUnavailable = MutableStateFlow<Set<String>>(emptySet())
+    override val classTableUnavailable: StateFlow<Set<String>> = _classTableUnavailable.asStateFlow()
 
     /**
      * 检查登录状态
@@ -209,16 +232,29 @@ class CourseRepositoryImpl(
             WebViewLogger.logParseDetail("Parsing complete, course count: ${entities.size}")
 
             // 保存到数据库
+            // [v189] 最终入库的那份。读不出课表时保持解析结果，不覆盖本地课表
+            var saved = entities
             if (entities.isNotEmpty()) {
+                // [v189] 登录刚成功：先刷新课表入口页的两个值，再取班级课表，合并之后才覆盖本地。
+                // 这条链路外面没有静默重登；真过期了，班级课表按取不到处理
+                refreshCourseTableEntryValues()
+                val remoteId = resolveRemoteSemesterIdOnce(semester).getOrNull()
+                val (merged, _) = mergeClassTable(entities, semester, remoteId)
+                    .recoverCatching {
+                        markClassTable(semester, fetched = false)
+                        keepLocalClassTable(entities, semester) to false
+                    }
+                    .getOrThrow()
+                saved = merged
                 courseDao.deleteBySemester(semester)
-                courseDao.insertAll(entities)
-                WebViewLogger.logDatabaseSave(entities.size, true)
+                courseDao.insertAll(merged)
+                WebViewLogger.logDatabaseSave(merged.size, true)
             } else {
                 WebViewLogger.logParseDetail("[WARN] Parsing result is empty, not saved to database")
             }
 
             // 转换为领域模型
-            val courses = entities.map { it.toDomainModel() }
+            val courses = saved.map { it.toDomainModel() }
 
             precomputeAndCacheConflicts(courses, semester)
 
@@ -312,18 +348,18 @@ class CourseRepositoryImpl(
         val html = htmlResult.getOrThrow()
         val entities = htmlParser.parse(html, localSemester)
         if (entities.isEmpty()) {
-            val looksLikeLoginPage = html.contains("登录") || html.contains("cas")
-                    || (!html.contains("TaskActivity") && !html.contains("table0"))
             // [v158] 登录页判定产出带类型的过期失败；给用户的提示由界面层按类型组织
-            return if (looksLikeLoginPage) {
+            return if (looksLikeLoginPage(html)) {
                 Result.failure(SessionExpiredException())
             } else {
                 Result.success(0)
             }
         }
+        // [v189] 取班级课表，合并之后才覆盖本地。登录已过期原样交给 withRelogin
+        val (merged, _) = mergeClassTable(entities, localSemester, remoteId).getOrElse { return Result.failure(it) }
         courseDao.deleteBySemester(localSemester)
-        courseDao.insertAll(entities)
-        val courses = entities.map { it.toDomainModel() }
+        courseDao.insertAll(merged)
+        val courses = merged.map { it.toDomainModel() }
         precomputeAndCacheConflicts(courses, localSemester)
         // [v113] 不调 saveCurrentSemester：抓指定学期不改"当前学期"（currentSemester 只在同步时设）。
         // 否则 ScheduleViewModel 的"semester == currentSemester"判断失效，非当前学期会误用当前学期开始日期算表头。
@@ -359,33 +395,35 @@ class CourseRepositoryImpl(
         var relogined = false
         return try {
             runCatching { cookieManager.syncFromWebView(Constants.EamsUrls.HOME_PAGE) }
-            val entities = withRelogin(onRelogined = { relogined = true }) { fetchRemoteCoursesOnce(semester) }
+            val (entities, classTableFetched) = withRelogin(onRelogined = { relogined = true }) { fetchRemoteCoursesOnce(semester) }
                 .getOrElse { return Result.failure(it) }
             // 零入库、零学期状态写入（契约硬约束：静默检查只读远端）
-            Result.success(RemoteCourses(entities.map { it.toDomainModel() }, relogined))
+            Result.success(RemoteCourses(entities.map { it.toDomainModel() }, relogined, classTableFetched))
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
-    /** [v173] 只读拉取一个学期。零入库、零学期状态写入，「登录已过期」原样交给 [withRelogin] */
-    private suspend fun fetchRemoteCoursesOnce(semester: String): Result<List<CourseEntity>> {
+    /**
+     * [v173] 只读拉取一个学期。零入库、零学期状态写入，「登录已过期」原样交给 [withRelogin]
+     * [v189] 学生课表取到后隔一会儿再取班级课表；返回合并之后的一份，加「班级课表这次取到没有」
+     */
+    private suspend fun fetchRemoteCoursesOnce(semester: String): Result<Pair<List<CourseEntity>, Boolean>> {
         // 找编号这一步用不接重登的那个：外层已经接了，里层再接会多绕一圈
         val remoteId = resolveRemoteSemesterIdOnce(semester).getOrElse { return Result.failure(it) }
         val html = eamsApi.getCourseTableHtml(remoteId, null).getOrElse { return Result.failure(it) }
         val entities = htmlParser.parse(html, semester)
         if (entities.isEmpty()) {
             // 登录页判定（与 fetchSpecifiedSemester 一致）：cookie 过期时教务返回登录页而非课表
-            val looksLikeLoginPage = html.contains("登录") || html.contains("cas")
-                    || (!html.contains("TaskActivity") && !html.contains("table0"))
             // [v158] 登录页判定产出带类型的过期失败
-            return if (looksLikeLoginPage) {
+            return if (looksLikeLoginPage(html)) {
                 Result.failure(SessionExpiredException())
             } else {
-                Result.success(emptyList())
+                Result.success(emptyList<CourseEntity>() to true)
             }
         }
-        return Result.success(entities)
+        // [v189] 取班级课表，合并之后返回。登录已过期原样交给 withRelogin
+        return mergeClassTable(entities, semester, remoteId)
     }
 
     /**
@@ -415,6 +453,107 @@ class CourseRepositoryImpl(
         val again = second.exceptionOrNull() as? SessionExpiredException ?: return second
         return Result.failure(SessionExpiredException(ReloginFailure.UNKNOWN))
     }
+
+    // ================ [v189] 双课表：取班级课表并与学生课表合并（构建层 S2） ================
+
+    /**
+     * 取班级课表，与学生课表合并。四条取数链路在入库或返回之前都走这里。
+     *
+     * 学生课表在前、班级课表在后，中间隔 [CLASS_TABLE_GAP_MS]，两张表不并发。
+     * 班级课表取不到不影响学生课表：本地原有的班级来源记录顶上，这一轮记成「没取到」，
+     * 课表页据此给轻提示（见 [ICourseRepository.classTableUnavailable]）。
+     *
+     * @param studentEntities 这次取到的学生课表
+     * @param semester 本地学期标识
+     * @param remoteSemesterId 教务的学期编号，取班级课表时带上；拿不到传 null
+     * @return 合并后的课程实体，加「班级课表这次取到没有」。
+     *   失败只会是登录已过期，交给 [withRelogin]；别的取不到都转成「没取到」
+     */
+    private suspend fun mergeClassTable(
+        studentEntities: List<CourseEntity>,
+        semester: String,
+        remoteSemesterId: String?,
+    ): Result<Pair<List<CourseEntity>, Boolean>> {
+        // 这轮按「没取到」收尾：记一笔，本地原有的班级来源记录顶上
+        suspend fun unavailable(): Result<Pair<List<CourseEntity>, Boolean>> {
+            markClassTable(semester, fetched = false)
+            return Result.success(keepLocalClassTable(studentEntities, semester) to false)
+        }
+
+        // 本机没有班级课表的编号：请求发不出去，直接算取不到
+        val classTableId = userPreferences.getClassTableIdOnce()?.takeIf { it.isNotBlank() }
+            ?: return unavailable()
+        val projectId = userPreferences.getProjectIdOnce()?.takeIf { it.isNotBlank() } ?: DEFAULT_PROJECT_ID
+
+        classTableDelay()
+
+        // 接口层只分成功与失败（HTTP 异常、回应为空）。失败算取不到，不是登录过期
+        val html = eamsApi.getClassCourseTableHtml(classTableId, projectId, remoteSemesterId)
+            .getOrElse { return unavailable() }
+
+        val classEntities = when (CourseTableResponseClassifier.classify(html)) {
+            CourseTableResponseKind.OK -> runCatching { htmlParser.parse(html, semester) }
+                // 班级课表读不懂不该连累学生课表。日志只记异常类名，不记文字
+                .getOrElse {
+                    AppLogger.w(REPO_TAG, "[v189] 班级课表解析出错（${it.javaClass.simpleName}），按取不到处理")
+                    return unavailable()
+                }
+            // 「没有权限」页和出错页是明确的取不到，不是登录过期
+            CourseTableResponseKind.NO_PERMISSION, CourseTableResponseKind.ERROR_PAGE -> return unavailable()
+            // 没有课表定义：先看是不是登录页。是就按登录过期处理，交给静默重登
+            CourseTableResponseKind.NO_TABLE, CourseTableResponseKind.OTHER ->
+                return if (looksLikeLoginPage(html)) Result.failure(SessionExpiredException()) else unavailable()
+        }
+
+        val merged = CourseMerger.merge(
+            studentEntities.map { it.toDomainModel() },
+            classEntities.map { it.toDomainModel() },
+        ).map { CourseEntity.fromDomainModel(it) }
+        AppLogger.i(
+            REPO_TAG,
+            "[v189] 班级课表取到：学生 ${studentEntities.size} 条，班级 ${classEntities.size} 条，合并后 ${merged.size} 条"
+        )
+        markClassTable(semester, fetched = true)
+        return Result.success(merged to true)
+    }
+
+    /**
+     * 班级课表没取到时：本地原有的、来源是班级课表或两张表都有的记录，顶替这次没取到的班级课表，
+     * 与学生课表合并。本地一条都没有，就只剩学生课表
+     */
+    private suspend fun keepLocalClassTable(studentEntities: List<CourseEntity>, semester: String): List<CourseEntity> {
+        // 〔F057 待改〕取课函数的口径改成合并视图里显示的课之后，这里要换成不过滤的那个
+        val localClassSide = courseDao.getBySemester(semester)
+            .map { it.toDomainModel() }
+            .filter { it.source == CourseSource.CLASS || it.source == CourseSource.BOTH }
+        if (localClassSide.isEmpty()) return studentEntities
+        val merged = CourseMerger.merge(
+            studentEntities.map { it.toDomainModel() },
+            localClassSide,
+        ).map { CourseEntity.fromDomainModel(it) }
+        AppLogger.i(REPO_TAG, "[v189] 班级课表没取到：本地保留 ${localClassSide.size} 条班级来源的记录")
+        return merged
+    }
+
+    /** 这一轮班级课表取到没有。取到了就从集合里移出，没取到就加进去 */
+    private fun markClassTable(semester: String, fetched: Boolean) {
+        _classTableUnavailable.update { if (fetched) it - semester else it + semester }
+    }
+
+    /**
+     * 登录同步时刷新课表入口页的两个值（构建层 S2「每次登录同步时刷新」）。
+     * 读不到就不动偏好里的旧值；请求失败不阻塞同步，后面自然按「班级课表取不到」处理
+     */
+    private suspend fun refreshCourseTableEntryValues() {
+        val values = runCatching { eamsApi.getCourseTableEntryValues() }.getOrNull()?.getOrNull() ?: return
+        values.projectId?.let { userPreferences.saveProjectId(it) }
+        values.classTableId?.let { userPreferences.saveClassTableId(it) }
+    }
+
+    /** [v158] 登录页判定，取课链路共用：cookie 过期时教务返回登录页而非课表 */
+    private fun looksLikeLoginPage(html: String): Boolean =
+        html.contains("登录") || html.contains("cas") ||
+            (!html.contains("TaskActivity") && !html.contains("table0"))
 
     override suspend fun promoteCurrentSemester(newSemester: String) {
         // 旧学期时间线对新学期无效：先清空，避免表头日期错（v113 同类坑）与周次错位

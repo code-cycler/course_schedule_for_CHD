@@ -4,9 +4,12 @@ import com.example.course_schedule_for_chd_v002.data.local.database.CourseDao
 import com.example.course_schedule_for_chd_v002.data.local.database.entity.CourseEntity
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
 import com.example.course_schedule_for_chd_v002.data.remote.api.EamsApi
+import com.example.course_schedule_for_chd_v002.data.remote.api.EamsApi.CourseTableEntryValues
 import com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
 import com.example.course_schedule_for_chd_v002.data.remote.parser.TableStructureException
+import com.example.course_schedule_for_chd_v002.domain.model.CourseSource
+import com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
 import com.example.course_schedule_for_chd_v002.domain.repository.ReloginFailure
 import com.example.course_schedule_for_chd_v002.domain.repository.SessionExpiredException
@@ -19,6 +22,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.just
+import io.mockk.slot
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.*
@@ -37,6 +41,7 @@ import org.junit.rules.TemporaryFolder
  * - [v170] 解析失败缓存：课表直读入口读到就存，旧的两个入口不再写
  * - [v173] 取数入口的外壳：收到「登录已过期」交给静默重登，成功把原请求重发一次
  * - [v176] 仓库层登录方法已删，构造不再需要登录客户端
+ * - [v189] 双课表：四条链路都取两张表，班级课表取不到的分流
  */
 class CourseRepositoryImplTest {
 
@@ -61,8 +66,15 @@ class CourseRepositoryImplTest {
         reloginCoordinator = mockk()
         // 默认替身答「未配置」，等于没接重登。用到重登的用例单独设定
         coEvery { reloginCoordinator.ensureLoggedIn() } returns ReloginOutcome.NotConfigured
+        // [v189] 默认替身：本机没有班级课表的编号，取班级课表直接算取不到；两张表之间不真等。
+        // 用到班级课表的用例单独设定
+        coEvery { userPreferences.getClassTableIdOnce() } returns null
+        coEvery { userPreferences.getProjectIdOnce() } returns null
+        coEvery { eamsApi.getCourseTableEntryValues() } returns Result.success(CourseTableEntryValues(null, null))
+        coEvery { eamsApi.getSemesterOptions() } returns Result.success(emptyList())
         repository = CourseRepositoryImpl(
-            eamsApi, cookieManager, htmlParser, userPreferences, courseDao, reloginCoordinator
+            eamsApi, cookieManager, htmlParser, userPreferences, courseDao, reloginCoordinator,
+            classTableDelay = {},
         )
         HtmlCache.reset()
         HtmlCache.init(tmp.newFolder("files"))
@@ -474,5 +486,271 @@ class CourseRepositoryImplTest {
         assertEquals(tableJson, HtmlCache.getTableData(spring2026))
         coVerify(exactly = 0) { courseDao.deleteBySemester(any()) }
         coVerify(exactly = 0) { courseDao.insertAll(any()) }
+    }
+
+    // ================ [v189] 双课表：四条链路都取两张表，班级课表取不到的分流（构建层 S2） ================
+    //
+    // 编造的编号：班级课表 4321，培养层次 1。学生课表在前，隔一会儿再取班级课表，合并之后才入库或返回。
+    // 班级课表取不到时学生课表照常：本地原有的班级来源记录顶上，这一轮记成「没取到」。
+
+    /** 学生课表的回应（非空课表） */
+    private val studentTableHtml = "<html>课表 TaskActivity table0 内容</html>"
+    /** 班级课表的回应：有课表定义 */
+    private val classTableHtml = """<html>课表 TaskActivity table0 <script>new CourseTable("x");</script></html>"""
+    /** 明确的取不到：「没有权限」页、出错页 */
+    private val refusedHtmls = listOf("<html>没有权限</html>", "<html>Error happened</html>")
+    /** 有课表的壳，没有课表定义，也不像登录页 */
+    private val noTableHtml = "<html>table0 别的内容</html>"
+
+    private val classTableId = "4321"
+    private val projectId = "1"
+
+    private val studentCourse = CourseEntity.fromDomainModel(
+        TestDataFactory.createCourse(id = 1, name = "高等数学", semester = spring2026)
+    )
+    /** 只在班级课表里的一门：名字、教师、教室、星期都与学生那门不同 */
+    private val classOnlyCourse = CourseEntity.fromDomainModel(
+        TestDataFactory.createCourse(
+            id = 2, name = "专业导论", teacher = "李老师", location = "B202",
+            dayOfWeek = DayOfWeek.TUESDAY, semester = spring2026,
+        )
+    )
+
+    /** 本机存着班级课表的编号，学期列表答得上来 */
+    private fun stubClassTableLookup() {
+        coEvery { userPreferences.getClassTableIdOnce() } returns classTableId
+        coEvery { userPreferences.getProjectIdOnce() } returns projectId
+        coEvery { eamsApi.getSemesterOptions() } returns Result.success(spring2026Options)
+    }
+
+    /** 学生课表取得到：接口与解析都备好 */
+    private fun stubStudentTableOk() {
+        coEvery { eamsApi.getCourseTableHtml("242", null) } returns Result.success(studentTableHtml)
+        every { htmlParser.parse(studentTableHtml, spring2026) } returns listOf(studentCourse)
+    }
+
+    private fun storedSource(entity: CourseEntity): CourseSource = CourseSource.fromStoredValue(entity.source)
+
+    @Test
+    fun `login sync fetches the class table, stores the merged schedule and refreshes the two values`() = runTest {
+        stubClassTableLookup()
+        every { htmlParser.parseTableObject(tableJson, spring2026) } returns listOf(studentCourse)
+        coEvery { eamsApi.getClassCourseTableHtml(classTableId, projectId, "242") } returns Result.success(classTableHtml)
+        every { htmlParser.parse(classTableHtml, spring2026) } returns listOf(classOnlyCourse)
+        coEvery { eamsApi.getCourseTableEntryValues() } returns Result.success(CourseTableEntryValues(projectId, classTableId))
+        val stored = slot<List<CourseEntity>>()
+        coEvery { courseDao.deleteBySemester(spring2026) } just Runs
+        coEvery { courseDao.insertAll(capture(stored)) } just Runs
+
+        val result = repository.parseTableObjectToCourses(tableJson, spring2026)
+
+        assertEquals(listOf("高等数学", "专业导论"), result.getOrThrow().map { it.name })
+        assertEquals(listOf(CourseSource.STUDENT, CourseSource.CLASS), stored.captured.map(::storedSource))
+        coVerify(exactly = 1) { userPreferences.saveProjectId(projectId) }
+        coVerify(exactly = 1) { userPreferences.saveClassTableId(classTableId) }
+        assertTrue(repository.classTableUnavailable.value.isEmpty())
+    }
+
+    @Test
+    fun `login sync stores the student schedule alone when no class table id is saved`() = runTest {
+        every { htmlParser.parseTableObject(tableJson, spring2026) } returns listOf(studentCourse)
+        val stored = slot<List<CourseEntity>>()
+        coEvery { courseDao.deleteBySemester(spring2026) } just Runs
+        coEvery { courseDao.insertAll(capture(stored)) } just Runs
+
+        val result = repository.parseTableObjectToCourses(tableJson, spring2026)
+
+        assertEquals(listOf("高等数学"), result.getOrThrow().map { it.name })
+        assertEquals(listOf(studentCourse), stored.captured)
+        // 没有编号就不发请求
+        coVerify(exactly = 0) { eamsApi.getClassCourseTableHtml(any(), any(), any()) }
+        assertEquals(setOf(spring2026), repository.classTableUnavailable.value)
+    }
+
+    @Test
+    fun `login sync keeps the saved values when the entry page cannot be read`() = runTest {
+        every { htmlParser.parseTableObject(tableJson, spring2026) } returns listOf(studentCourse)
+        coEvery { eamsApi.getCourseTableEntryValues() } returns Result.failure(java.io.IOException("boom"))
+        stubSaveOk()
+
+        val result = repository.parseTableObjectToCourses(tableJson, spring2026)
+
+        // 入口页读不到不阻塞同步
+        assertEquals(1, result.getOrThrow().size)
+        coVerify(exactly = 0) { userPreferences.saveProjectId(any()) }
+        coVerify(exactly = 0) { userPreferences.saveClassTableId(any()) }
+    }
+
+    @Test
+    fun `a course on both tables is stored once and marked as from both`() = runTest {
+        stubClassTableLookup()
+        every { htmlParser.parseTableObject(tableJson, spring2026) } returns listOf(studentCourse)
+        coEvery { eamsApi.getClassCourseTableHtml(classTableId, projectId, "242") } returns Result.success(classTableHtml)
+        // 班级课表里也有同一门：编号不同，其余七样全同
+        every { htmlParser.parse(classTableHtml, spring2026) } returns listOf(
+            CourseEntity.fromDomainModel(studentCourse.toDomainModel().copy(id = 9))
+        )
+        val stored = slot<List<CourseEntity>>()
+        coEvery { courseDao.deleteBySemester(spring2026) } just Runs
+        coEvery { courseDao.insertAll(capture(stored)) } just Runs
+
+        repository.parseTableObjectToCourses(tableJson, spring2026).getOrThrow()
+
+        assertEquals(1, stored.captured.size)
+        assertEquals(CourseSource.BOTH, stored.captured.single().let(::storedSource))
+    }
+
+    @Test
+    fun `a class table that cannot be parsed means not fetched and the student schedule is still stored`() = runTest {
+        stubClassTableLookup()
+        every { htmlParser.parseTableObject(tableJson, spring2026) } returns listOf(studentCourse)
+        coEvery { eamsApi.getClassCourseTableHtml(any(), any(), any()) } returns Result.success(classTableHtml)
+        every { htmlParser.parse(classTableHtml, spring2026) } throws TableStructureException()
+        val stored = slot<List<CourseEntity>>()
+        coEvery { courseDao.deleteBySemester(spring2026) } just Runs
+        coEvery { courseDao.insertAll(capture(stored)) } just Runs
+
+        val result = repository.parseTableObjectToCourses(tableJson, spring2026)
+
+        assertEquals(listOf("高等数学"), result.getOrThrow().map { it.name })
+        assertEquals(listOf(studentCourse), stored.captured)
+        assertEquals(setOf(spring2026), repository.classTableUnavailable.value)
+    }
+
+    @Test
+    fun `a specified semester is merged with the class table before the local schedule is replaced`() = runTest {
+        stubClassTableLookup()
+        stubStudentTableOk()
+        coEvery { eamsApi.getClassCourseTableHtml(classTableId, projectId, "242") } returns Result.success(classTableHtml)
+        every { htmlParser.parse(classTableHtml, spring2026) } returns listOf(classOnlyCourse)
+        val stored = slot<List<CourseEntity>>()
+        coEvery { courseDao.deleteBySemester(spring2026) } just Runs
+        coEvery { courseDao.insertAll(capture(stored)) } just Runs
+
+        val result = repository.fetchSpecifiedSemester("242", spring2026)
+
+        assertEquals(2, result.getOrThrow())
+        assertEquals(listOf("高等数学", "专业导论"), stored.captured.map { it.name })
+        assertEquals(listOf(CourseSource.STUDENT, CourseSource.CLASS), stored.captured.map(::storedSource))
+        // 覆盖本地一定在取到班级课表之后
+        coVerify(ordering = Ordering.ORDERED) {
+            eamsApi.getClassCourseTableHtml(classTableId, projectId, "242")
+            courseDao.deleteBySemester(spring2026)
+        }
+        assertTrue(repository.classTableUnavailable.value.isEmpty())
+    }
+
+    @Test
+    fun `read only fetch returns the merged schedule, marks the class table fetched and writes nothing`() = runTest {
+        stubClassTableLookup()
+        stubStudentTableOk()
+        coEvery { eamsApi.getClassCourseTableHtml(classTableId, projectId, "242") } returns Result.success(classTableHtml)
+        every { htmlParser.parse(classTableHtml, spring2026) } returns listOf(classOnlyCourse)
+
+        val remote = repository.fetchRemoteCoursesOnly(spring2026).getOrThrow()
+
+        assertEquals(listOf("高等数学", "专业导论"), remote.courses.map { it.name })
+        assertTrue(remote.classTableFetched)
+        assertFalse(remote.relogined)
+        assertTrue(repository.classTableUnavailable.value.isEmpty())
+        coVerify(exactly = 0) { courseDao.deleteBySemester(any()) }
+        coVerify(exactly = 0) { courseDao.insertAll(any()) }
+    }
+
+    @Test
+    fun `a refusal, an error page, a failed request or a page without a table all mean not fetched`() = runTest {
+        stubClassTableLookup()
+        stubStudentTableOk()
+        // 本地原有的班级来源记录：取不到时顶上
+        coEvery { courseDao.getBySemester(spring2026) } returns listOf(
+            CourseEntity.fromDomainModel(classOnlyCourse.toDomainModel().copy(source = CourseSource.CLASS))
+        )
+        val answers: List<Result<String>> = listOf(
+            Result.success(refusedHtmls[0]),
+            Result.success(refusedHtmls[1]),
+            Result.failure(java.io.IOException("boom")),
+            Result.success(noTableHtml),
+        )
+        coEvery { eamsApi.getClassCourseTableHtml(classTableId, projectId, "242") } returnsMany answers
+
+        repeat(answers.size) {
+            val remote = repository.fetchRemoteCoursesOnly(spring2026).getOrThrow()
+            assertFalse(remote.classTableFetched)
+            // 学生课表照常，本地班级那门顶上
+            assertEquals(listOf("高等数学", "专业导论"), remote.courses.map { it.name })
+            assertEquals(listOf(CourseSource.STUDENT, CourseSource.CLASS), remote.courses.map { it.source })
+            assertEquals(setOf(spring2026), repository.classTableUnavailable.value)
+        }
+        // 这些都不是登录过期：不调静默重登
+        coVerify(exactly = 0) { reloginCoordinator.ensureLoggedIn() }
+        coVerify(exactly = 0) { courseDao.deleteBySemester(any()) }
+        coVerify(exactly = 0) { courseDao.insertAll(any()) }
+    }
+
+    @Test
+    fun `a login page from the class table request goes through relogin and the request is resent`() = runTest {
+        stubClassTableLookup()
+        stubStudentTableOk()
+        stubReloginSuccess()
+        coEvery { eamsApi.getClassCourseTableHtml(classTableId, projectId, "242") } returnsMany listOf(
+            Result.success(loginPageHtml),
+            Result.success(classTableHtml),
+        )
+        every { htmlParser.parse(classTableHtml, spring2026) } returns listOf(classOnlyCourse)
+
+        val remote = repository.fetchRemoteCoursesOnly(spring2026).getOrThrow()
+
+        assertTrue(remote.relogined)
+        assertTrue(remote.classTableFetched)
+        assertEquals(2, remote.courses.size)
+        coVerify(exactly = 2) { eamsApi.getClassCourseTableHtml(classTableId, projectId, "242") }
+        coVerify(exactly = 1) { reloginCoordinator.ensureLoggedIn() }
+    }
+
+    @Test
+    fun `the class table request waits once after the student schedule and does not wait without a class table id`() = runTest {
+        val order = mutableListOf<String>()
+        coEvery { eamsApi.getSemesterOptions() } returns Result.success(spring2026Options)
+        coEvery { eamsApi.getCourseTableHtml("242", null) } answers {
+            order += "学生课表"
+            Result.success(studentTableHtml)
+        }
+        every { htmlParser.parse(studentTableHtml, spring2026) } returns listOf(studentCourse)
+        coEvery { eamsApi.getClassCourseTableHtml(classTableId, projectId, "242") } answers {
+            order += "班级课表"
+            Result.success(classTableHtml)
+        }
+        every { htmlParser.parse(classTableHtml, spring2026) } returns emptyList()
+        repository = CourseRepositoryImpl(
+            eamsApi, cookieManager, htmlParser, userPreferences, courseDao, reloginCoordinator,
+            classTableDelay = { order += "等" },
+        )
+
+        coEvery { userPreferences.getClassTableIdOnce() } returns classTableId
+        repository.fetchRemoteCoursesOnly(spring2026).getOrThrow()
+        assertEquals(listOf("学生课表", "等", "班级课表"), order)
+
+        order.clear()
+        coEvery { userPreferences.getClassTableIdOnce() } returns null
+        val remote = repository.fetchRemoteCoursesOnly(spring2026).getOrThrow()
+        assertEquals(listOf("学生课表"), order)
+        assertFalse(remote.classTableFetched)
+    }
+
+    @Test
+    fun `the not fetched set of a semester clears once the class table is fetched again`() = runTest {
+        stubClassTableLookup()
+        stubStudentTableOk()
+        coEvery { eamsApi.getClassCourseTableHtml(classTableId, projectId, "242") } returnsMany listOf(
+            Result.success(refusedHtmls[0]),
+            Result.success(classTableHtml),
+        )
+        every { htmlParser.parse(classTableHtml, spring2026) } returns listOf(classOnlyCourse)
+
+        repository.fetchRemoteCoursesOnly(spring2026).getOrThrow()
+        assertEquals(setOf(spring2026), repository.classTableUnavailable.value)
+
+        repository.fetchRemoteCoursesOnly(spring2026).getOrThrow()
+        assertTrue(repository.classTableUnavailable.value.isEmpty())
     }
 }
