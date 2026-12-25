@@ -476,10 +476,14 @@ class UserPreferences(private val context: Context) : CredentialPreferences {
 
     private val KEY_WATER_COURSES = stringPreferencesKey("water_courses")  // JSON 格式
 
-    // ================ [v186] 双课表：培养层次编号与「不上」记录（契约层 §2.1、§2.3） ================
+    // ================ [v186] 双课表：培养层次编号、班级课表编号与「不上」记录（契约层 §2.1、§2.3） ================
 
     // 最近一次从课表入口页名为 project.id 的下拉框读到的值。读不到时用这里的旧值，再没有按本科
     private val KEY_PROJECT_ID = stringPreferencesKey("project_id")
+
+    // [v187] 班级课表的编号：入口页内联脚本 searchTable 里，选班级课表那个分支塞进表单的值。
+    // 取班级课表时 ids 用它，不能用学号（2026-12-26 实测，见调研记录 R2）。读到才存，读不到不动旧值
+    private val KEY_CLASS_TABLE_ID = stringPreferencesKey("class_table_id")
 
     // 「不上」记录每个学期一个键，键名带前缀与学期，值是该学期的安排指纹集合。按学期分键，
     // 清某个学期只动一个键，做法同冲突缓存。指纹含任意字符，交给偏好存储自己持久化，不手拼 JSON
@@ -819,6 +823,18 @@ class UserPreferences(private val context: Context) : CredentialPreferences {
     /** [v186] 存培养层次编号。每次登录同步时刷新 */
     suspend fun saveProjectId(projectId: String) {
         context.dataStore.edit { it[KEY_PROJECT_ID] = projectId }
+    }
+
+    /** [v187] 最近一次读到的班级课表编号；没读到过为空。为空就不发取班级课表的请求，按取不到处理 */
+    suspend fun getClassTableIdOnce(): String? =
+        context.dataStore.data.map { it[KEY_CLASS_TABLE_ID] }.first()
+
+    /**
+     * [v187] 存班级课表的编号。每次登录同步、从入口页读到时刷新。
+     * 入口页读不到时不要调用：编号是教务库里的主键，不随页面改版变，旧值多半还能用
+     */
+    suspend fun saveClassTableId(classTableId: String) {
+        context.dataStore.edit { it[KEY_CLASS_TABLE_ID] = classTableId }
     }
 
     private fun skippedArrangementsKey(semester: String) =
