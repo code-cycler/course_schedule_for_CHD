@@ -10,6 +10,7 @@ import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
 import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginEnrollment
 import com.example.course_schedule_for_chd_v002.domain.merge.ArrangementFingerprint
+import com.example.course_schedule_for_chd_v002.domain.merge.ScheduleViewFilter
 import com.example.course_schedule_for_chd_v002.domain.model.Campus
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.ReminderSettings
@@ -259,7 +260,10 @@ class ScheduleViewModel(
             repository.fetchRemoteCoursesOnly(currentSemester)
                 .onSuccess { remote ->
                     val localCourses = repository.getLocalSchedule(currentSemester)
-                    val diff = ScheduleDiffCalculator.computeDiff(localCourses, remote.courses)
+                    // [v193] 差异比较两边都用合并视图口径：本地已过滤「不上」，远端同样过滤掉（契约层 §2.5 第 4 条）
+                    val skipped = userPreferences.getSkippedArrangements(currentSemester)
+                    val remoteCourses = ScheduleViewFilter.filter(remote.courses, ScheduleView.MERGED, skipped)
+                    val diff = ScheduleDiffCalculator.computeDiff(localCourses, remoteCourses)
                     // [v173] 中途重登过的这一次记「过期后重登成功」，不再看有没有差异（取舍由人在开工面板选定）
                     val outcome = when {
                         remote.relogined -> SyncResult.RELOGIN_OK

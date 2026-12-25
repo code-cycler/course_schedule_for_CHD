@@ -28,6 +28,16 @@ data class ScheduleDiff(
  */
 object ScheduleDiffCalculator {
 
+    /**
+     * [v193] 差异清单条目展示名：来源是班级课表的记录后面加「（班）」（契约层 §2.5 第 2 条）
+     */
+    fun displayName(course: Course): String =
+        if (course.showClassBadge) "${course.name}（班）" else course.name
+
+    /** [v193] 变更条目展示名：旧或新任一方来自班级课表时带「（班）」 */
+    fun changedDisplayName(old: Course, new: Course): String =
+        if (old.showClassBadge || new.showClassBadge) "${old.name}（班）" else old.name
+
     private fun Course.businessKey(): String {
         return "$name|$teacher|$location|$dayOfWeek|$startWeek|$endWeek|$startNode|$endNode|$courseType|$credit|$remark"
     }

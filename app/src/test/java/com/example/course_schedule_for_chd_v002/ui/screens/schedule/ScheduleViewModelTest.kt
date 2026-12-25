@@ -857,4 +857,73 @@ class ScheduleViewModelTest {
         assertFalse(vm.uiState.value.isSkippedArrangement(classCourse))
         assertEquals(listOf("高等数学", "专业导论"), vm.uiState.value.courses.map { it.name })
     }
+
+    // ================ [v193] 差异清单两边过滤「不上」+ 确认/取消（构建层 S2） ================
+
+    @Test
+    fun `v193 静默同步差异比较两边都过滤「不上」，远端被标「不上」的课不报新增`() = runTest {
+        val studentCourse = TestDataFactory.createCourse(id = 1, name = "高等数学").copy(source = CourseSource.STUDENT)
+        val skippedClassCourse = TestDataFactory.createCourse(id = 0, name = "专业导论").copy(source = CourseSource.CLASS)
+        val skippedFp = ArrangementFingerprint.of(skippedClassCourse)
+        coEvery { repository.getCurrentSemester() } returns "2025-2026-2"
+        coEvery { userPreferences.getSilentSyncEnabledOnce() } returns true
+        coEvery { userPreferences.getLastSilentSyncAtOnce() } returns 0L
+        coEvery { userPreferences.getSkippedArrangements("2025-2026-2") } returns setOf(skippedFp)
+        coEvery { repository.getLocalSchedule("2025-2026-2") } returns listOf(studentCourse)
+        coEvery { repository.fetchRemoteCoursesOnly("2025-2026-2") } returns Result.success(
+            RemoteCourses(listOf(studentCourse.copy(id = 0), skippedClassCourse), relogined = false)
+        )
+        val vm = ScheduleViewModel(
+            repository, userPreferences, "2025-2026-2", calendarSyncService,
+            traceStore = traceStore,
+            enrollment = enrollment,
+            defaultDispatcher = testDispatcher, ioDispatcher = testDispatcher,
+        )
+        advanceUntilIdle()
+
+        vm.checkForUpdatesSilently()
+        advanceUntilIdle()
+
+        assertTrue(vm.silentSyncState.value is SilentSyncState.NoUpdate)
+    }
+
+    @Test
+    fun `v193 差异确认调一次入库，取消则不动本地数据`() = runTest {
+        val studentCourse = TestDataFactory.createCourse(id = 1, name = "高等数学").copy(source = CourseSource.STUDENT)
+        val addedClassCourse = TestDataFactory.createCourse(id = 0, name = "新班级课").copy(source = CourseSource.CLASS)
+        coEvery { repository.getCurrentSemester() } returns "2025-2026-2"
+        coEvery { userPreferences.getSilentSyncEnabledOnce() } returns true
+        coEvery { userPreferences.getLastSilentSyncAtOnce() } returns 0L
+        coEvery { userPreferences.getSkippedArrangements("2025-2026-2") } returns emptySet()
+        coEvery { repository.getLocalSchedule("2025-2026-2") } returns listOf(studentCourse)
+        coEvery { repository.fetchRemoteCoursesOnly("2025-2026-2") } returns Result.success(
+            RemoteCourses(listOf(studentCourse.copy(id = 0), addedClassCourse), relogined = false)
+        )
+        coEvery { repository.resolveRemoteSemesterId("2025-2026-2") } returns Result.success("242")
+        coEvery { repository.fetchSpecifiedSemester("242", "2025-2026-2") } returns Result.success(2)
+
+        val vm = ScheduleViewModel(
+            repository, userPreferences, "2025-2026-2", calendarSyncService,
+            traceStore = traceStore,
+            enrollment = enrollment,
+            defaultDispatcher = testDispatcher, ioDispatcher = testDispatcher,
+        )
+        advanceUntilIdle()
+
+        // 取消：回 Idle，不调入库
+        vm.checkForUpdatesSilently()
+        advanceUntilIdle()
+        assertTrue(vm.silentSyncState.value is SilentSyncState.HasUpdate)
+        vm.cancelSilentUpdate()
+        assertTrue(vm.silentSyncState.value is SilentSyncState.Idle)
+        coVerify(exactly = 0) { repository.fetchSpecifiedSemester(any(), any()) }
+
+        // 确认：调一次入库（两张合并入库）
+        coEvery { userPreferences.getLastSilentSyncAtOnce() } returns 0L
+        vm.checkForUpdatesSilently()
+        advanceUntilIdle()
+        vm.confirmSilentUpdate()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { repository.fetchSpecifiedSemester("242", "2025-2026-2") }
+    }
 }

@@ -1,6 +1,7 @@
 package com.example.course_schedule_for_chd_v002.util
 
 import com.example.course_schedule_for_chd_v002.domain.model.Course
+import com.example.course_schedule_for_chd_v002.domain.model.CourseSource
 import com.example.course_schedule_for_chd_v002.domain.model.CourseType
 import com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek
 import org.junit.Assert.assertEquals
@@ -92,5 +93,19 @@ class ScheduleDiffCalculatorTest {
         assertEquals(12, diff.changed.first().second.endWeek)
         assertTrue(diff.added.isEmpty())
         assertTrue(diff.removed.isEmpty())
+    }
+
+    @Test
+    fun `v193 差异清单条目来源标记 - 仅班级课表来源带（班）`() {
+        val student = course(1, "高数").copy(source = CourseSource.STUDENT)
+        val both = course(2, "物理").copy(source = CourseSource.BOTH)
+        val classOnly = course(3, "导论").copy(source = CourseSource.CLASS)
+
+        assertEquals("高数", ScheduleDiffCalculator.displayName(student))
+        assertEquals("物理", ScheduleDiffCalculator.displayName(both))
+        assertEquals("导论（班）", ScheduleDiffCalculator.displayName(classOnly))
+        assertEquals("导论（班）", ScheduleDiffCalculator.changedDisplayName(classOnly, both))
+        assertEquals("高数（班）", ScheduleDiffCalculator.changedDisplayName(student, classOnly))
+        assertEquals("高数", ScheduleDiffCalculator.changedDisplayName(student, both))
     }
 }

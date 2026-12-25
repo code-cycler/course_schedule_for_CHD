@@ -60,6 +60,7 @@ import com.example.course_schedule_for_chd_v002.util.CourseDataExporter
 import com.example.course_schedule_for_chd_v002.util.HtmlCache
 import com.example.course_schedule_for_chd_v002.util.LogExporter
 import com.example.course_schedule_for_chd_v002.util.ReportGenerator
+import com.example.course_schedule_for_chd_v002.util.ScheduleDiffCalculator
 import com.example.course_schedule_for_chd_v002.util.TimeUtils
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -739,14 +740,17 @@ fun ScheduleScreen(
                                 if (silentDiff.added.isNotEmpty()) {
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text("新增：", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                    Text(silentDiff.added.joinToString("、") { it.name }, style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        silentDiff.added.joinToString("、") { ScheduleDiffCalculator.displayName(it) },
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
                                 }
                                 if (silentDiff.changed.isNotEmpty()) {
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text("变更：", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                     silentDiff.changed.take(6).forEach { (old, new) ->
                                         Text(
-                                            "· ${old.name}（${diffBrief(old, new)}）",
+                                            "· ${ScheduleDiffCalculator.changedDisplayName(old, new)}（${diffBrief(old, new)}）",
                                             style = MaterialTheme.typography.bodySmall
                                         )
                                     }
@@ -756,7 +760,7 @@ fun ScheduleScreen(
                                     Text("删除（含本地独有）：", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                     // [R3] 删除条目统一打「本地独有」标：diff 无法区分教务删除与本地自建
                                     Text(
-                                        silentDiff.removed.joinToString("、") { it.name } + "（标记：本地独有/教务已无）",
+                                        silentDiff.removed.joinToString("、") { ScheduleDiffCalculator.displayName(it) } + "（标记：本地独有/教务已无）",
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
