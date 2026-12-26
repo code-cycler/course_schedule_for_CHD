@@ -34,6 +34,8 @@ import com.example.course_schedule_for_chd_v002.ui.screens.login.CredentialPromp
 import com.example.course_schedule_for_chd_v002.ui.screens.login.LoginViewModel
 import com.example.course_schedule_for_chd_v002.ui.screens.login.WebViewScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.ScheduleScreen
+import com.example.course_schedule_for_chd_v002.ui.screens.schedule.ScheduleViewModel
+import com.example.course_schedule_for_chd_v002.ui.screens.settings.ScheduleSettingsScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.inferCurrentSemester
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.semesterCode
 import com.example.course_schedule_for_chd_v002.MainActivity
@@ -46,6 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
+import org.koin.core.parameter.parametersOf
 import java.io.File
 
 /**
@@ -254,8 +257,37 @@ fun AppNavigation(
                 },
                 onNavigateToCheckInAssist = {
                     navController.navigate(Screen.CheckInAssist.route)
+                },
+                onNavigateToScheduleSettings = {
+                    navController.navigate(Screen.ScheduleSettings.route)
                 }
             )
+        }
+
+        // [v195] 课表设置页：复用当前 Schedule 路由里的同一份 ScheduleViewModel
+        composable(Screen.ScheduleSettings.route) { backStackEntry ->
+            val scheduleEntry = remember(backStackEntry) {
+                runCatching { navController.getBackStackEntry(Screen.Schedule.route) }.getOrNull()
+            }
+            if (scheduleEntry != null) {
+                val semester = scheduleEntry.arguments?.getString(Screen.Schedule.SEMESTER_ARG) ?: ""
+                val scheduleViewModel: ScheduleViewModel = koinViewModel(
+                    viewModelStoreOwner = scheduleEntry,
+                    parameters = { parametersOf(semester) }
+                )
+                ScheduleSettingsScreen(
+                    semester = semester,
+                    viewModel = scheduleViewModel,
+                    onNavigateToSemester = { newSemester ->
+                        navController.navigate(Screen.Schedule.createRoute(newSemester)) {
+                            popUpTo(Screen.Schedule.route) { inclusive = true }
+                        }
+                    },
+                    onBack = { navController.popBackStack() }
+                )
+            } else {
+                LaunchedEffect(Unit) { navController.popBackStack() }
+            }
         }
     }
 }

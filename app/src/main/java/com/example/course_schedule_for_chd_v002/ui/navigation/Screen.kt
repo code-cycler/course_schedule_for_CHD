@@ -46,4 +46,7 @@ sealed class Screen(val route: String) {
      * [v152] E5 使用手册屏（L1 §6.3：静态数据结构，独立路由不进 UiState）。
      */
     object Manual : Screen("manual")
+
+    /** [v195] 课表设置页（dual-table-drawer-onboarding 契约层 §2.7，构建层 S3） */
+    object ScheduleSettings : Screen("schedule_settings")
 }

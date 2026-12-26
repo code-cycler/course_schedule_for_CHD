@@ -91,6 +91,7 @@ fun ScheduleScreen(
     onLogout: () -> Unit,
     onNavigateToLogin: () -> Unit,
     onNavigateToCheckInAssist: () -> Unit = {},
+    onNavigateToScheduleSettings: () -> Unit = {},
     viewModel: ScheduleViewModel = koinViewModel { parametersOf(semester) }
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -112,12 +113,8 @@ fun ScheduleScreen(
     val reminderSettings by viewModel.reminderSettings.collectAsStateWithLifecycle()
     val deviceCalendars by viewModel.deviceCalendars.collectAsStateWithLifecycle()
 
-    // [v125] 静默同步状态与开关（差异确认框 + 设置抽屉开关）
+    // [v125] 静默同步状态（差异确认框）
     val silentSyncState by viewModel.silentSyncState.collectAsStateWithLifecycle()
-    val silentSyncEnabled by viewModel.silentSyncEnabled.collectAsStateWithLifecycle()
-
-    // [v177] 静默重登开关（设置抽屉）
-    val silentReloginEnabled by viewModel.silentReloginEnabled.collectAsStateWithLifecycle()
 
     // [v177] 进登录页同步：顶栏「同步」按钮与「登录已过期」横幅走同一条路（契约层 §2.1「失败后的用户提示」第 2 条）
     val openLoginForSync: () -> Unit = {
@@ -152,11 +149,7 @@ fun ScheduleScreen(
         }
     }
 
-    // [切换学期] 学期选择 + [获取新学期] 二级对话框
-    var showSemesterDialog by remember { mutableStateOf(false) }
-    var showFetchSemesterDialog by remember { mutableStateOf(false) }
-    var showCampusDialog by remember { mutableStateOf(false) }
-    // [v191] 三种视图底部菜单
+    // [v195] 三种视图底部菜单（原学期/校区对话框已迁至课表设置页）
     var showViewSheet by remember { mutableStateOf(false) }
 
     // SAF 保存状态
@@ -289,52 +282,25 @@ fun ScheduleScreen(
         }
     }
 
+    // [v195] 侧边栏已瘦身为四项目录；「提醒与日历」「数据」页面将在 F063 接通
     SettingsDrawer(
         drawerState = drawerState,
-        settings = reminderSettings,
-        calendarSyncState = uiState.calendarSyncState,
-        deviceCalendars = deviceCalendars,
-        onRefreshCalendars = { viewModel.loadDeviceCalendars() },
-        onSettingsChange = {
-            AppLogger.d("ScheduleScreen", "设置变化: $it")
-            viewModel.updateReminderSettings(it)
-        },
-        onCalendarSyncClick = {
-            if (!hasCalendarPermission()) {
-                requestCalendarPermission()
-            } else {
-                viewModel.syncToCalendar()
-            }
-        },
-        onDeleteCalendarClick = {
-            viewModel.deleteCalendarEvents()
-        },
-        onRequestCalendarPermission = {
-            requestCalendarPermission()
-        },
-        onClearData = {
-            viewModel.clearAllSchedules()
-            scope.launch { drawerState.close() }
-            Toast.makeText(context, "课表已清除", Toast.LENGTH_SHORT).show()
-        },
         currentSemester = semester,
         currentCampusName = uiState.campus.displayName,
-        onSemesterClick = { showSemesterDialog = true },
-        onCampusClick = { showCampusDialog = true },
-        onExportLogsClick = { showLogExportDialog = true },
-        onExportCourseDataClick = { showCourseDataExportDialog = true },
+        onScheduleSettingsClick = {
+            scope.launch { drawerState.close() }
+            onNavigateToScheduleSettings()
+        },
+        onRemindersCalendarClick = {
+            scope.launch { drawerState.close() }
+        },
         onCheckInAssistClick = {
             scope.launch { drawerState.close() }
             onNavigateToCheckInAssist()
         },
-        // [v124] 本学期课表统计
-        scheduleStats = uiState.scheduleStats,
-        // [v125] 静默同步开关
-        silentSyncEnabled = silentSyncEnabled,
-        onSilentSyncChange = { viewModel.setSilentSyncEnabled(it) },
-        // [v177] 静默重登开关（构建层 S3a「开关与清除」）
-        silentReloginEnabled = silentReloginEnabled,
-        onSilentReloginChange = { viewModel.setSilentReloginEnabled(it) }
+        onDataClick = {
+            scope.launch { drawerState.close() }
+        }
     ) {
         Scaffold(
             topBar = {
@@ -538,185 +504,6 @@ fun ScheduleScreen(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,
                             selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer
                         )
-                    )
-                }
-
-                // 校区选择对话框
-                if (showCampusDialog) {
-                    AlertDialog(
-                        onDismissRequest = { showCampusDialog = false },
-                        title = { Text(stringResource(R.string.select_campus)) },
-                        text = {
-                            Column {
-                                Campus.entries.forEach { campus ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                viewModel.onCampusChanged(campus)
-                                                showCampusDialog = false
-                                            }
-                                            .padding(vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        RadioButton(
-                                            selected = campus == uiState.campus,
-                                            onClick = {
-                                                viewModel.onCampusChanged(campus)
-                                                showCampusDialog = false
-                                            }
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(campus.displayName)
-                                    }
-                                }
-                            }
-                        },
-                        confirmButton = {
-                            TextButton(onClick = { showCampusDialog = false }) {
-                                Text(stringResource(R.string.cancel))
-                            }
-                        }
-                    )
-                }
-
-                // [切换学期] 学期选择对话框
-                if (showSemesterDialog) {
-                    AlertDialog(
-                        onDismissRequest = { showSemesterDialog = false },
-                        title = { Text("选择学期") },
-                        text = {
-                            Column {
-                                uiState.allSemesters.forEach { sem ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                onNavigateToSemester(sem)
-                                                showSemesterDialog = false
-                                            }
-                                            .padding(vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        RadioButton(
-                                            selected = sem == semester,
-                                            onClick = {
-                                                onNavigateToSemester(sem)
-                                                showSemesterDialog = false
-                                            }
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(sem)
-                                    }
-                                }
-                                if (uiState.allSemesters.isNotEmpty()) {
-                                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                                    TextButton(
-                                        onClick = {
-                                            showSemesterDialog = false
-                                            showFetchSemesterDialog = true
-                                            viewModel.fetchRemoteSemesterOptions()
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(stringResource(R.string.fetch_other_semester))
-                                    }
-                                }
-                                if (uiState.allSemesters.isEmpty()) {
-                                    Text(
-                                        text = "暂无本地学期，请点「同步」获取当前学期课表",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(vertical = 12.dp)
-                                    )
-                                }
-                            }
-                        },
-                        confirmButton = {
-                            TextButton(onClick = { showSemesterDialog = false }) {
-                                Text(stringResource(R.string.cancel))
-                            }
-                        }
-                    )
-                }
-
-                // [获取新学期] 二级对话框
-                if (showFetchSemesterDialog) {
-                    AlertDialog(
-                        onDismissRequest = {
-                            if (!uiState.isFetchingSemester) showFetchSemesterDialog = false
-                        },
-                        title = { Text(stringResource(R.string.fetch_other_semester)) },
-                        text = {
-                            Box {
-                                if (uiState.isFetchingSemester && uiState.remoteSemesterOptions.isEmpty()) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.fillMaxWidth().padding(16.dp)
-                                    ) {
-                                        CircularProgressIndicator(modifier = Modifier.size(20.dp))
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Text(stringResource(R.string.fetching_semester_list))
-                                    }
-                                } else {
-                                    Column {
-                                        uiState.remoteSemesterOptions.forEach { opt ->
-                                            val localStr = ScheduleHtmlParser.parseSemesterString(opt.label) ?: opt.label
-                                            val isInDb = localStr in uiState.allSemesters
-                                            val isCurrent = localStr == semester
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .then(
-                                                        if (isInDb || uiState.isFetchingSemester) Modifier
-                                                        else Modifier.clickable {
-                                                            viewModel.fetchSpecifiedSemester(opt.remoteId, localStr) { newSem, count ->
-                                                                showFetchSemesterDialog = false
-                                                                Toast.makeText(context, "已获取 $newSem，$count 门课程", Toast.LENGTH_SHORT).show()
-                                                                onNavigateToSemester(newSem)
-                                                            }
-                                                        }
-                                                    )
-                                                    .padding(vertical = 12.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = opt.label,
-                                                    color = if (isInDb) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface
-                                                )
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                Text(
-                                                    text = when {
-                                                        isCurrent -> stringResource(R.string.current_label)
-                                                        isInDb -> stringResource(R.string.in_database)
-                                                        else -> ""
-                                                    },
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.outline
-                                                )
-                                            }
-                                        }
-                                        if (uiState.isFetchingSemester && uiState.remoteSemesterOptions.isNotEmpty()) {
-                                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                                                CircularProgressIndicator(modifier = Modifier.size(16.dp))
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                Text(stringResource(R.string.fetching_course_table))
-                                            }
-                                        }
-                                        uiState.fetchSemesterError?.let { err ->
-                                            Text(err, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp))
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                        confirmButton = {
-                            TextButton(onClick = { showFetchSemesterDialog = false }, enabled = !uiState.isFetchingSemester) {
-                                Text(stringResource(R.string.cancel))
-                            }
-                        }
                     )
                 }
 
@@ -1122,17 +909,6 @@ fun ScheduleScreen(
         )
     }
 
-    // [v177] 设置抽屉里打开静默重登开关时弹的告知与输入框（构建层 S3a「开关与清除」第 1 条）。
-    // 流程与登录页共用同一个控制器；告知的第一句换成贴合设置场景的说法
-    val credentialPrompt by viewModel.credentialPrompt.prompt.collectAsStateWithLifecycle()
-    CredentialPromptDialog(
-        prompt = credentialPrompt,
-        onAgree = viewModel.credentialPrompt::onNoticeAgreed,
-        onDecline = viewModel.credentialPrompt::onNoticeDeclined,
-        onClose = viewModel.credentialPrompt::onInputClosed,
-        onSubmit = viewModel.credentialPrompt::onSubmitted,
-        inSettings = true
-    )
 }
 
 /**
