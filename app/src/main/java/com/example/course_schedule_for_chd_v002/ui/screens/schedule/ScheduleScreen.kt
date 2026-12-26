@@ -94,6 +94,7 @@ fun ScheduleScreen(
     onNavigateToScheduleSettings: () -> Unit = {},
     onNavigateToRemindersCalendar: () -> Unit = {},
     onNavigateToDataSettings: () -> Unit = {},
+    onNavigateToOnboarding: () -> Unit = {},
     viewModel: ScheduleViewModel = koinViewModel { parametersOf(semester) }
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -195,7 +196,7 @@ fun ScheduleScreen(
         }
     }
 
-    // [v196] 侧边栏四项目录全部接通独立路由；第五项「上手引导」将在 F064 补齐
+    // [v197] 侧边栏五项目录全部接通（课表设置、提醒与日历、签到辅助、上手引导、数据）
     SettingsDrawer(
         drawerState = drawerState,
         currentSemester = semester,
@@ -211,6 +212,10 @@ fun ScheduleScreen(
         onCheckInAssistClick = {
             scope.launch { drawerState.close() }
             onNavigateToCheckInAssist()
+        },
+        onOnboardingClick = {
+            scope.launch { drawerState.close() }
+            onNavigateToOnboarding()
         },
         onDataClick = {
             scope.launch { drawerState.close() }

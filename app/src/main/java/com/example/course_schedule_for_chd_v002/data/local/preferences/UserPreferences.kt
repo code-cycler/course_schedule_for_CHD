@@ -921,6 +921,17 @@ class UserPreferences(private val context: Context) : CredentialPreferences {
         AppLogger.d("UserPreferences", "[权限管理] 标记为非首次启动")
     }
 
+    /**
+     * [v197] 清除所有课表数据时调用：重置首次引导标记，下次启动会再进一次引导页
+     * （dual-table-drawer-onboarding 契约层 §2.8 第 4 条；待人逐行审查）
+     */
+    suspend fun resetFirstLaunch() {
+        context.dataStore.edit { preferences ->
+            preferences[KEY_FIRST_LAUNCH] = true
+        }
+        AppLogger.d("UserPreferences", "[v197] 重置首次引导标记")
+    }
+
     // ================ [v114] 签到辅助设置相关 ================
 
     /** [v114] 签到辅助设置（Flow） */

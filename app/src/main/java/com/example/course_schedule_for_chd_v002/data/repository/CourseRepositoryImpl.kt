@@ -319,11 +319,12 @@ class CourseRepositoryImpl(
     }
 
     /**
-     * 清除所有课表数据（[v192] 连带清掉全部「不上」记录，契约层 §2.3 第 5 条；待人逐行审查）
+     * 清除所有课表数据（[v192] 清掉全部「不上」记录，[v197] 重置首次引导标记；待人逐行审查）
      */
     override suspend fun clearAllSchedules() {
         courseDao.deleteAll()
         userPreferences.clearAllSkippedArrangements()
+        userPreferences.resetFirstLaunch()
     }
 
     override suspend fun getAllSemesters(): List<String> {

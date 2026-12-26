@@ -55,4 +55,12 @@ sealed class Screen(val route: String) {
 
     /** [v196] 数据页（契约层 §2.7，构建层 S3） */
     object DataSettings : Screen("data_settings")
+
+    /**
+     * [v197] 引导页：首次引导 review=false（有「跳过」）；侧边栏重看 review=true（无「跳过」）
+     */
+    object Onboarding : Screen("onboarding?review={review}") {
+        const val REVIEW_ARG = "review"
+        fun createRoute(isReview: Boolean): String = "onboarding?review=$isReview"
+    }
 }

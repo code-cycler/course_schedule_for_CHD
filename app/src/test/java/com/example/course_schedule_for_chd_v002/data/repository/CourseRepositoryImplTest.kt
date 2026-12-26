@@ -824,13 +824,14 @@ class CourseRepositoryImplTest {
     }
 
     @Test
-    fun `clearAllSchedules clears all skipped arrangements`() = runTest {
+    fun `clearAllSchedules clears all skipped arrangements and resets first launch`() = runTest {
         coEvery { courseDao.deleteAll() } just Runs
 
         repository.clearAllSchedules()
 
         coVerify(exactly = 1) { courseDao.deleteAll() }
         coVerify(exactly = 1) { userPreferences.clearAllSkippedArrangements() }
+        coVerify(exactly = 1) { userPreferences.resetFirstLaunch() }
     }
 
     // ================ [v194] 导出全量课程与 source 字段 ================

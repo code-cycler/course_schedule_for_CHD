@@ -23,6 +23,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.example.course_schedule_for_chd_v002.CourseApplication
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
+import com.example.course_schedule_for_chd_v002.domain.model.OnboardingTrigger
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
 import com.example.course_schedule_for_chd_v002.ui.components.CrashReportDialog
 import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreen
@@ -33,6 +34,7 @@ import com.example.course_schedule_for_chd_v002.util.LogExporter.CrashLogSummary
 import com.example.course_schedule_for_chd_v002.ui.screens.login.CredentialPromptDialog
 import com.example.course_schedule_for_chd_v002.ui.screens.login.LoginViewModel
 import com.example.course_schedule_for_chd_v002.ui.screens.login.WebViewScreen
+import com.example.course_schedule_for_chd_v002.ui.screens.onboarding.OnboardingScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.ScheduleScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.ScheduleViewModel
 import com.example.course_schedule_for_chd_v002.ui.screens.settings.DataSettingsScreen
@@ -67,6 +69,9 @@ fun AppNavigation(
     onTargetConsumed: () -> Unit = {}
 ) {
     val repository: ICourseRepository = koinInject()
+    val userPreferences: UserPreferences = koinInject()
+    // [v197] 在首帧锁住本次启动是否带着通知目标页，避免和 ScheduleRoot 的异步检查竞态
+    val hadTargetAtStart = remember { targetScreen != null }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -131,16 +136,32 @@ fun AppNavigation(
         // [Bug2 修复] 启动跳板：读 DataStore 真实学期后 navigate，规避 startDestination 带路径参数绑不上
         composable(Screen.ScheduleRoot.route) {
             LaunchedEffect(Unit) {
-                val semester = withContext(Dispatchers.IO) {
+                val (semester, showOnboarding) = withContext(Dispatchers.IO) {
                     // [v113] 冷启动把 WebView cookie 灌进 OkHttp（cookieStore 纯内存重启即丢，
                     // 需在 OkHttp 请求前从持久化的 WebView cookie 同步）
                     runCatching { repository.syncCookiesFromWebView(Constants.EamsUrls.HOME_PAGE, "") }
                     // [v117] 不再回退硬编码 "2024-2025-1"：当前学期 → 最近本地学期 → 日期推断
-                    repository.resolveViewSemester()
+                    val resolvedSemester = repository.resolveViewSemester()
+                    // [v197] 首次引导触发判定（契约层 §2.8）：无已保存学期、未看过、无通知目标页
+                    val hasSavedSemesters = repository.getAllSemesters().isNotEmpty()
+                    val isFirstLaunch = userPreferences.isFirstLaunchOnce()
+                    val shouldShow = OnboardingTrigger.shouldShow(
+                        hasSavedSemesters = hasSavedSemesters,
+                        isFirstLaunch = isFirstLaunch,
+                        hasTargetScreen = hadTargetAtStart,
+                    )
+                    resolvedSemester to shouldShow
                 }
-                AppLogger.i(TAG, "[NAV] ScheduleRoot 读到真实学期=$semester，跳转 schedule/$semester")
-                navController.navigate(Screen.Schedule.createRoute(semester)) {
-                    popUpTo(Screen.ScheduleRoot.route) { inclusive = true }
+                if (showOnboarding) {
+                    AppLogger.i(TAG, "[NAV] ScheduleRoot 判定需要首次引导，跳转 onboarding")
+                    navController.navigate(Screen.Onboarding.createRoute(isReview = false)) {
+                        popUpTo(Screen.ScheduleRoot.route) { inclusive = true }
+                    }
+                } else {
+                    AppLogger.i(TAG, "[NAV] ScheduleRoot 读到真实学期=$semester，跳转 schedule/$semester")
+                    navController.navigate(Screen.Schedule.createRoute(semester)) {
+                        popUpTo(Screen.ScheduleRoot.route) { inclusive = true }
+                    }
                 }
             }
             Box(modifier = Modifier.fillMaxSize()) {
@@ -268,6 +289,38 @@ fun AppNavigation(
                 },
                 onNavigateToDataSettings = {
                     navController.navigate(Screen.DataSettings.route)
+                },
+                onNavigateToOnboarding = {
+                    navController.navigate(Screen.Onboarding.createRoute(isReview = true))
+                }
+            )
+        }
+
+        // [v197] 引导页：首次引导标记「已看过」并进入课表页；侧边栏重看只返回，不动标记
+        composable(
+            route = Screen.Onboarding.route,
+            arguments = listOf(
+                navArgument(Screen.Onboarding.REVIEW_ARG) {
+                    type = NavType.BoolType
+                    defaultValue = false
+                }
+            )
+        ) { backStackEntry ->
+            val isReview = backStackEntry.arguments?.getBoolean(Screen.Onboarding.REVIEW_ARG) ?: false
+            OnboardingScreen(
+                isReview = isReview,
+                onFinish = {
+                    if (isReview) {
+                        navController.popBackStack()
+                    } else {
+                        scope.launch {
+                            userPreferences.markAsNotFirstLaunch()
+                            val semester = withContext(Dispatchers.IO) { repository.resolveViewSemester() }
+                            navController.navigate(Screen.Schedule.createRoute(semester)) {
+                                popUpTo(Screen.Onboarding.route) { inclusive = true }
+                            }
+                        }
+                    }
                 }
             )
         }
