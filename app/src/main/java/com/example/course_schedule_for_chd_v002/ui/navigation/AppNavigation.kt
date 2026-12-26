@@ -35,6 +35,8 @@ import com.example.course_schedule_for_chd_v002.ui.screens.login.LoginViewModel
 import com.example.course_schedule_for_chd_v002.ui.screens.login.WebViewScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.ScheduleScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.ScheduleViewModel
+import com.example.course_schedule_for_chd_v002.ui.screens.settings.DataSettingsScreen
+import com.example.course_schedule_for_chd_v002.ui.screens.settings.RemindersCalendarScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.settings.ScheduleSettingsScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.inferCurrentSemester
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.semesterCode
@@ -260,6 +262,12 @@ fun AppNavigation(
                 },
                 onNavigateToScheduleSettings = {
                     navController.navigate(Screen.ScheduleSettings.route)
+                },
+                onNavigateToRemindersCalendar = {
+                    navController.navigate(Screen.RemindersAndCalendar.route)
+                },
+                onNavigateToDataSettings = {
+                    navController.navigate(Screen.DataSettings.route)
                 }
             )
         }
@@ -283,6 +291,47 @@ fun AppNavigation(
                             popUpTo(Screen.Schedule.route) { inclusive = true }
                         }
                     },
+                    onBack = { navController.popBackStack() }
+                )
+            } else {
+                LaunchedEffect(Unit) { navController.popBackStack() }
+            }
+        }
+
+        // [v196] 提醒与日历页：复用当前 Schedule 路由里的同一份 ScheduleViewModel
+        composable(Screen.RemindersAndCalendar.route) { backStackEntry ->
+            val scheduleEntry = remember(backStackEntry) {
+                runCatching { navController.getBackStackEntry(Screen.Schedule.route) }.getOrNull()
+            }
+            if (scheduleEntry != null) {
+                val semester = scheduleEntry.arguments?.getString(Screen.Schedule.SEMESTER_ARG) ?: ""
+                val scheduleViewModel: ScheduleViewModel = koinViewModel(
+                    viewModelStoreOwner = scheduleEntry,
+                    parameters = { parametersOf(semester) }
+                )
+                RemindersCalendarScreen(
+                    viewModel = scheduleViewModel,
+                    onBack = { navController.popBackStack() }
+                )
+            } else {
+                LaunchedEffect(Unit) { navController.popBackStack() }
+            }
+        }
+
+        // [v196] 数据页：复用当前 Schedule 路由里的同一份 ScheduleViewModel
+        composable(Screen.DataSettings.route) { backStackEntry ->
+            val scheduleEntry = remember(backStackEntry) {
+                runCatching { navController.getBackStackEntry(Screen.Schedule.route) }.getOrNull()
+            }
+            if (scheduleEntry != null) {
+                val semester = scheduleEntry.arguments?.getString(Screen.Schedule.SEMESTER_ARG) ?: ""
+                val scheduleViewModel: ScheduleViewModel = koinViewModel(
+                    viewModelStoreOwner = scheduleEntry,
+                    parameters = { parametersOf(semester) }
+                )
+                DataSettingsScreen(
+                    semester = semester,
+                    viewModel = scheduleViewModel,
                     onBack = { navController.popBackStack() }
                 )
             } else {

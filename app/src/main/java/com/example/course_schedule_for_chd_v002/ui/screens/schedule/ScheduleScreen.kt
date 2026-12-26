@@ -92,26 +92,14 @@ fun ScheduleScreen(
     onNavigateToLogin: () -> Unit,
     onNavigateToCheckInAssist: () -> Unit = {},
     onNavigateToScheduleSettings: () -> Unit = {},
+    onNavigateToRemindersCalendar: () -> Unit = {},
+    onNavigateToDataSettings: () -> Unit = {},
     viewModel: ScheduleViewModel = koinViewModel { parametersOf(semester) }
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-
-    // 日志导出对话框状态
-    var showLogExportDialog by remember { mutableStateOf(false) }
-    var logExportResult by remember { mutableStateOf<LogExporter.ExportResult?>(null) }
-    var isExportingLogs by remember { mutableStateOf(false) }
-
-    // [v120] 课程数据导出对话框状态
-    var showCourseDataExportDialog by remember { mutableStateOf(false) }
-    var courseDataExportResult by remember { mutableStateOf<CourseDataExporter.ExportResult?>(null) }
-    var isExportingCourseData by remember { mutableStateOf(false) }
-
-    // 日历同步设置
-    val reminderSettings by viewModel.reminderSettings.collectAsStateWithLifecycle()
-    val deviceCalendars by viewModel.deviceCalendars.collectAsStateWithLifecycle()
 
     // [v125] 静默同步状态（差异确认框）
     val silentSyncState by viewModel.silentSyncState.collectAsStateWithLifecycle()
@@ -177,81 +165,6 @@ fun ScheduleScreen(
         }
     }
 
-    // 日志保存 Launcher (SAF CreateDocument)
-    val logSaveLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/plain")
-    ) { uri ->
-        uri?.let {
-            val file = pendingSaveFile
-            if (file != null && file.exists()) {
-                try {
-                    context.contentResolver.openOutputStream(uri)?.use { output: java.io.OutputStream ->
-                        file.inputStream().use { input: java.io.InputStream ->
-                            input.copyTo(output)
-                        }
-                    }
-                    AppLogger.i("ScheduleScreen", "[保存] 日志已保存到: $uri")
-                } catch (e: Exception) {
-                    AppLogger.e("ScheduleScreen", "[保存] 保存日志失败", e)
-                }
-            }
-            pendingSaveFile = null
-        }
-    }
-
-    // [v120] 课程数据 ZIP 保存 Launcher (SAF CreateDocument)
-    val courseDataSaveLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/zip")
-    ) { uri ->
-        uri?.let {
-            val file = pendingSaveFile
-            if (file != null && file.exists()) {
-                try {
-                    context.contentResolver.openOutputStream(uri)?.use { output: java.io.OutputStream ->
-                        file.inputStream().use { input: java.io.InputStream ->
-                            input.copyTo(output)
-                        }
-                    }
-                    AppLogger.i("ScheduleScreen", "[保存] 课程数据已保存到: $uri")
-                } catch (e: Exception) {
-                    AppLogger.e("ScheduleScreen", "[保存] 保存课程数据失败", e)
-                }
-            }
-            pendingSaveFile = null
-        }
-    }
-
-    // 日历权限请求 Launcher
-    val calendarPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissions ->
-        val hasRead = permissions[Manifest.permission.READ_CALENDAR] == true
-        val hasWrite = permissions[Manifest.permission.WRITE_CALENDAR] == true
-        val hasCalendar = hasRead && hasWrite
-        AppLogger.d("ScheduleScreen", "[权限] 日历权限结果: $hasCalendar")
-        viewModel.onCalendarPermissionResult(hasCalendar)
-    }
-
-    fun hasCalendarPermission(): Boolean {
-        val hasRead = ContextCompat.checkSelfPermission(
-            context, Manifest.permission.READ_CALENDAR
-        ) == PackageManager.PERMISSION_GRANTED
-        val hasWrite = ContextCompat.checkSelfPermission(
-            context, Manifest.permission.WRITE_CALENDAR
-        ) == PackageManager.PERMISSION_GRANTED
-        return hasRead && hasWrite
-    }
-
-    fun requestCalendarPermission() {
-        AppLogger.d("ScheduleScreen", "[权限] 请求日历权限")
-        calendarPermissionLauncher.launch(
-            arrayOf(
-                Manifest.permission.READ_CALENDAR,
-                Manifest.permission.WRITE_CALENDAR
-            )
-        )
-    }
-
     // 每次进入屏幕时重新加载数据
     LaunchedEffect(Unit) {
         AppLogger.d("ScheduleScreen", "LaunchedEffect 触发，调用 reload()")
@@ -282,7 +195,7 @@ fun ScheduleScreen(
         }
     }
 
-    // [v195] 侧边栏已瘦身为四项目录；「提醒与日历」「数据」页面将在 F063 接通
+    // [v196] 侧边栏四项目录全部接通独立路由；第五项「上手引导」将在 F064 补齐
     SettingsDrawer(
         drawerState = drawerState,
         currentSemester = semester,
@@ -293,6 +206,7 @@ fun ScheduleScreen(
         },
         onRemindersCalendarClick = {
             scope.launch { drawerState.close() }
+            onNavigateToRemindersCalendar()
         },
         onCheckInAssistClick = {
             scope.launch { drawerState.close() }
@@ -300,6 +214,7 @@ fun ScheduleScreen(
         },
         onDataClick = {
             scope.launch { drawerState.close() }
+            onNavigateToDataSettings()
         }
     ) {
         Scaffold(
@@ -765,119 +680,6 @@ fun ScheduleScreen(
             onDeleteInstance = viewModel::deleteCourseInstance,
             onAddInstance = viewModel::addCourseInstance,
             onDismiss = viewModel::dismissCourseEditor
-        )
-    }
-
-    // 日志导出对话框
-    if (showLogExportDialog) {
-        LogExportDialog(
-            isExporting = isExportingLogs,
-            result = logExportResult,
-            onExport = {
-                isExportingLogs = true
-                logExportResult = null
-                scope.launch {
-                    logExportResult = LogExporter.exportLogs(context)
-                    isExportingLogs = false
-                }
-            },
-            onShare = { file ->
-                try {
-                    val shareIntent = LogExporter.shareLogFile(context, file)
-                    context.startActivity(Intent.createChooser(shareIntent, "分享日志文件"))
-                } catch (e: Exception) {
-                    AppLogger.e("ScheduleScreen", "分享日志失败", e)
-                }
-            },
-            onSave = { file ->
-                pendingSaveFile = file
-                logSaveLauncher.launch(file.name)
-            },
-            onDismiss = {
-                showLogExportDialog = false
-                logExportResult = null
-            }
-        )
-    }
-
-    // [v191] 三种视图底部菜单（构建层 S2「三种视图」第 2 条）
-    if (showViewSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showViewSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 24.dp)
-            ) {
-                Text(
-                    text = "选择课表视图",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
-                )
-                ScheduleView.entries.forEach { view ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                viewModel.onScheduleViewSelected(view)
-                                showViewSheet = false
-                            }
-                            .padding(horizontal = 24.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = view == uiState.scheduleView,
-                            onClick = {
-                                viewModel.onScheduleViewSelected(view)
-                                showViewSheet = false
-                            }
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = view.menuLabel,
-                            style = MaterialTheme.typography.bodyLarge
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    // [v120] 课程数据导出对话框
-    if (showCourseDataExportDialog) {
-        CourseDataExportDialog(
-            semester = semester,
-            isExporting = isExportingCourseData,
-            result = courseDataExportResult,
-            onExport = {
-                isExportingCourseData = true
-                courseDataExportResult = null
-                scope.launch {
-                    // [v194] 导出全量记录（不过滤「不上」，不受当前视图影响）
-                    courseDataExportResult = CourseDataExporter.exportCourseData(
-                        context, semester, viewModel.getAllCoursesForExport()
-                    )
-                    isExportingCourseData = false
-                }
-            },
-            onShare = { file ->
-                try {
-                    val shareIntent = CourseDataExporter.shareCourseDataFile(context, file)
-                    context.startActivity(Intent.createChooser(shareIntent, "分享课程数据"))
-                } catch (e: Exception) {
-                    AppLogger.e("ScheduleScreen", "分享课程数据失败", e)
-                }
-            },
-            onSave = { file ->
-                pendingSaveFile = file
-                courseDataSaveLauncher.launch(file.name)
-            },
-            onDismiss = {
-                showCourseDataExportDialog = false
-                courseDataExportResult = null
-            }
         )
     }
 

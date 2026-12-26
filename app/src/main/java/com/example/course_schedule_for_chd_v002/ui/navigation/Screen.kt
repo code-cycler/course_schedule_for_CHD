@@ -49,4 +49,10 @@ sealed class Screen(val route: String) {
 
     /** [v195] 课表设置页（dual-table-drawer-onboarding 契约层 §2.7，构建层 S3） */
     object ScheduleSettings : Screen("schedule_settings")
+
+    /** [v196] 提醒与日历页（契约层 §2.7，构建层 S3） */
+    object RemindersAndCalendar : Screen("reminders_calendar")
+
+    /** [v196] 数据页（契约层 §2.7，构建层 S3） */
+    object DataSettings : Screen("data_settings")
 }
