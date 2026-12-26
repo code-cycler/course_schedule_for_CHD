@@ -688,6 +688,51 @@ fun ScheduleScreen(
         )
     }
 
+    // [v198] 恢复被 F063 清理时误删的三种视图底部菜单（构建层 S2「三种视图」第 2 条）
+    if (showViewSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showViewSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 24.dp)
+            ) {
+                Text(
+                    text = "选择课表视图",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
+                )
+                ScheduleView.entries.forEach { view ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                viewModel.onScheduleViewSelected(view)
+                                showViewSheet = false
+                            }
+                            .padding(horizontal = 24.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = view == uiState.scheduleView,
+                            onClick = {
+                                viewModel.onScheduleViewSelected(view)
+                                showViewSheet = false
+                            }
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = view.menuLabel,
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     // 课程识别错误报告对话框
     if (uiState.showCourseReport) {
         AppLogger.d("ScheduleViewModel", "[报告] CourseReportDialog 渲染中, reportState=${uiState.reportState}, targetCourse=${uiState.reportTargetCourse?.name}")
