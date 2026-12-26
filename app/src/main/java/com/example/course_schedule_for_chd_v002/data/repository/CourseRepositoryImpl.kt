@@ -611,8 +611,8 @@ class CourseRepositoryImpl(
      * @return JSON 字符串
      */
     override suspend fun exportScheduleToJson(semester: String): String {
-        // 〔F060 待核对〕这里走 getLocalSchedule（合并视图口径）；A1/A9 导出验收前确认是否改用 getAllLocalCourses
-        val courses = getLocalSchedule(semester)
+        // [v194] 导出使用不过滤的全部课程：避免标了「不上」的课在备份与比对里丢失（待人逐行审查）
+        val courses = getAllLocalCourses(semester)
         return JsonUtils.exportCoursesToJson(courses)
     }
 

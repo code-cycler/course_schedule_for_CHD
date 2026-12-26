@@ -1,5 +1,6 @@
 package com.example.course_schedule_for_chd_v002.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -13,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.CourseType
 import kotlin.math.abs  // [v60] 用于课程颜色哈希
@@ -64,43 +66,68 @@ fun CourseCard(
         shape = RoundedCornerShape(4.dp),
         color = backgroundColor.copy(alpha = cardAlpha)  // [新功能] 应用透明度
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(4.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            // Course name with conflict indicator
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (hasConflict) {
-                    Icon(
-                        imageVector = Icons.Filled.Warning,
-                        contentDescription = "Time Conflict",
-                        tint = Color.White,
-                        modifier = Modifier.size(12.dp)
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(4.dp)
+                    .padding(end = if (course.showClassBadge) 14.dp else 0.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Course name with conflict indicator
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (hasConflict) {
+                        Icon(
+                            imageVector = Icons.Filled.Warning,
+                            contentDescription = "Time Conflict",
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                    }
+                    Text(
+                        text = course.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        color = Color.White.copy(alpha = textAlpha)  // [新功能]
                     )
-                    Spacer(modifier = Modifier.width(2.dp))
                 }
-                Text(
-                    text = course.name,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    color = Color.White.copy(alpha = textAlpha)  // [新功能]
-                )
+
+                // [v60] Location - 显示3行，使用中间省略
+                // [v92] 增加显示长度到 50 字符，支持多教室合并后的完整显示
+                if (course.location.isNotBlank()) {
+                    Text(
+                        text = course.location.ellipsisMiddle(50),
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        softWrap = true,
+                        color = Color.White.copy(alpha = if (isWaterCourse) 0.5f else 0.8f)  // [新功能]
+                    )
+                }
             }
 
-            // [v60] Location - 显示3行，使用中间省略
-            // [v92] 增加显示长度到 50 字符，支持多教室合并后的完整显示
-            if (course.location.isNotBlank()) {
-                Text(
-                    text = course.location.ellipsisMiddle(50),
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    softWrap = true,
-                    color = Color.White.copy(alpha = if (isWaterCourse) 0.5f else 0.8f)  // [新功能]
-                )
+            // [v194] 导出图片里的「班」字角标，与主页卡片保持一致（契约层 §2.4 第 6 条）
+            if (course.showClassBadge) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(2.dp)
+                        .background(
+                            color = Color.Black.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(3.dp)
+                        )
+                        .padding(horizontal = 2.dp, vertical = 0.dp)
+                ) {
+                    Text(
+                        text = "班",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 8.sp,
+                        lineHeight = 10.sp,
+                        color = Color.White.copy(alpha = textAlpha)
+                    )
+                }
             }
         }
     }

@@ -926,4 +926,22 @@ class ScheduleViewModelTest {
         advanceUntilIdle()
         coVerify(exactly = 1) { repository.fetchSpecifiedSemester("242", "2025-2026-2") }
     }
+
+    // ================ [v194] 导出课表图片标题（契约层 §2.4 第 6 条） ================
+
+    @Test
+    fun `v194 导出图片标题在合并视图不标视图名，单表视图带上视图名`() {
+        assertEquals(
+            "2025-2026 第2学期 第5周·渭水校区",
+            exportImageTitle("2025-2026-2", 5, "渭水校区", ScheduleView.MERGED)
+        )
+        assertEquals(
+            "2025-2026 第2学期 第5周·渭水校区·学生课表",
+            exportImageTitle("2025-2026-2", 5, "渭水校区", ScheduleView.STUDENT)
+        )
+        assertEquals(
+            "2025-2026 第2学期 第5周·渭水校区·班级课表",
+            exportImageTitle("2025-2026-2", 5, "渭水校区", ScheduleView.CLASS)
+        )
+    }
 }

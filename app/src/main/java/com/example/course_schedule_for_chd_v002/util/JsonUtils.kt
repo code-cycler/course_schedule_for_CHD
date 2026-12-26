@@ -1,6 +1,7 @@
 package com.example.course_schedule_for_chd_v002.util
 
 import com.example.course_schedule_for_chd_v002.domain.model.Course
+import com.example.course_schedule_for_chd_v002.domain.model.CourseSource
 import com.example.course_schedule_for_chd_v002.domain.model.CourseType
 import com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek
 
@@ -20,7 +21,7 @@ object JsonUtils {
         if (courses.isEmpty()) return "[]"
 
         val courseJsons = courses.map { course ->
-            """{"id":${course.id},"name":"${escapeJson(course.name)}","teacher":"${escapeJson(course.teacher)}","location":"${escapeJson(course.location)}","dayOfWeek":"${course.dayOfWeek.name}","startWeek":${course.startWeek},"endWeek":${course.endWeek},"startNode":${course.startNode},"endNode":${course.endNode},"courseType":"${course.courseType.name}","credit":${course.credit},"remark":"${escapeJson(course.remark)}","semester":"${escapeJson(course.semester)}"}"""
+            """{"id":${course.id},"name":"${escapeJson(course.name)}","teacher":"${escapeJson(course.teacher)}","location":"${escapeJson(course.location)}","dayOfWeek":"${course.dayOfWeek.name}","startWeek":${course.startWeek},"endWeek":${course.endWeek},"startNode":${course.startNode},"endNode":${course.endNode},"courseType":"${course.courseType.name}","credit":${course.credit},"remark":"${escapeJson(course.remark)}","semester":"${escapeJson(course.semester)}","source":"${course.source.storedValue}"}"""
         }
 
         return "[${courseJsons.joinToString(",")}]"
@@ -132,7 +133,9 @@ object JsonUtils {
                 courseType = CourseType.valueOf(fields["courseType"] ?: "OTHER"),
                 credit = fields["credit"]?.toDoubleOrNull() ?: 0.0,
                 remark = unescapeJson(fields["remark"] ?: ""),
-                semester = unescapeJson(fields["semester"] ?: "")
+                semester = unescapeJson(fields["semester"] ?: ""),
+                // [v194] 旧导出文件没有 source 字段，按学生课表兼容（契约层 §2.9 第 2 条；待人逐行审查）
+                source = CourseSource.fromStoredValue(fields["source"])
             )
         } catch (e: Exception) {
             null

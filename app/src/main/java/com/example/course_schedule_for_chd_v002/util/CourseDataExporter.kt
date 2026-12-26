@@ -199,6 +199,7 @@ object CourseDataExporter {
             appendLine("- startWeek/endWeek: 起止教学周；startNode/endNode: 起止节次")
             appendLine("- remark: 备注串。weeksBitmap: 后跟 53 位 0/1 位图，bitmap[i] = 第 i 周（i=0 为预备周），'1' 表示该周有课；")
             appendLine("  单双周标记（单/双）与「多班合并」标记以分号分隔")
+            appendLine("- source: 课程来源（student=学生课表，class=班级课表，both=两张表都有；导入旧文件缺此字段时按 student）")
             appendLine("- 该 JSON 可通过 App 的导入功能（importScheduleFromJson）恢复课程")
             appendLine()
             appendLine("## 课表数据 JSON 字段说明")

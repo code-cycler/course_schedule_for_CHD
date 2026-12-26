@@ -157,6 +157,22 @@ data class ScheduleUiState(
 }
 
 /**
+ * [v194] 导出课表图片标题（契约层 §2.4 第 6 条）：
+ * 合并视图不标视图名；单表视图在末尾标「学生课表」或「班级课表」。
+ */
+fun exportImageTitle(
+    semester: String,
+    week: Int,
+    campusName: String,
+    view: ScheduleView,
+): String {
+    val parts = semester.split("-")
+    val semDisplay = if (parts.size == 3) "${parts[0]}-${parts[1]} 第${parts[2]}学期" else semester
+    val base = "$semDisplay 第${week}周·$campusName"
+    return if (view == ScheduleView.MERGED) base else "$base·${view.displayLabel}"
+}
+
+/**
  * [跨学期] 新学期横幅数据
  * @param inferredSemester 日期推断的应处学期（本地串，如 "2026-2027-1"）
  * @param localExists 本地 Room 是否已有该学期课表（有则点击直接切换，无则走免登录抓取）

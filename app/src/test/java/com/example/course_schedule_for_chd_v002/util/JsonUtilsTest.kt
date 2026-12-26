@@ -1,5 +1,6 @@
 package com.example.course_schedule_for_chd_v002.util
 
+import com.example.course_schedule_for_chd_v002.domain.model.CourseSource
 import com.example.course_schedule_for_chd_v002.domain.model.CourseType
 import com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek
 import org.junit.Assert.*
@@ -181,5 +182,33 @@ class JsonUtilsTest {
         assertEquals(courseWithSpecialChars.name, restoredCourses[0].name)
         assertEquals(courseWithSpecialChars.teacher, restoredCourses[0].teacher)
         assertEquals(courseWithSpecialChars.location, restoredCourses[0].location)
+    }
+
+    // ================ [v194] source 来源字段导出与旧文件兼容 ================
+
+    @Test
+    fun `export and import preserve all three course sources`() {
+        val original = listOf(
+            TestDataFactory.createCourse(id = 1, name = "高数").copy(source = CourseSource.STUDENT),
+            TestDataFactory.createCourse(id = 2, name = "导论").copy(source = CourseSource.CLASS),
+            TestDataFactory.createCourse(id = 3, name = "物理").copy(source = CourseSource.BOTH),
+        )
+
+        val json = JsonUtils.exportCoursesToJson(original)
+        assertTrue(json.contains("\"source\":\"student\""))
+        assertTrue(json.contains("\"source\":\"class\""))
+        assertTrue(json.contains("\"source\":\"both\""))
+
+        val restored = JsonUtils.importCoursesFromJson(json)
+        assertEquals(listOf(CourseSource.STUDENT, CourseSource.CLASS, CourseSource.BOTH), restored.map { it.source })
+    }
+
+    @Test
+    fun `import legacy json without source defaults to student and unknown source falls back to student`() {
+        val legacyJson = """[{"id":1,"name":"高数","teacher":"张","location":"A101","dayOfWeek":"MONDAY","startWeek":1,"endWeek":16,"startNode":1,"endNode":2,"courseType":"REQUIRED","credit":4.0,"remark":"","semester":"2025-2026-2"}]"""
+        val unknownJson = """[{"id":2,"name":"英语","teacher":"李","location":"B202","dayOfWeek":"TUESDAY","startWeek":1,"endWeek":16,"startNode":3,"endNode":4,"courseType":"REQUIRED","credit":2.0,"remark":"","semester":"2025-2026-2","source":"future_value"}]"""
+
+        assertEquals(CourseSource.STUDENT, JsonUtils.importCoursesFromJson(legacyJson).single().source)
+        assertEquals(CourseSource.STUDENT, JsonUtils.importCoursesFromJson(unknownJson).single().source)
     }
 }

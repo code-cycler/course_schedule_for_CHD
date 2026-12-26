@@ -832,4 +832,20 @@ class CourseRepositoryImplTest {
         coVerify(exactly = 1) { courseDao.deleteAll() }
         coVerify(exactly = 1) { userPreferences.clearAllSkippedArrangements() }
     }
+
+    // ================ [v194] 导出全量课程与 source 字段 ================
+
+    @Test
+    fun `exportScheduleToJson includes skipped courses and writes source field`() = runTest {
+        val skippedClass = CourseEntity.fromDomainModel(classOnlyCourse.toDomainModel().copy(source = CourseSource.CLASS))
+        coEvery { courseDao.getBySemester(spring2026) } returns listOf(studentCourse, skippedClass)
+        coEvery { userPreferences.getSkippedArrangements(spring2026) } returns setOf(ArrangementFingerprint.of(skippedClass.toDomainModel()))
+
+        val json = repository.exportScheduleToJson(spring2026)
+
+        assertTrue(json.contains("\"name\":\"高等数学\""))
+        assertTrue(json.contains("\"source\":\"student\""))
+        assertTrue(json.contains("\"name\":\"专业导论\""))
+        assertTrue(json.contains("\"source\":\"class\""))
+    }
 }

@@ -778,8 +778,6 @@ fun ScheduleScreen(
                 // [导出图片] 离屏渲染当前周课表（仅 captureArmed 时组合，等一帧捕获后移除）
                 // [v122] ExportScheduleTheme：固定深浅两套配色 + Surface 填底，修复深色模式导出异常
                 if (captureArmed) {
-                    val parts = semester.split("-")
-                    val semDisplay = if (parts.size == 3) "${parts[0]}-${parts[1]} 第${parts[2]}学期" else semester
                     OffscreenScheduleCapture(
                         captureState = captureState,
                         widthPx = screenWidthPx
@@ -793,7 +791,12 @@ fun ScheduleScreen(
                                 campus = uiState.campus,
                                 todayDayOfWeek = uiState.todayDayOfWeek,
                                 isCurrentWeek = uiState.currentWeek == uiState.actualCurrentWeek,
-                                titleText = "$semDisplay 第${uiState.currentWeek}周·${uiState.campus.displayName}"
+                                titleText = exportImageTitle(
+                                    semester = semester,
+                                    week = uiState.currentWeek,
+                                    campusName = uiState.campus.displayName,
+                                    view = uiState.scheduleView,
+                                )
                             )
                         }
                     }
@@ -1065,8 +1068,9 @@ fun ScheduleScreen(
                 isExportingCourseData = true
                 courseDataExportResult = null
                 scope.launch {
+                    // [v194] 导出全量记录（不过滤「不上」，不受当前视图影响）
                     courseDataExportResult = CourseDataExporter.exportCourseData(
-                        context, semester, uiState.courses
+                        context, semester, viewModel.getAllCoursesForExport()
                     )
                     isExportingCourseData = false
                 }

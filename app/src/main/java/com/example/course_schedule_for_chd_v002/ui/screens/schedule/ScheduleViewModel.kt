@@ -772,6 +772,9 @@ class ScheduleViewModel(
 
     // ================ 导入导出相关 ================
 
+    /** [v194] 导出课程数据 ZIP 用不过滤的全部记录，避免单表视图或「不上」标记导致备份漏课 */
+    suspend fun getAllCoursesForExport(): List<Course> = repository.getAllLocalCourses(semester)
+
     private val _exportResult = MutableStateFlow<ExportResult?>(null)
     val exportResult: StateFlow<ExportResult?> = _exportResult.asStateFlow()
 
