@@ -54,11 +54,35 @@ class OnboardingTriggerTest {
 
     @Test
     fun `first launch shows skip button while review mode hides skip button`() {
-        assertEquals(5, ONBOARDING_PAGES.size)
+        assertEquals(6, ONBOARDING_PAGES.size)
+        assertEquals("桌面显示课程小组件", ONBOARDING_PAGES.last().title)
+        assertEquals(3, OnboardingTrigger.CURRENT_ONBOARDING_VERSION)
         assertTrue(onboardingModeConfig(isReview = false).showSkipButton)
         assertFalse(onboardingModeConfig(isReview = true).showSkipButton)
         assertEquals("下一步", onboardingModeConfig(isReview = true).nextLabel)
         assertEquals("完成", onboardingModeConfig(isReview = true).finishLabel)
+    }
+
+    @Test
+    fun `seen version 2 triggers onboarding once after upgrade to version 3`() {
+        assertTrue(
+            OnboardingTrigger.shouldShow(
+                hasSavedSemesters = true,
+                isFirstLaunch = false,
+                hasTargetScreen = false,
+                seenVersion = 2,
+                currentVersion = OnboardingTrigger.CURRENT_ONBOARDING_VERSION,
+            )
+        )
+        assertFalse(
+            OnboardingTrigger.shouldShow(
+                hasSavedSemesters = true,
+                isFirstLaunch = false,
+                hasTargetScreen = false,
+                seenVersion = 3,
+                currentVersion = OnboardingTrigger.CURRENT_ONBOARDING_VERSION,
+            )
+        )
     }
 
     @Test

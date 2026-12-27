@@ -140,13 +140,19 @@ fun OnboardingAnimationStage(
             2 -> "生成带标题与「班」角的图片"
             else -> "顶栏 5 个按键位置一览"
         }
-        else -> when (step) {
+        4 -> when (step) {
             0 -> "点左上角齿轮展开功能目录"
             1 -> "课表设置：学期、校区、开关与统计"
-            2 -> "提醒与日历：写入系统日历与提醒"
+            2 -> "提醒与日历：日历同步与早课闹钟"
             3 -> "签到辅助：畅课雷达自动签到"
             4 -> "上手引导：随时回来重看动画"
             else -> "数据：日志、全量备份与清除"
+        }
+        else -> when (step) {
+            0 -> "在「提醒与日历」打开同步到系统日历"
+            1 -> "点击同步，把课程写入手机日历"
+            2 -> "回到桌面长按空白处，打开小组件列表"
+            else -> "添加「日历日程」小组件，桌面直看课程"
         }
     }
 
@@ -189,7 +195,8 @@ fun OnboardingAnimationStage(
                     1 -> ViewsAndSkipAnimation(step = step)
                     2 -> WeekControlAnimation(step = step)
                     3 -> TopBarAndExportAnimation(step = step)
-                    else -> DrawerEntriesAnimation(step = step)
+                    4 -> DrawerEntriesAnimation(step = step)
+                    else -> DesktopWidgetAnimation(step = step)
                 }
             }
 
@@ -1225,8 +1232,8 @@ private data class MiniDrawerItem(
 private fun DrawerEntriesAnimation(step: Int) {
     val items = remember {
         listOf(
-            MiniDrawerItem(Icons.Filled.Settings, "课表设置", "切换学期与校区\n自动更新、静默重登开关\n课表统计（合并口径）"),
-            MiniDrawerItem(Icons.Filled.DateRange, "提醒与日历", "把合并课表写入系统日历\n可设课前提醒与早八提醒"),
+            MiniDrawerItem(Icons.Filled.Settings, "课表设置", "切换学期与校区\n自动检查、记住学校账号\n课表统计（合并口径）"),
+            MiniDrawerItem(Icons.Filled.DateRange, "提醒与日历", "把课程写入系统日历\n早课起床闹钟与课前提醒"),
             MiniDrawerItem(Icons.Filled.LocationOn, "签到辅助", "配置畅课雷达自动签到\n位置管理与使用手册"),
             MiniDrawerItem(Icons.Filled.Info, "上手引导", "随时重新打开本页\n查看所有按键动画说明"),
             MiniDrawerItem(Icons.Filled.Info, "数据", "导出诊断日志\n全量课程数据备份\n清除所有课表数据"),
@@ -1363,6 +1370,219 @@ private fun DrawerEntriesAnimation(step: Int) {
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(11.dp),
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** [v203] 第 6 页：借用系统日历日程小组件在桌面显示课程（四步循环演示） */
+@Composable
+private fun DesktopWidgetAnimation(step: Int) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        // 顶部状态栏模拟
+        Surface(
+            color = if (step <= 1) MaterialTheme.colorScheme.surfaceContainer
+            else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = if (step <= 1) "提醒与日历" else "手机桌面",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = if (step <= 1) "第 ${step + 1}/2 步" else "第 ${step - 1}/2 步",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedContent(
+                targetState = step,
+                transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(200)) },
+                label = "widget_step",
+            ) { s ->
+                when (s) {
+                    0 -> {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.DateRange,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Column {
+                                        Text("同步到系统日历", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            "把课程放进手机自带日历",
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                Box(contentAlignment = Alignment.Center) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.primary,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(11.dp))
+                                            Text("已开启", fontSize = 9.sp, color = MaterialTheme.colorScheme.onPrimary)
+                                        }
+                                    }
+                                    TapRipple(active = true, size = 40.dp)
+                                }
+                            }
+                        }
+                    }
+                    1 -> {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(44.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                                }
+                            }
+                            Text("已同步至手机日历", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(
+                                "若日历应用没显示，在设置里换一个账户日历",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    2 -> {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                            ) {
+                                repeat(4) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        modifier = Modifier.size(34.dp),
+                                    ) {}
+                                }
+                            }
+                            Box(contentAlignment = Alignment.Center) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                                ) {
+                                    Text(
+                                        text = "长按空白处 → 添加「日历日程」小组件",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    )
+                                }
+                                TapRipple(active = true, size = 46.dp)
+                            }
+                        }
+                    }
+                    else -> {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            // 模拟桌面日历日程小组件
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text("今日课程 · 日历小组件", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                        Text("免后台保活", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        MiniCourseBlock(
+                                            title = "08:30 高等数学",
+                                            subtitle = "WH1201",
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.weight(1f).height(46.dp),
+                                        )
+                                        MiniCourseBlock(
+                                            title = "10:25 大学英语",
+                                            subtitle = "WM2305",
+                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.weight(1f).height(46.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                            ) {
+                                repeat(4) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        modifier = Modifier.size(30.dp),
+                                    ) {}
+                                }
                             }
                         }
                     }

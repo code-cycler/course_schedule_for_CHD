@@ -10,8 +10,8 @@ package com.example.course_schedule_for_chd_v002.domain.model
  */
 object OnboardingTrigger {
 
-    /** [v201] 引导版本：首版纯文字视为 1（未记录为 0），动画版升至 2 */
-    const val CURRENT_ONBOARDING_VERSION = 2
+    /** [v203] 引导版本：首版纯文字视为 1，五页动画版为 2，新增桌面日历小组件教学升至 3 */
+    const val CURRENT_ONBOARDING_VERSION = 3
 
     fun shouldShow(
         hasSavedSemesters: Boolean,

@@ -43,7 +43,7 @@ data class OnboardingPage(
     val body: List<String>,
 )
 
-/** [v201] 五页动画引导内容：覆盖主页主功能、周次控制、顶栏快捷按键与目录五项次要入口 */
+/** [v203] 六页动画引导内容：覆盖主页主功能、周次控制、顶栏快捷按键、目录五项入口与桌面日历小组件 */
 val ONBOARDING_PAGES: List<OnboardingPage> = listOf(
     OnboardingPage(
         title = "同步并合并双课表",
@@ -78,6 +78,13 @@ val ONBOARDING_PAGES: List<OnboardingPage> = listOf(
         body = listOf(
             "点左上角齿轮展开目录：课表设置、提醒与日历、签到辅助、上手引导、数据。",
             "以后忘记哪个按键怎么用，随时从目录里的「上手引导」回来重看。",
+        ),
+    ),
+    OnboardingPage(
+        title = "桌面显示课程小组件",
+        body = listOf(
+            "无需额外后台权限：在「提醒与日历」打开「同步到系统日历」并完成一次同步。",
+            "回到手机桌面长按空白处，添加系统「日历日程」小组件，即可在桌面直接查看课程。",
         ),
     ),
 )
