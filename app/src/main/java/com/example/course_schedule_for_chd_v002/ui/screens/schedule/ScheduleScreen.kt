@@ -64,6 +64,7 @@ import com.example.course_schedule_for_chd_v002.util.ScheduleDiffCalculator
 import com.example.course_schedule_for_chd_v002.util.TimeUtils
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.io.File
 import android.widget.Toast
@@ -548,17 +549,28 @@ fun ScheduleScreen(
                         initialPage = (uiState.currentWeek - 1).coerceIn(0, (uiState.maxWeeks - 1).coerceAtLeast(0)),
                         pageCount = { uiState.maxWeeks }
                     )
+                    val latestCurrentWeek by rememberUpdatedState(uiState.currentWeek)
 
-                    LaunchedEffect(pagerState.currentPage) {
-                        val newWeek = pagerState.currentPage + 1
-                        if (newWeek != uiState.currentWeek) {
-                            viewModel.onWeekSelected(newWeek)
-                        }
+                    // [v200] 仅在滚动停稳（!isScrollInProgress）后把 settledPage 回写给 ViewModel：
+                    // 原先监听 currentPage 会在 animateScrollToPage 跨过中间页时触发 onWeekSelected，
+                    // 反向打断当前协程并让页面卡在两周之间（如 16 周点「回到第18周」停在 17 周附近）
+                    LaunchedEffect(pagerState) {
+                        snapshotFlow { pagerState.isScrollInProgress to pagerState.settledPage }
+                            .distinctUntilChanged()
+                            .collect { (scrolling, settledPage) ->
+                                if (!scrolling) {
+                                    val newWeek = settledPage + 1
+                                    if (newWeek != latestCurrentWeek) {
+                                        viewModel.onWeekSelected(newWeek)
+                                    }
+                                }
+                            }
                     }
 
-                    LaunchedEffect(uiState.currentWeek) {
-                        val targetPage = uiState.currentWeek - 1
-                        if (pagerState.currentPage != targetPage && !pagerState.isScrollInProgress) {
+                    LaunchedEffect(uiState.currentWeek, uiState.maxWeeks) {
+                        val maxPage = (uiState.maxWeeks - 1).coerceAtLeast(0)
+                        val targetPage = (uiState.currentWeek - 1).coerceIn(0, maxPage)
+                        if (pagerState.currentPage != targetPage || pagerState.currentPageOffsetFraction != 0f) {
                             val distance = kotlin.math.abs(pagerState.currentPage - targetPage)
                             if (distance >= 3) {
                                 pagerState.scrollToPage(targetPage)

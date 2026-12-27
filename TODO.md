@@ -2,6 +2,10 @@
 
 > 来自 [docs/retro/checkin-assist_v1.md](docs/retro/checkin-assist_v1.md) 的行动项。格式：问题 → 行动 → 核验时机。
 
+## 动画版上手引导优化（design 2026-12-28，新立 feature `onboarding-animation`）
+
+- [ ] **用动画直观引导主要功能与次要按键**。用户反馈当前三页纯文字上手引导（`dual-table-drawer-onboarding` 首版）不够直观，新开 feature 改为带动画的交互式引导，覆盖主页主要功能与次要按键说明。——核验：先经对话内快核对齐表现形式、引导范围与是否保留跳过/重看，再实现并在模拟器与真机看图验收。
+
 ## 双课表、侧边栏精简与首次引导（design 2026-12-26，feature `dual-table-drawer-onboarding`，见 [L0](harness/design/dual-table-drawer-onboarding/L0-vision-dual-table-drawer-onboarding.md) · [L1](harness/design/dual-table-drawer-onboarding/L1-contract-dual-table-drawer-onboarding.md) · [L2](harness/design/dual-table-drawer-onboarding/L2-build-dual-table-drawer-onboarding.md) · [ADR-0018](docs/adr/0018-dual-timetable-merge.md)）
 
 - [x] **目标层、契约层与构建层落盘**（2026-12-26）。轻量模式加小波直问：目标层四波十题，契约层与构建层各一波三题。决策记录 0018 与术语表三条已写。——核验：目标层验收 A1 至 C4 与回归 R1 至 R3 是后续唯一口径；契约层标 🔒 的条目与构建层的完成判定，是实现的硬约束。
