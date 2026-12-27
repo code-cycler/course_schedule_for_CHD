@@ -109,7 +109,7 @@ object SystemClockAlarmPlanner {
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
                     .distinct()
-                val shortFirst = allNames.firstOrNull().orEmpty().take(12)
+                val shortFirst = shortCourseName(allNames.firstOrNull().orEmpty(), 12)
                 val namePart = if (allNames.size > 1) "${shortFirst}等" else shortFirst
                 val weeksText = if (scope == ReminderSettings.SCOPE_FULL_SEMESTER) {
                     group.map { it.weeksText }.distinct().joinToString("/")
@@ -175,7 +175,7 @@ object SystemClockAlarmPlanner {
             .mapNotNull { (date, course) ->
                 val classStart = classStartTime(course.startNode, classTimes) ?: return@mapNotNull null
                 val alarmTime = classStart.minusMinutes(advanceMinutes)
-                val shortName = course.name.take(18)
+                val shortName = shortCourseName(course.name, 18)
                 SystemClockAlarmItem(
                     daysOfWeek = listOf(date.dayOfWeek),
                     alarmTime = alarmTime,
@@ -234,7 +234,7 @@ object SystemClockAlarmPlanner {
                 val classStart = classStartTime(dayNode.second, classTimes) ?: return@mapNotNull null
                 val alarmTime = classStart.minusMinutes(advanceMinutes)
                 val weeksText = formatWeekRanges(bucket.weeks)
-                val primaryName = bucket.names.firstOrNull().orEmpty().take(14)
+                val primaryName = shortCourseName(bucket.names.firstOrNull().orEmpty(), 14)
                 val labelName = if (bucket.names.size > 1) "${primaryName}等" else primaryName
                 SystemClockAlarmItem(
                     daysOfWeek = listOf(dayNode.first),
@@ -298,6 +298,21 @@ object SystemClockAlarmPlanner {
         }
         parts.add(if (start == prev) "$start" else "$start–$prev")
         return parts.joinToString("、") + "周"
+    }
+
+    /** 截断课程名，避免在括号或空格中间断开（如 `模式识别与机器学习 (一)` → `模式识别与机器学习`） */
+    internal fun shortCourseName(name: String, maxLen: Int): String {
+        val trimmed = name.trim()
+        if (trimmed.length <= maxLen) return trimmed
+        val cut = trimmed.take(maxLen)
+        val openIdx = maxOf(cut.lastIndexOf('('), cut.lastIndexOf('（'))
+        val closeIdx = maxOf(cut.lastIndexOf(')'), cut.lastIndexOf('）'))
+        val safe = if (openIdx > closeIdx && openIdx > 0) {
+            cut.substring(0, openIdx)
+        } else {
+            cut
+        }
+        return safe.trimEnd(' ', '、', '-', '—', '(', '（', '·').ifEmpty { cut }
     }
 
     private fun classStartTime(startNode: Int, classTimes: Map<Int, Pair<String, String>>): LocalTime? {

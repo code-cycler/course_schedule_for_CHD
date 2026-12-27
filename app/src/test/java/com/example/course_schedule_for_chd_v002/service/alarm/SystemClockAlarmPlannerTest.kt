@@ -145,6 +145,22 @@ class SystemClockAlarmPlannerTest {
     }
 
     @Test
+    fun `shortCourseName never cuts inside parentheses`() {
+        assertEquals(
+            "模式识别与机器学习",
+            SystemClockAlarmPlanner.shortCourseName("模式识别与机器学习 (一) (双语)(24ZY1820.01)", 12)
+        )
+        assertEquals(
+            "数电和模电",
+            SystemClockAlarmPlanner.shortCourseName("数电和模电（二）(双语)(24ZY1833.01)", 7)
+        )
+        assertEquals(
+            "高等数学",
+            SystemClockAlarmPlanner.shortCourseName("高等数学", 12)
+        )
+    }
+
+    @Test
     fun `signature and prompt detection respond to changes and ignore disabled or app mode`() {
         val item = SystemClockAlarmItem(
             daysOfWeek = listOf(java.time.DayOfWeek.TUESDAY),
