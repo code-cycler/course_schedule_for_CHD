@@ -87,6 +87,11 @@ data class ScheduleUiState(
     /** 课表页顶部的「班级课表没取到」横幅要不要显示。这次同步没取到、且用户没关过才显示 */
     val classTableUnavailable: Boolean = false,
 
+    // ================ [v205] 手机自带时钟闹钟待添加轻提示 ================
+    /** 课表页顶部「早课闹钟待添加/有变化」轻提示 */
+    val systemClockAlarmBannerVisible: Boolean = false,
+    val systemClockAlarmBannerText: String = "",
+
     // ================ [v191] 三种视图（dual-table-drawer-onboarding 契约层 §2.4） ================
     /** 当前课表视图：合并、只看学生课表、只看班级课表。每次启动回到合并，不持久化 */
     val scheduleView: ScheduleView = ScheduleView.MERGED,

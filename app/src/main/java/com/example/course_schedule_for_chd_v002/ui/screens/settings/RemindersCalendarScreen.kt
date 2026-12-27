@@ -68,6 +68,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.course_schedule_for_chd_v002.domain.model.ReminderSettings
 import com.example.course_schedule_for_chd_v002.service.alarm.MorningAlarmCalculator
 import com.example.course_schedule_for_chd_v002.service.alarm.MorningAlarmScheduler
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.CalendarSyncState
@@ -75,6 +76,7 @@ import com.example.course_schedule_for_chd_v002.ui.screens.schedule.ScheduleView
 import com.example.course_schedule_for_chd_v002.util.AutoStartLauncher
 import com.example.course_schedule_for_chd_v002.util.PowerSaveWhitelist
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
@@ -93,6 +95,9 @@ fun RemindersCalendarScreen(
     val settings by viewModel.reminderSettings.collectAsStateWithLifecycle()
     val deviceCalendars by viewModel.deviceCalendars.collectAsStateWithLifecycle()
     val nextMorningAlarm by viewModel.nextMorningAlarm.collectAsStateWithLifecycle()
+    val systemClockAlarmItems by viewModel.systemClockAlarmItems.collectAsStateWithLifecycle()
+    val systemClockAlarmSignature by viewModel.systemClockAlarmSignature.collectAsStateWithLifecycle()
+    val systemClockAlarmSynced by viewModel.systemClockAlarmSynced.collectAsStateWithLifecycle()
     val calendarSyncState = uiState.calendarSyncState
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -593,10 +598,12 @@ fun RemindersCalendarScreen(
                         )
                     }
                 }
+                Spacer(modifier = Modifier.width(12.dp))
                 Switch(
                     checked = settings.morningAlarmEnabled,
                     onCheckedChange = { enabled ->
-                        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        if (enabled && settings.morningAlarmMode == ReminderSettings.MODE_APP_ALARM &&
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
                             != PackageManager.PERMISSION_GRANTED
                         ) {
@@ -610,29 +617,40 @@ fun RemindersCalendarScreen(
             if (settings.morningAlarmEnabled) {
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // 下次闹钟预览卡片
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
-                    modifier = Modifier.fillMaxWidth()
+                // 闹钟方式二选一：手机自带时钟（推荐）/ 本应用精确闹钟
+                Text(
+                    text = "响铃方式",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                 ) {
-                    val previewText = when {
-                        !exactAlarmGranted -> "⚠ 尚未允许精确闹钟，请在下方「兼容性检查」开启"
-                        nextMorningAlarm != null ->
-                            "下次响铃：" + MorningAlarmCalculator.formatPreview(
-                                nextMorningAlarm!!,
-                                ZonedDateTime.now()
+                    FilterChip(
+                        selected = settings.morningAlarmMode == ReminderSettings.MODE_SYSTEM_CLOCK,
+                        onClick = {
+                            viewModel.updateReminderSettings(
+                                settings.copy(morningAlarmMode = ReminderSettings.MODE_SYSTEM_CLOCK)
                             )
-                        else -> "未来 30 天内暂无上午课程（同步课表后自动更新）"
-                    }
-                    Text(
-                        text = previewText,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(12.dp)
+                        },
+                        label = { Text("手机自带时钟（推荐）") }
+                    )
+                    FilterChip(
+                        selected = settings.morningAlarmMode == ReminderSettings.MODE_APP_ALARM,
+                        onClick = {
+                            viewModel.updateReminderSettings(
+                                settings.copy(morningAlarmMode = ReminderSettings.MODE_APP_ALARM)
+                            )
+                        },
+                        label = { Text("本应用精确闹钟") }
                     )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = "提前多久起床",
                     style = MaterialTheme.typography.labelMedium,
@@ -656,168 +674,329 @@ fun RemindersCalendarScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "重复响铃次数（间隔 5 分钟再响）",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                ) {
-                    listOf(1, 2, 3, 4, 5).forEach { rounds ->
-                        FilterChip(
-                            selected = settings.morningAlarmRepeatCount == rounds,
-                            onClick = {
-                                viewModel.updateReminderSettings(settings.copy(morningAlarmRepeatCount = rounds))
-                            },
-                            label = { Text(if (rounds == 1) "只响1次" else "${rounds}轮") }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "单次响铃时长",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                ) {
-                    listOf(30, 60, 90, 120).forEach { seconds ->
-                        FilterChip(
-                            selected = settings.morningAlarmRingSeconds == seconds,
-                            onClick = {
-                                viewModel.updateReminderSettings(settings.copy(morningAlarmRingSeconds = seconds))
-                            },
-                            label = { Text("${seconds}秒") }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // 试响与手机时钟兜底
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            when (val outcome = MorningAlarmScheduler.scheduleTestAlarm(context)) {
-                                is MorningAlarmScheduler.ScheduleOutcome.Scheduled ->
-                                    Toast.makeText(context, "2 秒后试响 10 秒，可检查声音与亮屏", Toast.LENGTH_SHORT).show()
-                                MorningAlarmScheduler.ScheduleOutcome.ExactAlarmPermissionDenied -> {
-                                    Toast.makeText(context, "请先开启精确闹钟权限", Toast.LENGTH_SHORT).show()
-                                    MorningAlarmScheduler.openExactAlarmSettings(context)
-                                }
-                                else ->
-                                    Toast.makeText(context, "未能发起试响，请检查权限", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
+                if (settings.morningAlarmMode == ReminderSettings.MODE_SYSTEM_CLOCK) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "添加到手机时钟的范围",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
                     ) {
-                        Text("试响 10 秒")
+                        FilterChip(
+                            selected = settings.morningAlarmClockScope == ReminderSettings.SCOPE_NEXT_WEEK,
+                            onClick = {
+                                viewModel.updateReminderSettings(
+                                    settings.copy(morningAlarmClockScope = ReminderSettings.SCOPE_NEXT_WEEK)
+                                )
+                            },
+                            label = { Text("只添加下一周") }
+                        )
+                        FilterChip(
+                            selected = settings.morningAlarmClockScope == ReminderSettings.SCOPE_FULL_SEMESTER,
+                            onClick = {
+                                viewModel.updateReminderSettings(
+                                    settings.copy(morningAlarmClockScope = ReminderSettings.SCOPE_FULL_SEMESTER)
+                                )
+                            },
+                            label = { Text("本学期全部早课") }
+                        )
                     }
-                    OutlinedButton(
-                        onClick = {
-                            val plan = nextMorningAlarm
-                            if (plan == null) {
-                                Toast.makeText(context, "近期暂无早课可添加到时钟", Toast.LENGTH_SHORT).show()
-                            } else {
-                                val intent = MorningAlarmScheduler.buildSystemClockIntent(plan)
-                                runCatching { context.startActivity(intent) }.onFailure {
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "说明：手机时钟按「星期几」循环响铃，不能指定具体日期、也无法自动删除旧闹钟。停课或换单双周时，可在手机时钟里手动关闭。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm") }
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            when {
+                                systemClockAlarmItems.isEmpty() -> {
+                                    Text(
+                                        text = if (settings.morningAlarmClockScope == ReminderSettings.SCOPE_FULL_SEMESTER) {
+                                            "当前学期暂无上午课程（同步课表后自动更新）"
+                                        } else {
+                                            "未来 7 天内暂无上午课程（同步课表后自动更新）"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                else -> {
+                                    Text(
+                                        text = if (systemClockAlarmSynced) {
+                                            "✓ 已按当前课表记录为已添加（共 ${systemClockAlarmItems.size} 条）"
+                                        } else {
+                                            "⚠ 待添加到手机时钟（共 ${systemClockAlarmItems.size} 条）"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (systemClockAlarmSynced)
+                                            MaterialTheme.colorScheme.primary
+                                        else
+                                            MaterialTheme.colorScheme.error
+                                    )
+                                    systemClockAlarmItems.forEach { item ->
+                                        Text(
+                                            text = "${item.dayLabel} ${item.alarmTime.format(timeFormatter)} · ${item.label}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val res = MorningAlarmScheduler.addAlarmsToSystemClock(
+                                    context = context,
+                                    items = systemClockAlarmItems,
+                                    skipUi = true
+                                )
+                                if (res.succeeded > 0) {
+                                    viewModel.markSystemClockAlarmsAdded(systemClockAlarmSignature)
+                                    Toast.makeText(
+                                        context,
+                                        "已向手机时钟发送 ${res.succeeded} 条闹钟，可点右侧打开时钟核对",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        res.error ?: "未能添加到手机时钟",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            enabled = systemClockAlarmItems.isNotEmpty(),
+                            modifier = Modifier.weight(1.3f)
+                        ) {
+                            Text(
+                                if (systemClockAlarmItems.isEmpty()) "暂无可添加"
+                                else "一键添加（${systemClockAlarmItems.size}条）"
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (!MorningAlarmScheduler.openSystemClockAlarms(context)) {
                                     Toast.makeText(context, "未找到可用的手机时钟应用", Toast.LENGTH_SHORT).show()
                                 }
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("交给手机时钟")
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = "不同机型兼容性检查（确保锁屏准时响铃）",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-
-                AlarmCompatRow(
-                    label = "精确闹钟权限",
-                    status = if (exactAlarmGranted) "已允许" else "未允许（必开）",
-                    ok = exactAlarmGranted,
-                    onClick = { MorningAlarmScheduler.openExactAlarmSettings(context) }
-                )
-                AlarmCompatRow(
-                    label = "通知权限",
-                    status = if (notificationsEnabled) "已允许" else "未允许（建议开）",
-                    ok = notificationsEnabled,
-                    onClick = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        } else {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                        data = Uri.parse("package:${context.packageName}")
-                                    }
-                                )
-                            }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("打开时钟")
                         }
                     }
-                )
-                if (alarmChannelDegraded) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "提示：下次打开应用时，若发现「未添加」或早课时间变化，会在课表页顶部轻提醒你更新。重复次数与响铃时长在手机时钟内统一设置。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // 下次闹钟预览卡片
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val previewText = when {
+                            !exactAlarmGranted -> "⚠ 尚未允许精确闹钟，请在下方「兼容性检查」开启"
+                            nextMorningAlarm != null ->
+                                "下次响铃：" + MorningAlarmCalculator.formatPreview(
+                                    nextMorningAlarm!!,
+                                    ZonedDateTime.now()
+                                )
+                            else -> "未来 30 天内暂无上午课程（同步课表后自动更新）"
+                        }
+                        Text(
+                            text = previewText,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "重复响铃次数（间隔 5 分钟再响）",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                    ) {
+                        listOf(1, 2, 3, 4, 5).forEach { rounds ->
+                            FilterChip(
+                                selected = settings.morningAlarmRepeatCount == rounds,
+                                onClick = {
+                                    viewModel.updateReminderSettings(settings.copy(morningAlarmRepeatCount = rounds))
+                                },
+                                label = { Text(if (rounds == 1) "只响1次" else "${rounds}轮") }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "单次响铃时长",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                    ) {
+                        listOf(30, 60, 90, 120).forEach { seconds ->
+                            FilterChip(
+                                selected = settings.morningAlarmRingSeconds == seconds,
+                                onClick = {
+                                    viewModel.updateReminderSettings(settings.copy(morningAlarmRingSeconds = seconds))
+                                },
+                                label = { Text("${seconds}秒") }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // 试响与手机时钟兜底
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                when (val outcome = MorningAlarmScheduler.scheduleTestAlarm(context)) {
+                                    is MorningAlarmScheduler.ScheduleOutcome.Scheduled ->
+                                        Toast.makeText(context, "2 秒后试响 10 秒，可检查声音与亮屏", Toast.LENGTH_SHORT).show()
+                                    MorningAlarmScheduler.ScheduleOutcome.ExactAlarmPermissionDenied -> {
+                                        Toast.makeText(context, "请先开启精确闹钟权限", Toast.LENGTH_SHORT).show()
+                                        MorningAlarmScheduler.openExactAlarmSettings(context)
+                                    }
+                                    else ->
+                                        Toast.makeText(context, "未能发起试响，请检查权限", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("试响 10 秒")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val plan = nextMorningAlarm
+                                if (plan == null) {
+                                    Toast.makeText(context, "近期暂无早课可添加到时钟", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    val intent = MorningAlarmScheduler.buildSystemClockIntent(plan)
+                                    runCatching { context.startActivity(intent) }.onFailure {
+                                        Toast.makeText(context, "未找到可用的手机时钟应用", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("加到手机时钟")
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = "不同机型兼容性检查（确保锁屏准时响铃）",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+
                     AlarmCompatRow(
-                        label = "闹钟提醒级别",
-                        status = "已被系统降级，点此改为紧急/高",
-                        ok = false,
-                        onClick = { MorningAlarmScheduler.openAlarmChannelSettings(context) }
+                        label = "精确闹钟权限",
+                        status = if (exactAlarmGranted) "已允许" else "未允许（必开）",
+                        ok = exactAlarmGranted,
+                        onClick = { MorningAlarmScheduler.openExactAlarmSettings(context) }
+                    )
+                    AlarmCompatRow(
+                        label = "通知权限",
+                        status = if (notificationsEnabled) "已允许" else "未允许（建议开）",
+                        ok = notificationsEnabled,
+                        onClick = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                            data = Uri.parse("package:${context.packageName}")
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    )
+                    if (alarmChannelDegraded) {
+                        AlarmCompatRow(
+                            label = "闹钟提醒级别",
+                            status = "已被系统降级，点此改为紧急/高",
+                            ok = false,
+                            onClick = { MorningAlarmScheduler.openAlarmChannelSettings(context) }
+                        )
+                    }
+                    AlarmCompatRow(
+                        label = "省电白名单（防杀后台）",
+                        status = if (batteryIgnored) "已加入" else "建议设为不限制",
+                        ok = batteryIgnored,
+                        onClick = {
+                            if (!PowerSaveWhitelist.request(context)) {
+                                PowerSaveWhitelist.openSettings(context)
+                            }
+                        }
+                    )
+                    AlarmCompatRow(
+                        label = "自启动与后台管理",
+                        status = "荣耀/小米/OPPO/vivo 建议开启",
+                        ok = true,
+                        onClick = {
+                            if (!AutoStartLauncher.openSettings(context)) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                            data = Uri.parse("package:${context.packageName}")
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     )
                 }
-                AlarmCompatRow(
-                    label = "省电白名单（防杀后台）",
-                    status = if (batteryIgnored) "已加入" else "建议设为不限制",
-                    ok = batteryIgnored,
-                    onClick = {
-                        if (!PowerSaveWhitelist.request(context)) {
-                            PowerSaveWhitelist.openSettings(context)
-                        }
-                    }
-                )
-                AlarmCompatRow(
-                    label = "自启动与后台管理",
-                    status = "荣耀/小米/OPPO/vivo 建议开启",
-                    ok = true,
-                    onClick = {
-                        if (!AutoStartLauncher.openSettings(context)) {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                        data = Uri.parse("package:${context.packageName}")
-                                    }
-                                )
-                            }
-                        }
-                    }
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "若手机省电策略较严、后台闹钟仍偶发被拦，可点上方「交给手机时钟」兜底。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
     }

@@ -130,6 +130,24 @@ class ScheduleViewModel(
     val nextMorningAlarm: StateFlow<com.example.course_schedule_for_chd_v002.service.alarm.MorningAlarmPlan?> =
         _nextMorningAlarm.asStateFlow()
 
+    // [v205] 手机自带时钟待添加列表、指纹与上次添加时间
+    private val _systemClockAlarmItems =
+        MutableStateFlow<List<com.example.course_schedule_for_chd_v002.service.alarm.SystemClockAlarmItem>>(emptyList())
+    val systemClockAlarmItems: StateFlow<List<com.example.course_schedule_for_chd_v002.service.alarm.SystemClockAlarmItem>> =
+        _systemClockAlarmItems.asStateFlow()
+
+    private val _systemClockAlarmSignature = MutableStateFlow("")
+    val systemClockAlarmSignature: StateFlow<String> = _systemClockAlarmSignature.asStateFlow()
+
+    private val _systemClockAlarmSynced = MutableStateFlow(false)
+    val systemClockAlarmSynced: StateFlow<Boolean> = _systemClockAlarmSynced.asStateFlow()
+
+    private val _systemClockAlarmAddedAt = MutableStateFlow(0L)
+    val systemClockAlarmAddedAt: StateFlow<Long> = _systemClockAlarmAddedAt.asStateFlow()
+
+    /** 本次进程内用户已关闭提醒的指纹；课表变化或重启应用后会重新提示 */
+    private var clockAlarmBannerDismissedFor: String? = null
+
     /** [v189] 用户点关闭时，哪个学期没取到班级课表。这次取到了就作废，之后同一学期再没取到是新的一次 */
     private var classTableBannerDismissedFor: String? = null
 
@@ -143,6 +161,7 @@ class ScheduleViewModel(
             loadSilentSyncEnabled()
             observeSilentRelogin()
             observeClassTableAvailability()
+            refreshMorningAlarmPreview()
         } catch (e: Exception) {
             AppLogger.e("ScheduleViewModel", "[v37] 初始化失败: ${e.message}", e)
             _uiState.update { it.copy(isLoading = false, errorMessage = "初始化失败: ${e.message}") }
@@ -849,31 +868,106 @@ class ScheduleViewModel(
     }
 
     /**
-     * [v204] 刷新早课起床闹钟下次响铃预览（始终基于当前学期合并视图课表）
+     * [v204] 刷新早课起床闹钟预览；[v205] 同时计算手机自带时钟待添加列表与课表页轻提示状态
      */
     fun refreshMorningAlarmPreview() {
         viewModelScope.launch {
             val settings = userPreferences.getReminderSettingsOnce()
             if (!settings.morningAlarmEnabled) {
                 _nextMorningAlarm.value = null
+                _systemClockAlarmItems.value = emptyList()
+                _systemClockAlarmSignature.value = ""
+                _systemClockAlarmSynced.value = false
+                _uiState.update { it.copy(systemClockAlarmBannerVisible = false) }
                 return@launch
             }
             val currentSem = repository.getCurrentSemester().orEmpty()
             val startDate = userPreferences.getSemesterStartDateOnce().orEmpty()
             val campus = Campus.fromName(userPreferences.getCampusOnce())
-            if (currentSem.isBlank() || startDate.isBlank()) {
+            if (currentSem.isBlank() || (settings.morningAlarmClockScope == ReminderSettings.SCOPE_NEXT_WEEK && startDate.isBlank())) {
                 _nextMorningAlarm.value = null
+                _systemClockAlarmItems.value = emptyList()
+                _systemClockAlarmSignature.value = ""
+                _systemClockAlarmSynced.value = false
+                _uiState.update { it.copy(systemClockAlarmBannerVisible = false) }
                 return@launch
             }
             val courses = repository.getLocalSchedule(currentSem)
-            _nextMorningAlarm.value = com.example.course_schedule_for_chd_v002.service.alarm.MorningAlarmCalculator
-                .findNextMorningAlarm(
+            val now = java.time.ZonedDateTime.now()
+
+            if (settings.morningAlarmMode == ReminderSettings.MODE_APP_ALARM) {
+                _nextMorningAlarm.value = if (startDate.isBlank()) null else {
+                    com.example.course_schedule_for_chd_v002.service.alarm.MorningAlarmCalculator
+                        .findNextMorningAlarm(
+                            courses = courses,
+                            semesterStartDate = startDate,
+                            campus = campus,
+                            settings = settings,
+                            now = now
+                        )
+                }
+                _systemClockAlarmItems.value = emptyList()
+                _systemClockAlarmSignature.value = ""
+                _systemClockAlarmSynced.value = false
+                _uiState.update { it.copy(systemClockAlarmBannerVisible = false) }
+            } else {
+                _nextMorningAlarm.value = null
+                val items = com.example.course_schedule_for_chd_v002.service.alarm.SystemClockAlarmPlanner.buildItems(
                     courses = courses,
                     semesterStartDate = startDate,
                     campus = campus,
                     settings = settings,
-                    now = java.time.ZonedDateTime.now()
+                    now = now
                 )
+                val signature = com.example.course_schedule_for_chd_v002.service.alarm.SystemClockAlarmPlanner.computeSignature(
+                    scope = settings.morningAlarmClockScope,
+                    semester = currentSem,
+                    advanceMinutes = settings.morningAlarmAdvanceMinutes,
+                    items = items
+                )
+                val savedSig = userPreferences.getSystemClockAlarmSignatureOnce()
+                val addedAt = userPreferences.getSystemClockAlarmAddedAtOnce()
+                val needsPrompt = com.example.course_schedule_for_chd_v002.service.alarm.SystemClockAlarmPlanner.needsPrompt(
+                    enabled = true,
+                    mode = settings.morningAlarmMode,
+                    signature = signature,
+                    savedSignature = savedSig
+                )
+                _systemClockAlarmItems.value = items
+                _systemClockAlarmSignature.value = signature
+                _systemClockAlarmSynced.value = signature.isNotEmpty() && signature == savedSig
+                _systemClockAlarmAddedAt.value = addedAt
+                val bannerText = if (settings.morningAlarmClockScope == ReminderSettings.SCOPE_FULL_SEMESTER) {
+                    "本学期早课闹钟待添加到手机时钟（共 ${items.size} 条）"
+                } else {
+                    "下一周早课闹钟待添加到手机时钟（共 ${items.size} 条）"
+                }
+                _uiState.update {
+                    it.copy(
+                        systemClockAlarmBannerVisible = needsPrompt && signature != clockAlarmBannerDismissedFor,
+                        systemClockAlarmBannerText = bannerText
+                    )
+                }
+            }
+        }
+    }
+
+    /** [v205] 用户关闭课表页「手机时钟闹钟待添加」轻提示（指纹变化或下次启动后重现） */
+    fun dismissSystemClockAlarmBanner() {
+        clockAlarmBannerDismissedFor = _systemClockAlarmSignature.value
+        _uiState.update { it.copy(systemClockAlarmBannerVisible = false) }
+    }
+
+    /** [v205] 向手机自带时钟发送添加请求后记录指纹，撤下轻提示 */
+    fun markSystemClockAlarmsAdded(signature: String) {
+        if (signature.isEmpty()) return
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            userPreferences.saveSystemClockAlarmRecord(signature, now)
+            _systemClockAlarmSynced.value = true
+            _systemClockAlarmAddedAt.value = now
+            clockAlarmBannerDismissedFor = null
+            _uiState.update { it.copy(systemClockAlarmBannerVisible = false) }
         }
     }
 
@@ -893,8 +987,9 @@ class ScheduleViewModel(
                 AppLogger.i("ScheduleViewModel", "日历提醒设置变更，自动重新同步")
                 syncToCalendar()
             }
-            // [v204] 早课闹钟设置变更时立即重排或取消
+            // [v204/v205] 早课闹钟开关、模式或时间变更时立即重排（切回手机时钟模式会自动取消本应用闹钟）
             if (oldSettings.morningAlarmEnabled != settings.morningAlarmEnabled ||
+                oldSettings.morningAlarmMode != settings.morningAlarmMode ||
                 oldSettings.morningAlarmAdvanceMinutes != settings.morningAlarmAdvanceMinutes ||
                 oldSettings.morningAlarmRepeatCount != settings.morningAlarmRepeatCount ||
                 oldSettings.morningAlarmRingSeconds != settings.morningAlarmRingSeconds

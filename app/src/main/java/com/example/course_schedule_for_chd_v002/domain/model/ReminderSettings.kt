@@ -42,7 +42,14 @@ data class ReminderSettings(
     val morningAlarmRepeatCount: Int = DEFAULT_MORNING_ALARM_REPEAT_COUNT,
 
     /** 单次响铃时长（秒，范围 15–180） */
-    val morningAlarmRingSeconds: Int = DEFAULT_MORNING_ALARM_RING_SECONDS
+    val morningAlarmRingSeconds: Int = DEFAULT_MORNING_ALARM_RING_SECONDS,
+
+    // ============ [v205] 早课闹钟方式与手机时钟添加策略 ============
+    /** 闹钟模式：[MODE_SYSTEM_CLOCK]（默认，交给手机自带时钟）或 [MODE_APP_ALARM]（本应用精确闹钟） */
+    val morningAlarmMode: String = MODE_SYSTEM_CLOCK,
+
+    /** 手机时钟添加策略：[SCOPE_NEXT_WEEK]（默认，只添加未来 7 天）或 [SCOPE_FULL_SEMESTER]（本学期全部早课） */
+    val morningAlarmClockScope: String = SCOPE_NEXT_WEEK
 ) {
     /**
      * 序列化为 JSON 字符串
@@ -60,7 +67,9 @@ data class ReminderSettings(
             append("\"morningAlarmEnabled\":$morningAlarmEnabled,")
             append("\"morningAlarmAdvanceMinutes\":$morningAlarmAdvanceMinutes,")
             append("\"morningAlarmRepeatCount\":$morningAlarmRepeatCount,")
-            append("\"morningAlarmRingSeconds\":$morningAlarmRingSeconds")
+            append("\"morningAlarmRingSeconds\":$morningAlarmRingSeconds,")
+            append("\"morningAlarmMode\":\"$morningAlarmMode\",")
+            append("\"morningAlarmClockScope\":\"$morningAlarmClockScope\"")
             append("}")
         }
     }
@@ -70,6 +79,12 @@ data class ReminderSettings(
         const val DEFAULT_MORNING_ALARM_REPEAT_COUNT = 3
         const val DEFAULT_MORNING_ALARM_RING_SECONDS = 60
         const val MORNING_ALARM_SNOOZE_MINUTES = 5
+
+        const val MODE_SYSTEM_CLOCK = "SYSTEM_CLOCK"
+        const val MODE_APP_ALARM = "APP_ALARM"
+
+        const val SCOPE_NEXT_WEEK = "NEXT_WEEK"
+        const val SCOPE_FULL_SEMESTER = "FULL_SEMESTER"
 
         /**
          * 从 JSON 字符串反序列化
@@ -93,6 +108,8 @@ data class ReminderSettings(
                 var morningAlarmAdvanceMinutes = DEFAULT_MORNING_ALARM_ADVANCE_MINUTES
                 var morningAlarmRepeatCount = DEFAULT_MORNING_ALARM_REPEAT_COUNT
                 var morningAlarmRingSeconds = DEFAULT_MORNING_ALARM_RING_SECONDS
+                var morningAlarmMode = MODE_SYSTEM_CLOCK
+                var morningAlarmClockScope = SCOPE_NEXT_WEEK
 
                 fun parseValue(key: String, content: String): String? {
                     val keyPattern = "\"$key\""
@@ -117,6 +134,10 @@ data class ReminderSettings(
                                 if (it == -1) content.length else it
                             }
                             content.substring(start, end).trim()
+                        }
+                        content[start] == '"' -> {
+                            val end = content.indexOf('"', start + 1)
+                            if (end == -1) null else content.substring(start + 1, end)
                         }
                         content[start].isDigit() || content[start] == '-' -> {
                             val end = content.indexOfAny(charArrayOf(',', '}'), start).let {
@@ -167,6 +188,14 @@ data class ReminderSettings(
                     calendarId = if (it == "null") null else it.toLongOrNull()
                 }
 
+                // 解析字符串枚举（非法值回退默认）
+                parseValue("morningAlarmMode", content)?.let {
+                    if (it == MODE_SYSTEM_CLOCK || it == MODE_APP_ALARM) morningAlarmMode = it
+                }
+                parseValue("morningAlarmClockScope", content)?.let {
+                    if (it == SCOPE_NEXT_WEEK || it == SCOPE_FULL_SEMESTER) morningAlarmClockScope = it
+                }
+
                 ReminderSettings(
                     calendarSyncEnabled = calendarSyncEnabled,
                     calendarId = calendarId,
@@ -178,7 +207,9 @@ data class ReminderSettings(
                     morningAlarmEnabled = morningAlarmEnabled,
                     morningAlarmAdvanceMinutes = morningAlarmAdvanceMinutes,
                     morningAlarmRepeatCount = morningAlarmRepeatCount,
-                    morningAlarmRingSeconds = morningAlarmRingSeconds
+                    morningAlarmRingSeconds = morningAlarmRingSeconds,
+                    morningAlarmMode = morningAlarmMode,
+                    morningAlarmClockScope = morningAlarmClockScope
                 )
             } catch (e: Exception) {
                 AppLogger.e("ReminderSettings", "Failed to parse JSON: ${e.message}")

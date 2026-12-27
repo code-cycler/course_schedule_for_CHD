@@ -33,7 +33,19 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- [v205] 手机自带时钟添加闹钟权限（荣耀 DeskClock HandleSetAlarm 强制要求，安装即授予不弹窗） -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- [v181] 二维码与数字码的手动提交代码已删（F051）：相机权限与相机特性声明两种包都不再声明 -->
+
+    <!-- [v205] Android 11+ 包可见性声明：允许查询系统时钟应用 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.SET_ALARM" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SHOW_ALARMS" />
+        </intent>
+    </queries>
 
     <application
         android:name=".CourseApplication"

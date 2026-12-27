@@ -53,6 +53,9 @@ class UserPreferences(
 
         // [课程提醒] 提醒设置
         private val KEY_REMINDER_SETTINGS = stringPreferencesKey("reminder_settings")
+        // [v205] 手机自带时钟闹钟添加记录（指纹用于打开应用检查未添加或课表变化）
+        private val KEY_SYSTEM_CLOCK_ALARM_SIGNATURE = stringPreferencesKey("morning_alarm_clock_signature")
+        private val KEY_SYSTEM_CLOCK_ALARM_ADDED_AT = longPreferencesKey("morning_alarm_clock_added_at")
 
         // [权限管理] 首次启动标记
         private val KEY_FIRST_LAUNCH = booleanPreferencesKey("first_launch")
@@ -883,6 +886,22 @@ class UserPreferences(
             preferences[KEY_REMINDER_SETTINGS] = settings.toJson()
         }
         AppLogger.d("UserPreferences", "[Debug] saveReminderSettings 完成")
+    }
+
+    /** [v205] 读取上次已添加到手机自带时钟的早课指纹 */
+    suspend fun getSystemClockAlarmSignatureOnce(): String? =
+        context.dataStore.data.map { it[KEY_SYSTEM_CLOCK_ALARM_SIGNATURE] }.first()
+
+    /** [v205] 读取上次添加到手机自带时钟的时间戳 */
+    suspend fun getSystemClockAlarmAddedAtOnce(): Long =
+        context.dataStore.data.map { it[KEY_SYSTEM_CLOCK_ALARM_ADDED_AT] ?: 0L }.first()
+
+    /** [v205] 记录已向手机自带时钟发起添加的早课指纹与时间 */
+    suspend fun saveSystemClockAlarmRecord(signature: String, addedAt: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { preferences ->
+            preferences[KEY_SYSTEM_CLOCK_ALARM_SIGNATURE] = signature
+            preferences[KEY_SYSTEM_CLOCK_ALARM_ADDED_AT] = addedAt
+        }
     }
 
     /**

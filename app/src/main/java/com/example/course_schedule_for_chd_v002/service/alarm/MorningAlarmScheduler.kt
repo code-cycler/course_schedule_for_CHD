@@ -110,7 +110,8 @@ object MorningAlarmScheduler {
         now: ZonedDateTime = ZonedDateTime.now()
     ): ScheduleOutcome {
         val settings = prefs.getReminderSettingsOnce()
-        if (!settings.morningAlarmEnabled) {
+        // [v205] 若用户选择「手机自带时钟」模式或总开关已关，一律取消本应用自建闹钟防止重复响铃
+        if (!settings.morningAlarmEnabled || settings.morningAlarmMode != com.example.course_schedule_for_chd_v002.domain.model.ReminderSettings.MODE_APP_ALARM) {
             cancelAll(context)
             return ScheduleOutcome.Disabled
         }
@@ -242,7 +243,74 @@ object MorningAlarmScheduler {
         pi.cancel()
     }
 
-    /** 兜底方案：跳转到手机自带时钟 App 创建相同时间的闹钟 */
+    /** [v205] 手机自带时钟批量添加结果 */
+    data class SystemClockAddResult(
+        val attempted: Int,
+        val succeeded: Int,
+        val error: String? = null
+    )
+
+    /**
+     * [v205] 向手机自带时钟批量发送添加闹钟指令（需 Manifest 声明 `SET_ALARM` 与 `<queries>`）。
+     * 荣耀 DeskClock 等主流时钟支持 `EXTRA_SKIP_UI=true` 静默创建；不支持的机型会打开时钟页供确认。
+     */
+    fun addAlarmsToSystemClock(
+        context: Context,
+        items: List<SystemClockAlarmItem>,
+        skipUi: Boolean = true
+    ): SystemClockAddResult {
+        if (items.isEmpty()) return SystemClockAddResult(0, 0, "没有可添加的早课")
+        val pm = context.packageManager
+        val probe = buildSystemClockIntent(items.first(), skipUi = skipUi)
+        if (probe.resolveActivity(pm) == null) {
+            return SystemClockAddResult(items.size, 0, "未找到可用的手机时钟应用")
+        }
+        var succeeded = 0
+        var lastError: String? = null
+        for (item in items) {
+            val intent = buildSystemClockIntent(item, skipUi = skipUi)
+            try {
+                context.startActivity(intent)
+                succeeded++
+            } catch (e: SecurityException) {
+                lastError = "没有向手机时钟添加闹钟的权限"
+                AppLogger.w(TAG, "SET_ALARM 权限被拒（${e.javaClass.simpleName}）")
+            } catch (e: Exception) {
+                lastError = e.message ?: "未能打开手机时钟"
+                AppLogger.w(TAG, "添加手机时钟闹钟失败（${e.javaClass.simpleName}）")
+            }
+        }
+        return SystemClockAddResult(items.size, succeeded, if (succeeded == 0) lastError else null)
+    }
+
+    /** [v205] 打开手机自带时钟的闹钟列表页 */
+    fun openSystemClockAlarms(context: Context): Boolean {
+        val intent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrElse {
+            AppLogger.w(TAG, "无法打开手机时钟（${it.javaClass.simpleName}）")
+            false
+        }
+    }
+
+    /** 构造单条手机时钟添加闹钟 Intent（含按星期几重复） */
+    fun buildSystemClockIntent(item: SystemClockAlarmItem, skipUi: Boolean = true): Intent {
+        return Intent(AlarmClock.ACTION_SET_ALARM).apply {
+            putExtra(AlarmClock.EXTRA_HOUR, item.alarmTime.hour)
+            putExtra(AlarmClock.EXTRA_MINUTES, item.alarmTime.minute)
+            putExtra(AlarmClock.EXTRA_MESSAGE, item.label)
+            putExtra(AlarmClock.EXTRA_DAYS, arrayListOf(item.calendarDay))
+            putExtra(AlarmClock.EXTRA_VIBRATE, true)
+            putExtra(AlarmClock.EXTRA_SKIP_UI, skipUi)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    /** 兜底方案：跳转到手机自带时钟 App 创建单条闹钟（本应用精确闹钟模式兜底用） */
     fun buildSystemClockIntent(plan: MorningAlarmPlan): Intent {
         return Intent(AlarmClock.ACTION_SET_ALARM).apply {
             putExtra(AlarmClock.EXTRA_HOUR, plan.alarmDateTime.hour)

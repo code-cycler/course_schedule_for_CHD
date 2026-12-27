@@ -182,6 +182,8 @@ fun ScheduleScreen(
                 viewModel.refreshCurrentTimeInfo()
                 // [v125] 静默同步检查（ViewModel 内自带开关/节流/静默失败控制）
                 viewModel.checkForUpdatesSilently()
+                // [v205] 打开/回到课表页时检查手机自带时钟闹钟是否待添加或已变化
+                viewModel.refreshMorningAlarmPreview()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -335,6 +337,15 @@ fun ScheduleScreen(
                 // [v189] 班级课表没取到时的轻提示：排在登录过期横幅下面。只提醒，不弹窗、不发通知
                 if (uiState.classTableUnavailable) {
                     ClassTableUnavailableBanner(onDismiss = { viewModel.dismissClassTableBanner() })
+                }
+
+                // [v205] 手机自带时钟闹钟待添加轻提示：排在班级课表轻提示下面，不自动弹窗或跳时钟
+                if (uiState.systemClockAlarmBannerVisible) {
+                    SystemClockAlarmBanner(
+                        text = uiState.systemClockAlarmBannerText,
+                        onOpenSettings = onNavigateToRemindersCalendar,
+                        onDismiss = { viewModel.dismissSystemClockAlarmBanner() }
+                    )
                 }
 
                 var isWeekendExpanded by remember { mutableStateOf(false) }
@@ -814,6 +825,55 @@ private fun ReloginSuspendedBanner(
             }
             TextButton(onClick = onOpenLogin) {
                 Text("去登录")
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = "关闭提醒",
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * [v205] 手机自带时钟早课闹钟待添加/有变化轻提示。
+ * 只在课表页轻提醒，点「去添加」进提醒与日历页，不自动弹窗、不自动跳时钟。
+ */
+@Composable
+private fun SystemClockAlarmBanner(
+    text: String,
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .clickable(onClick = onOpenSettings)
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+                Text(
+                    text = "点此一键添加到手机时钟",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            TextButton(onClick = onOpenSettings) {
+                Text("去添加")
             }
             IconButton(onClick = onDismiss) {
                 Icon(

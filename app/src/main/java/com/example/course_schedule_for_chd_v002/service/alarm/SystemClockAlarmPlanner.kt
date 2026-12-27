@@ -1,0 +1,251 @@
+package com.example.course_schedule_for_chd_v002.service.alarm
+
+import com.example.course_schedule_for_chd_v002.domain.model.Campus
+import com.example.course_schedule_for_chd_v002.domain.model.Course
+import com.example.course_schedule_for_chd_v002.domain.model.ReminderSettings
+import com.example.course_schedule_for_chd_v002.service.calendar.CalendarSyncService
+import com.example.course_schedule_for_chd_v002.util.TimeUtils
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Calendar
+
+/**
+ * [v205] 要添加到手机自带时钟的一条早课闹钟计划。
+ */
+data class SystemClockAlarmItem(
+    val dayOfWeek: DayOfWeek,
+    val alarmTime: LocalTime,
+    val classStartTime: LocalTime,
+    val courseName: String,
+    val weeksText: String,
+    val label: String,
+) {
+    /** 转为 `java.util.Calendar` 的星期常量（`AlarmClock.EXTRA_DAYS` 使用） */
+    val calendarDay: Int
+        get() = when (dayOfWeek) {
+            DayOfWeek.MONDAY -> Calendar.MONDAY
+            DayOfWeek.TUESDAY -> Calendar.TUESDAY
+            DayOfWeek.WEDNESDAY -> Calendar.WEDNESDAY
+            DayOfWeek.THURSDAY -> Calendar.THURSDAY
+            DayOfWeek.FRIDAY -> Calendar.FRIDAY
+            DayOfWeek.SATURDAY -> Calendar.SATURDAY
+            DayOfWeek.SUNDAY -> Calendar.SUNDAY
+        }
+
+    val dayLabel: String
+        get() = when (dayOfWeek) {
+            DayOfWeek.MONDAY -> "周一"
+            DayOfWeek.TUESDAY -> "周二"
+            DayOfWeek.WEDNESDAY -> "周三"
+            DayOfWeek.THURSDAY -> "周四"
+            DayOfWeek.FRIDAY -> "周五"
+            DayOfWeek.SATURDAY -> "周六"
+            DayOfWeek.SUNDAY -> "周日"
+        }
+}
+
+/**
+ * [v205] 手机自带时钟闹钟规划器（纯函数，无 Android 依赖，可直接在 JVM 单测）。
+ *
+ * 两种添加策略（均基于上午第 1–4 节、每天只取最早一节课、遵守周次位图）：
+ * - [ReminderSettings.SCOPE_NEXT_WEEK]：未来 7 天（明天起共 7 天，每天只出现一次星期几）。
+ * - [ReminderSettings.SCOPE_FULL_SEMESTER]：统计本学期所有周次，按「星期几 + 最早开课时刻」去重，标签注明适用周次。
+ */
+object SystemClockAlarmPlanner {
+
+    private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+    /**
+     * 按当前设置生成手机自带时钟待添加的闹钟列表。
+     */
+    fun buildItems(
+        courses: List<Course>,
+        semesterStartDate: String,
+        campus: Campus,
+        settings: ReminderSettings,
+        now: ZonedDateTime,
+        classTimes: Map<Int, Pair<String, String>> = CalendarSyncService.getClassTimes(campus),
+        weekStartResolver: (String, Int) -> LocalDate? = TimeUtils::calculateWeekStartDate
+    ): List<SystemClockAlarmItem> {
+        val advanceMinutes = settings.morningAlarmAdvanceMinutes.coerceIn(5, 120).toLong()
+        return when (settings.morningAlarmClockScope) {
+            ReminderSettings.SCOPE_FULL_SEMESTER ->
+                buildFullSemesterItems(courses, advanceMinutes, classTimes)
+            else ->
+                buildNextWeekItems(courses, semesterStartDate, advanceMinutes, now, classTimes, weekStartResolver)
+        }
+    }
+
+    /**
+     * 下一周策略：取明天起的未来 7 天，每天取最早的上午课（第 1–4 节）。
+     */
+    fun buildNextWeekItems(
+        courses: List<Course>,
+        semesterStartDate: String,
+        advanceMinutes: Long,
+        now: ZonedDateTime,
+        classTimes: Map<Int, Pair<String, String>>,
+        weekStartResolver: (String, Int) -> LocalDate? = TimeUtils::calculateWeekStartDate
+    ): List<SystemClockAlarmItem> {
+        if (courses.isEmpty() || semesterStartDate.isBlank()) return emptyList()
+        val morningCourses = courses.filter {
+            it.startNode in MorningAlarmCalculator.MORNING_MIN_START_NODE..MorningAlarmCalculator.MORNING_MAX_START_NODE
+        }
+        if (morningCourses.isEmpty()) return emptyList()
+
+        val startDate = now.toLocalDate().plusDays(1)
+        val endDate = startDate.plusDays(6)
+        val earliestByDate = mutableMapOf<LocalDate, Course>()
+
+        for (course in morningCourses) {
+            val activeWeeks = course.getActiveWeeks().ifEmpty { (course.startWeek..course.endWeek).toList() }
+            for (week in activeWeeks) {
+                val weekStart = weekStartResolver(semesterStartDate, week) ?: continue
+                val classDate = weekStart.plusDays((course.dayOfWeek.value - 1).toLong())
+                if (classDate.isBefore(startDate) || classDate.isAfter(endDate)) continue
+
+                val existing = earliestByDate[classDate]
+                if (existing == null ||
+                    course.startNode < existing.startNode ||
+                    (course.startNode == existing.startNode && course.name < existing.name)
+                ) {
+                    earliestByDate[classDate] = course
+                }
+            }
+        }
+
+        return earliestByDate.entries
+            .sortedBy { it.key }
+            .mapNotNull { (date, course) ->
+                val classStart = classStartTime(course.startNode, classTimes) ?: return@mapNotNull null
+                val alarmTime = classStart.minusMinutes(advanceMinutes)
+                val shortName = course.name.take(18)
+                SystemClockAlarmItem(
+                    dayOfWeek = date.dayOfWeek,
+                    alarmTime = alarmTime,
+                    classStartTime = classStart,
+                    courseName = course.name,
+                    weeksText = "下7天",
+                    label = "早课 $shortName (${classStart.format(TIME_FMT)})"
+                )
+            }
+    }
+
+    /**
+     * 本学期全部早课策略：逐周找出每天最早一节上午课，再按「星期几 + 最早开课节次」去重并压缩周次标签。
+     */
+    fun buildFullSemesterItems(
+        courses: List<Course>,
+        advanceMinutes: Long,
+        classTimes: Map<Int, Pair<String, String>>
+    ): List<SystemClockAlarmItem> {
+        if (courses.isEmpty()) return emptyList()
+        val morningCourses = courses.filter {
+            it.startNode in MorningAlarmCalculator.MORNING_MIN_START_NODE..MorningAlarmCalculator.MORNING_MAX_START_NODE
+        }
+        if (morningCourses.isEmpty()) return emptyList()
+
+        // 按 (周次, 星期几) 找当周当天最早一节上午课
+        val earliestPerWeekDay = mutableMapOf<Pair<Int, DayOfWeek>, Course>()
+        for (course in morningCourses) {
+            val day = DayOfWeek.of(course.dayOfWeek.value)
+            val activeWeeks = course.getActiveWeeks().ifEmpty { (course.startWeek..course.endWeek).toList() }
+            for (week in activeWeeks) {
+                val key = week to day
+                val existing = earliestPerWeekDay[key]
+                if (existing == null ||
+                    course.startNode < existing.startNode ||
+                    (course.startNode == existing.startNode && course.name < existing.name)
+                ) {
+                    earliestPerWeekDay[key] = course
+                }
+            }
+        }
+
+        // 按 (星期几, 开始节次) 去重归组，记录适用周次和代表课名
+        data class Bucket(val weeks: MutableSet<Int> = mutableSetOf(), val names: MutableSet<String> = linkedSetOf())
+        val grouped = linkedMapOf<Pair<DayOfWeek, Int>, Bucket>()
+        for ((weekDay, course) in earliestPerWeekDay.entries.sortedWith(compareBy({ it.key.second.value }, { it.key.first }))) {
+            val groupKey = weekDay.second to course.startNode
+            val bucket = grouped.getOrPut(groupKey) { Bucket() }
+            bucket.weeks.add(weekDay.first)
+            bucket.names.add(course.name)
+        }
+
+        return grouped.entries
+            .sortedWith(compareBy({ it.key.first.value }, { it.key.second }))
+            .mapNotNull { (dayNode, bucket) ->
+                val classStart = classStartTime(dayNode.second, classTimes) ?: return@mapNotNull null
+                val alarmTime = classStart.minusMinutes(advanceMinutes)
+                val weeksText = formatWeekRanges(bucket.weeks)
+                val primaryName = bucket.names.firstOrNull().orEmpty().take(14)
+                val labelName = if (bucket.names.size > 1) "${primaryName}等" else primaryName
+                SystemClockAlarmItem(
+                    dayOfWeek = dayNode.first,
+                    alarmTime = alarmTime,
+                    classStartTime = classStart,
+                    courseName = bucket.names.joinToString(" / "),
+                    weeksText = weeksText,
+                    label = "早课 $labelName [$weeksText]"
+                )
+            }
+    }
+
+    /**
+     * 计算稳定指纹，用来在打开应用时检查「是否还没添加到手机时钟 / 课表是否变化」。
+     */
+    fun computeSignature(
+        scope: String,
+        semester: String,
+        advanceMinutes: Int,
+        items: List<SystemClockAlarmItem>
+    ): String {
+        if (items.isEmpty()) return ""
+        val body = items
+            .sortedWith(compareBy({ it.dayOfWeek.value }, { it.alarmTime }, { it.weeksText }))
+            .joinToString(";") { "${it.dayOfWeek.value}@${it.alarmTime.format(TIME_FMT)}@${it.weeksText}@${it.courseName}" }
+        return "$scope|$semester|$advanceMinutes|$body"
+    }
+
+    /** 是否应该在课表页展示「去添加到手机时钟」轻提示 */
+    fun needsPrompt(
+        enabled: Boolean,
+        mode: String,
+        signature: String,
+        savedSignature: String?
+    ): Boolean {
+        return enabled &&
+            mode == ReminderSettings.MODE_SYSTEM_CLOCK &&
+            signature.isNotEmpty() &&
+            signature != savedSignature.orEmpty()
+    }
+
+    /** 将整数周次集合压缩为易读区间，例如 `{1,2,3,5,7,8}` → `1–3、5、7–8周` */
+    fun formatWeekRanges(weeks: Set<Int>): String {
+        if (weeks.isEmpty()) return ""
+        val sorted = weeks.sorted()
+        val parts = mutableListOf<String>()
+        var start = sorted.first()
+        var prev = start
+        for (i in 1 until sorted.size) {
+            val cur = sorted[i]
+            if (cur == prev + 1) {
+                prev = cur
+            } else {
+                parts.add(if (start == prev) "$start" else "$start–$prev")
+                start = cur
+                prev = cur
+            }
+        }
+        parts.add(if (start == prev) "$start" else "$start–$prev")
+        return parts.joinToString("、") + "周"
+    }
+
+    private fun classStartTime(startNode: Int, classTimes: Map<Int, Pair<String, String>>): LocalTime? {
+        val raw = classTimes[startNode]?.first ?: return null
+        return runCatching { LocalTime.parse(raw, TIME_FMT) }.getOrNull()
+    }
+}
