@@ -94,6 +94,24 @@ class SilentReloginEnrollment(
     }
 
     /**
+     * [v209] 清除路径四（账号管理「删除/退出」）：彻底清除学校账号、畅课连接与登录状态。
+     * 不删除已下载的课表、日历/闹钟设置与签到位置。
+     */
+    suspend fun clearAccountCompletely() {
+        clearPassword("清除学校账号时")
+        persist("开关") { preferences.saveSilentReloginEnabled(false) }
+        persist("挂起标记") { preferences.saveSilentReloginSuspended(null) }
+        persist("冷却截止时刻") { preferences.saveSilentReloginCoolUntil(0L) }
+        persist("已问") { preferences.saveSilentReloginAsked(false) }
+        persist("学号") { preferences.saveSilentReloginUsername("") }
+        persist("学生编号") { preferences.saveSilentReloginStudentId(null) }
+        persist("登录状态") { preferences.saveLoginState(false, "", "", "") }
+        persist("轮询开关") { preferences.savePollingEnabled(false) }
+        persist("畅课连接") { preferences.clearTronClassConnection() }
+        logger("已彻底清除学校账号与畅课登录态")
+    }
+
+    /**
      * [v177] 只清密码密文，别的不动。设置里打开开关时先调：
      * 开关开着必须是刚保存的，留着的旧密文（清除路径没清干净时才会有）不能被当成刚保存的
      */

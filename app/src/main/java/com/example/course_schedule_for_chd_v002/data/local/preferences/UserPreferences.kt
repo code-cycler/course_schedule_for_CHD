@@ -557,6 +557,19 @@ class UserPreferences(
     /** [v177] 静默重登开关的变化。设置抽屉的开关跟着它走：保存成功才开，关闭或清除后就是关 */
     val silentReloginEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_SILENT_RELOGIN_ENABLED] ?: false }
 
+    /** [v209] 已保存的统一认证学号流（供账号管理卡片展示） */
+    val silentReloginUsername: Flow<String> = context.dataStore.data.map { it[KEY_SILENT_RELOGIN_USERNAME] ?: "" }
+
+    /** [v209] 是否已保存加密密码（只看键非空，不解密、不暴露密文） */
+    val hasPasswordCipher: Flow<Boolean> = context.dataStore.data.map {
+        !it[KEY_SILENT_RELOGIN_PASSWORD_CIPHER].isNullOrBlank()
+    }
+
+    /** [v209] 畅课是否存有登录态（只看键非空，不触发密钥库解密） */
+    val hasTronClassCredential: Flow<Boolean> = context.dataStore.data.map {
+        !it[KEY_TRONCLASS_TOKEN_CIPHER].isNullOrBlank() || !it[KEY_TRONCLASS_TOKEN].isNullOrBlank()
+    }
+
     /** [v177] 挂起原因的变化。没挂起是空。课表页的轻提示跟着它走 */
     val silentReloginSuspended: Flow<String?> = context.dataStore.data.map { it[KEY_SILENT_RELOGIN_SUSPENDED] }
 

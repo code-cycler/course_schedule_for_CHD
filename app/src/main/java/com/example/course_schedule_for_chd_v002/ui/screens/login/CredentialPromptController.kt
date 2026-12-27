@@ -43,6 +43,14 @@ class CredentialPromptController(
         if (_prompt.value is CredentialPrompt.None) _prompt.value = CredentialPrompt.Notice
     }
 
+    /** [v209] 直接打开输入框（修改已保存的账密或换账号时使用），预填当前学号 */
+    fun showInput() {
+        if (_prompt.value !is CredentialPrompt.None) return
+        scope.launch {
+            _prompt.value = CredentialPrompt.Input(username = prefill())
+        }
+    }
+
     /** 用户同意保存：进输入框，学号用预填值 */
     fun onNoticeAgreed() {
         if (_prompt.value !is CredentialPrompt.Notice) return

@@ -283,6 +283,7 @@ val appModule = module {
         val appContext = androidContext()
         val repo = get<ICourseRepository>()
         val prefs = get<UserPreferences>()
+        val cookieManager = get<com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager>()
         ScheduleViewModel(
             repository = repo,
             userPreferences = prefs,
@@ -295,6 +296,20 @@ val appModule = module {
                 alarmRescheduleScope.launch {
                     com.example.course_schedule_for_chd_v002.service.alarm.MorningAlarmScheduler
                         .rescheduleFromLocal(appContext, repo, prefs)
+                }
+            },
+            onClearSessionSideEffects = {
+                runCatching {
+                    com.example.course_schedule_for_chd_v002.service.checkin.polling.PollingService.stop(appContext)
+                }
+                runCatching {
+                    com.example.course_schedule_for_chd_v002.service.checkin.polling.PollingKeepAlive.cancel(appContext)
+                }
+                runCatching { cookieManager.clearAll() }
+                runCatching {
+                    val webCookie = android.webkit.CookieManager.getInstance()
+                    webCookie.removeAllCookies(null)
+                    webCookie.flush()
                 }
             },
             defaultDispatcher = get(named("default")),

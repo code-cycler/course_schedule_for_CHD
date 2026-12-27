@@ -58,6 +58,7 @@ class ScheduleViewModel(
     private val enrollment: SilentReloginEnrollment,
     private val onUnifiedAuthSaved: () -> Unit = {},
     private val onMorningAlarmChanged: () -> Unit = {},
+    private val onClearSessionSideEffects: () -> Unit = {},
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
@@ -81,6 +82,30 @@ class ScheduleViewModel(
     private val _silentReloginEnabled = MutableStateFlow(false)
     val silentReloginEnabled: StateFlow<Boolean> = _silentReloginEnabled.asStateFlow()
 
+    /** [v209] 学校账号摘要（供课表设置页「学校账号」CRUD 卡片展示，不含密码与密文） */
+    data class SchoolAccountSummary(
+        val username: String = "",
+        val enabled: Boolean = false,
+        val hasPassword: Boolean = false,
+        val suspendedReason: String? = null,
+        val tronClassConnected: Boolean = false,
+    ) {
+        val isConfigured: Boolean get() = enabled && hasPassword
+        val hasAnyResidue: Boolean
+            get() = username.isNotBlank() || hasPassword || !suspendedReason.isNullOrBlank() || tronClassConnected
+    }
+
+    private val _accountSummary = MutableStateFlow(SchoolAccountSummary())
+    val accountSummary: StateFlow<SchoolAccountSummary> = _accountSummary.asStateFlow()
+
+    /** [v209] 账号增改删完成后的一次性轻提示 */
+    private val _accountMessage = MutableStateFlow<String?>(null)
+    val accountMessage: StateFlow<String?> = _accountMessage.asStateFlow()
+
+    fun consumeAccountMessage() {
+        _accountMessage.value = null
+    }
+
     /** [v177] 当前的挂起原因，没挂起是空。只在 [observeSilentRelogin] 里写 */
     private var suspendedReason: String? = null
 
@@ -96,6 +121,7 @@ class ScheduleViewModel(
         scope = viewModelScope,
         prefill = { userPreferences.getSilentReloginUsernameOnce() },
         onSaved = {
+            _accountMessage.value = "学校账号已保存，正在自动连接畅课并检查课表"
             onUnifiedAuthSaved()
             checkForUpdatesSilently(force = true)
         },
@@ -189,15 +215,53 @@ class ScheduleViewModel(
     /** 开关与挂起标记都跟着偏好走。协调器、采集、登录页哪一边改了，这边自动跟上 */
     private fun observeSilentRelogin() {
         viewModelScope.launch {
-            userPreferences.silentReloginEnabled.collect { _silentReloginEnabled.value = it }
+            userPreferences.silentReloginEnabled.collect { enabled ->
+                _silentReloginEnabled.value = enabled
+                _accountSummary.update { it.copy(enabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            userPreferences.silentReloginUsername.collect { username ->
+                _accountSummary.update { it.copy(username = username) }
+            }
+        }
+        viewModelScope.launch {
+            userPreferences.hasPasswordCipher.collect { hasPassword ->
+                _accountSummary.update { it.copy(hasPassword = hasPassword) }
+            }
+        }
+        viewModelScope.launch {
+            userPreferences.hasTronClassCredential.collect { connected ->
+                _accountSummary.update { it.copy(tronClassConnected = connected) }
+            }
         }
         viewModelScope.launch {
             userPreferences.silentReloginSuspended.collect { reason ->
                 suspendedReason = reason
+                _accountSummary.update { it.copy(suspendedReason = reason) }
                 // 标记清掉了，关过的记录一并作废：之后同样原因再挂起，是新的一次
                 if (reason.isNullOrBlank()) reloginBannerDismissedFor = null
                 applyReloginBanner()
             }
+        }
+    }
+
+    /** [v209] 新增学校账号：先展示告知再输入验证 */
+    fun addSchoolAccount() {
+        credentialPrompt.showNotice()
+    }
+
+    /** [v209] 修改账密或换账号：直达输入框并预填学号；取消或验证失败不破坏原已保存的账密 */
+    fun editSchoolAccount() {
+        credentialPrompt.showInput()
+    }
+
+    /** [v209] 彻底删除学校账号与登录态（停轮询、清 Cookie、清密码与学号、清畅课连接，保留已下载课表） */
+    fun deleteSchoolAccount() {
+        viewModelScope.launch {
+            onClearSessionSideEffects()
+            enrollment.clearAccountCompletely()
+            _accountMessage.value = "已清除学校账号与登录状态（课表已保留）"
         }
     }
 

@@ -19,20 +19,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,13 +74,23 @@ fun ScheduleSettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val silentSyncEnabled by viewModel.silentSyncEnabled.collectAsStateWithLifecycle()
-    val silentReloginEnabled by viewModel.silentReloginEnabled.collectAsStateWithLifecycle()
+    val accountSummary by viewModel.accountSummary.collectAsStateWithLifecycle()
+    val accountMessage by viewModel.accountMessage.collectAsStateWithLifecycle()
     val credentialPrompt by viewModel.credentialPrompt.prompt.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     var showSemesterDialog by remember { mutableStateOf(false) }
     var showFetchSemesterDialog by remember { mutableStateOf(false) }
     var showCampusDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var showFullUsername by remember { mutableStateOf(false) }
+
+    LaunchedEffect(accountMessage) {
+        accountMessage?.let { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            viewModel.consumeAccountMessage()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -206,33 +223,164 @@ fun ScheduleSettingsScreen(
                 )
             }
 
-            // 记住学校账号（教务与畅课共用，开启弹告知与输入框，关闭即清除）
-            Row(
+            // [v209] 学校账号管理卡片（增 / 查 / 改 / 删）
+            val statusText = when {
+                !accountSummary.suspendedReason.isNullOrBlank() -> when (accountSummary.suspendedReason) {
+                    "captcha_required" -> "待验证（需验证码）"
+                    "wrong_password" -> "密码有误"
+                    "page_changed" -> "登录页变化"
+                    else -> "需要重新登录"
+                }
+                accountSummary.isConfigured -> "已开启自动同步"
+                accountSummary.hasAnyResidue -> "有残留登录状态"
+                else -> "未添加"
+            }
+            val statusError = !accountSummary.suspendedReason.isNullOrBlank()
+
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { viewModel.setSilentReloginEnabled(!silentReloginEnabled) }
-                    .padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(vertical = 8.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.Person,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "学校账号（教务与畅课共用）",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (statusError) MaterialTheme.colorScheme.error
+                            else if (accountSummary.isConfigured) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    // 查：展示学号（可切换遮蔽/明文）、密码加密状态、畅课连接状态
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        val displayId = when {
+                            accountSummary.username.isBlank() -> "未保存"
+                            showFullUsername -> accountSummary.username
+                            else -> maskAccountUsername(accountSummary.username)
+                        }
+                        Text(
+                            text = "学号：$displayId",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (accountSummary.username.length > 4) {
+                            TextButton(
+                                onClick = { showFullUsername = !showFullUsername }
+                            ) {
+                                Text(if (showFullUsername) "隐藏" else "显示")
+                            }
+                        }
+                    }
                     Text(
-                        text = "记住学校账号（自动同步与连畅课）",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "教务和畅课共用同一账号，加密存在本机；关闭立即清除",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "密码：${if (accountSummary.hasPassword) "已加密保存在本机" else "未保存"} · 畅课：${if (accountSummary.tronClassConnected) "已连接" else "未连接"}",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+
+                    // 增 / 改 / 删 按钮区
+                    if (!accountSummary.isConfigured) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { viewModel.addSchoolAccount() },
+                                modifier = Modifier.weight(1.3f)
+                            ) {
+                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("添加学校账号")
+                            }
+                            if (accountSummary.hasAnyResidue) {
+                                OutlinedButton(
+                                    onClick = { showDeleteAccountDialog = true },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("清除残留", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { viewModel.editSchoolAccount() },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("修改账密")
+                            }
+                            OutlinedButton(
+                                onClick = { showDeleteAccountDialog = true },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("清除账号", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                Switch(
-                    checked = silentReloginEnabled,
-                    onCheckedChange = { viewModel.setSilentReloginEnabled(it) }
-                )
             }
         }
+    }
+
+    if (showDeleteAccountDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAccountDialog = false },
+            title = { Text("清除学校账号与登录状态？") },
+            text = {
+                Text("将清除已保存的学号、加密密码、畅课连接与登录状态，并停止上课时自动查签到。已下载的课表、日历和闹钟设置会保留。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteAccountDialog = false
+                    showFullUsername = false
+                    viewModel.deleteSchoolAccount()
+                }) {
+                    Text("确认清除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAccountDialog = false }) { Text("取消") }
+            }
+        )
     }
 
     // 校区选择对话框
@@ -454,4 +602,12 @@ private fun StatCell(value: String, label: String) {
 
 private fun formatStatCredit(credits: Double): String {
     return if (credits % 1.0 == 0.0) credits.toInt().toString() else String.format(Locale.getDefault(), "%.1f", credits)
+}
+
+/** [v209] 默认遮蔽学号中间部分，避免截图或借机时直接暴露完整学号 */
+internal fun maskAccountUsername(username: String): String {
+    val clean = username.trim()
+    if (clean.length <= 4) return clean
+    if (clean.length <= 6) return clean.take(2) + "*".repeat(clean.length - 3) + clean.takeLast(1)
+    return clean.take(4) + "*".repeat(clean.length - 6) + clean.takeLast(2)
 }
