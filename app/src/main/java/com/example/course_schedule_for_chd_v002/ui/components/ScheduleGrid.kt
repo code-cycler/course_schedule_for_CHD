@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp  // [v59] 添加 sp 单位
 import com.example.course_schedule_for_chd_v002.domain.model.Campus
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek
+import com.example.course_schedule_for_chd_v002.domain.model.Exam
 import kotlin.math.abs  // [v60] 用于课程颜色哈希
 
 /**
@@ -63,6 +64,8 @@ fun ScheduleGrid(
     todayDayOfWeek: DayOfWeek? = null,   // [新功能] 今日星期几
     isCurrentWeek: Boolean = false,      // [新功能 fix] 是否为当前教学周
     weekStartDate: java.time.LocalDate? = null,  // [新功能] 当前周的周一日期
+    exams: List<Exam> = emptyList(),     // [v210] 当周考试列表（按精确时间刻度映射）
+    onExamClick: ((Exam) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val days = DayOfWeek.entries
@@ -80,8 +83,16 @@ fun ScheduleGrid(
         it.dayOfWeek == DayOfWeek.SATURDAY || it.dayOfWeek == DayOfWeek.SUNDAY
     }
 
-    // [v38] 计算最后有课的节次（用于末尾空节次折叠）
-    val lastNodeWithCourse = courses.maxOfOrNull { it.endNode } ?: totalNodes
+    // [v210] 本周落在日期范围内的考试
+    val weekExams = remember(exams, weekStartDate) {
+        ExamGridMapper.filterExamsForWeek(exams, weekStartDate)
+    }
+
+    // [v38] 计算最后有课（或有考）的节次（用于末尾空节次折叠）
+    val lastNodeWithCourse = maxOf(
+        courses.maxOfOrNull { it.endNode } ?: 0,
+        ExamGridMapper.requiredDisplayNodesForExams(weekExams, campus, totalNodes)
+    ).let { if (it == 0) totalNodes else it }
     var isTailExpanded by remember { mutableStateOf(false) }
     val hasTailEmptyNodes = lastNodeWithCourse < totalNodes
 
@@ -532,52 +543,110 @@ fun ScheduleGrid(
                                             .offset { topOffset }
                                             .padding(1.dp)
                                     ) {
-                                        CourseCardInternal(
-                                            course = course,
-                                            hasConflict = course.id in conflictingCourseIds,
-                                            isWaterCourse = course.name in waterCourseNames,  // [新功能]
-                                            onClick = onCourseClick
+                                            CourseCardInternal(
+                                                course = course,
+                                                hasConflict = course.id in conflictingCourseIds,
+                                                isWaterCourse = course.name in waterCourseNames,  // [新功能]
+                                                onClick = onCourseClick
+                                            )
+                                        }
+                                    }
+                                }
+                                // [v210] 当天考试按精确时间刻度映射上下限，叠在课程上方醒目呈现
+                                val dayExams = weekExams.filter {
+                                    it.examDate.dayOfWeek.value == day.value
+                                }
+                                dayExams.forEach { exam ->
+                                    val bounds = ExamGridMapper.mapExam(
+                                        exam = exam,
+                                        campus = campus,
+                                        displayNodes = displayNodes,
+                                        cellHeightDp = cellHeight.value,
+                                        separatorHeightDp = separatorHeight.value,
+                                        separatorAfterMorning = separatorAfterMorning,
+                                        separatorAfterAfternoon = separatorAfterAfternoon
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(bounds.heightDp.dp)
+                                            .offset { IntOffset(0, with(density) { bounds.topDp.dp.roundToPx() }) }
+                                            .padding(horizontal = 1.dp, vertical = 1.dp)
+                                    ) {
+                                        ExamGridCardInternal(
+                                            exam = exam,
+                                            clampedTop = bounds.clampedTop,
+                                            clampedBottom = bounds.clampedBottom,
+                                            onClick = onExamClick
                                         )
                                     }
                                 }
                             }
                         }
-                    }
 
-                    // [v45] 周末课程区域 - 与表头和网格同步
-                    if (isWeekendExpanded) {
-                        // 展开时：周六、周日各占一列
-                        listOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY).forEach { day ->
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                            ) {
-                                val dayCourses = courses.filter { it.dayOfWeek == day }
-                                dayCourses.forEach { course ->
-                                    val topOffset = getNodeOffset(course.startNode)
-                                    val courseHeightDp = getCourseHeight(course.startNode, course.endNode)
+                        // [v45] 周末课程区域 - 与表头和网格同步
+                        if (isWeekendExpanded) {
+                            // 展开时：周六、周日各占一列
+                            listOf(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY).forEach { day ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                ) {
+                                    val dayCourses = courses.filter { it.dayOfWeek == day }
+                                    dayCourses.forEach { course ->
+                                        val topOffset = getNodeOffset(course.startNode)
+                                        val courseHeightDp = getCourseHeight(course.startNode, course.endNode)
 
-                                    if (course.startNode <= displayNodes) {
+                                        if (course.startNode <= displayNodes) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(courseHeightDp)
+                                                    .offset { topOffset }
+                                                    .padding(1.dp)
+                                            ) {
+                                                CourseCardInternal(
+                                                    course = course,
+                                                    hasConflict = course.id in conflictingCourseIds,
+                                                    isWaterCourse = course.name in waterCourseNames,  // [新功能] 水课标记
+                                                    onClick = onCourseClick
+                                                )
+                                            }
+                                        }
+                                    }
+                                    // [v210] 周末考试卡片
+                                    val dayExams = weekExams.filter {
+                                        it.examDate.dayOfWeek.value == day.value
+                                    }
+                                    dayExams.forEach { exam ->
+                                        val bounds = ExamGridMapper.mapExam(
+                                            exam = exam,
+                                            campus = campus,
+                                            displayNodes = displayNodes,
+                                            cellHeightDp = cellHeight.value,
+                                            separatorHeightDp = separatorHeight.value,
+                                            separatorAfterMorning = separatorAfterMorning,
+                                            separatorAfterAfternoon = separatorAfterAfternoon
+                                        )
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(courseHeightDp)
-                                                .offset { topOffset }
-                                                .padding(1.dp)
+                                                .height(bounds.heightDp.dp)
+                                                .offset { IntOffset(0, with(density) { bounds.topDp.dp.roundToPx() }) }
+                                                .padding(horizontal = 1.dp, vertical = 1.dp)
                                         ) {
-                                            CourseCardInternal(
-                                                course = course,
-                                                hasConflict = course.id in conflictingCourseIds,
-                                                isWaterCourse = course.name in waterCourseNames,  // [新功能] 水课标记
-                                                onClick = onCourseClick
+                                            ExamGridCardInternal(
+                                                exam = exam,
+                                                clampedTop = bounds.clampedTop,
+                                                clampedBottom = bounds.clampedBottom,
+                                                onClick = onExamClick
                                             )
                                         }
                                     }
                                 }
                             }
                         }
-                    }
                     // [v45] 折叠时：完全不显示周末区域
                 }
             }
@@ -779,6 +848,102 @@ private fun CourseCardInternal(
                         overflow = TextOverflow.Ellipsis,
                         softWrap = true,
                         color = Color.White.copy(alpha = if (isWaterCourse) 0.5f else 0.9f)  // [视觉优化]
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * [v210] 课表网格里的考试卡片（醒目红橙配色 + `考` 角标 + 真实时间区间）。
+ */
+@Composable
+private fun ExamGridCardInternal(
+    exam: Exam,
+    clampedTop: Boolean,
+    clampedBottom: Boolean,
+    onClick: ((Exam) -> Unit)?
+) {
+    val bgColor = if (exam.isWithin24Hours()) Color(0xFFC62828) else Color(0xFFD84315)
+    val borderColor = Color(0xFFFFD54F)
+    val timeHint = buildString {
+        if (clampedTop) append("↑")
+        append(exam.startTime.toString().take(5))
+        append('\n')
+        append(exam.endTime.toString().take(5))
+        if (clampedBottom) append("↓")
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(8.dp))
+            .semantics(mergeDescendants = true) {
+                contentDescription = "考试：${exam.courseName}，${exam.timeRangeText()}，${exam.shortLocationText()}"
+            }
+            .then(if (onClick != null) Modifier.clickable { onClick(exam) } else Modifier)
+            .border(1.5.dp, borderColor, RoundedCornerShape(8.dp)),
+        shape = RoundedCornerShape(8.dp),
+        color = bgColor,
+        shadowElevation = 3.dp
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 4.dp, vertical = 3.dp)
+                    .padding(end = 13.dp)
+            ) {
+                Text(
+                    text = exam.courseName,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = Color.White
+                )
+                Text(
+                    text = timeHint,
+                    fontSize = 8.sp,
+                    lineHeight = 9.sp,
+                    color = Color(0xFFFFECB3),
+                    maxLines = 2
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(2.dp)
+                    .background(borderColor, RoundedCornerShape(3.dp))
+                    .padding(horizontal = 2.dp)
+            ) {
+                Text(
+                    text = "考",
+                    fontSize = 8.sp,
+                    lineHeight = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF3E2723)
+                )
+            }
+            val loc = exam.shortLocationText()
+            if (loc.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(
+                            color = Color.Black.copy(alpha = 0.28f),
+                            shape = RoundedCornerShape(bottomStart = 8.dp, bottomEnd = 8.dp)
+                        )
+                        .padding(horizontal = 3.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        text = loc.ellipsisMiddle(10),
+                        fontSize = 8.sp,
+                        lineHeight = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = Color.White
                     )
                 }
             }

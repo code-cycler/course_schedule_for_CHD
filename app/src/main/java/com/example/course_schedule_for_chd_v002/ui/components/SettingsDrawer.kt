@@ -1,5 +1,6 @@
 package com.example.course_schedule_for_chd_v002.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +9,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.DateRange
@@ -24,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -35,6 +40,7 @@ import androidx.compose.ui.unit.dp
  */
 enum class SettingsMenuEntry(val label: String) {
     SCHEDULE_SETTINGS("课表设置"),
+    EXAMS("考试安排"),
     REMINDERS_CALENDAR("提醒与日历"),
     CHECK_IN_ASSIST("签到辅助"),
     ONBOARDING("上手引导"),
@@ -44,6 +50,7 @@ enum class SettingsMenuEntry(val label: String) {
 /** [v195] 按当前阶段返回固定顺序的目录项 */
 fun settingsMenuEntries(includeOnboarding: Boolean = false): List<SettingsMenuEntry> = buildList {
     add(SettingsMenuEntry.SCHEDULE_SETTINGS)
+    add(SettingsMenuEntry.EXAMS)
     add(SettingsMenuEntry.REMINDERS_CALENDAR)
     add(SettingsMenuEntry.CHECK_IN_ASSIST)
     if (includeOnboarding) add(SettingsMenuEntry.ONBOARDING)
@@ -62,6 +69,7 @@ fun SettingsDrawer(
     currentSemester: String = "",
     currentCampusName: String = "",
     onScheduleSettingsClick: () -> Unit = {},
+    onExamsClick: () -> Unit = {},
     onRemindersCalendarClick: () -> Unit = {},
     onCheckInAssistClick: () -> Unit = {},
     onOnboardingClick: (() -> Unit)? = null,
@@ -70,10 +78,16 @@ fun SettingsDrawer(
     content: @Composable () -> Unit
 ) {
     val entries = settingsMenuEntries(includeOnboarding = onOnboardingClick != null)
+    val drawerScope = rememberCoroutineScope()
     val summary = listOfNotNull(
         currentSemester.takeIf { it.isNotBlank() },
         currentCampusName.takeIf { it.isNotBlank() },
     ).joinToString(" · ")
+
+    // [v212] 抽屉展开时拦截系统返回键，先收起抽屉而不是退出应用或弹空导航栈
+    BackHandler(enabled = drawerState.isOpen) {
+        drawerScope.launch { drawerState.close() }
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -111,6 +125,11 @@ fun SettingsDrawer(
                                 Icons.Filled.Settings,
                                 onScheduleSettingsClick,
                                 summary.ifBlank { null },
+                            )
+                            SettingsMenuEntry.EXAMS -> Triple(
+                                Icons.Filled.DateRange,
+                                onExamsClick,
+                                null,
                             )
                             SettingsMenuEntry.REMINDERS_CALENDAR -> Triple(
                                 Icons.Filled.DateRange,
@@ -150,15 +169,19 @@ fun SettingsDrawer(
                                 text = entry.label,
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Medium,
-                                modifier = Modifier.weight(1f)
+                                maxLines = 1,
+                                modifier = if (trailingText != null) Modifier else Modifier.weight(1f)
                             )
                             if (trailingText != null) {
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = trailingText,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.End,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                             }

@@ -913,30 +913,18 @@ class ScheduleHtmlParser {
 
             for ((index, td) in tdElements.withIndex()) {
                 val text = td.text()
-                if (text.contains("本周为") && text.contains("教学周")) {
+                extractSemesterAndWeek(text)?.let { (semester, week) ->
                     AppLogger.i("CHD_CurrentWeek", "在第 $index 个 td 找到教学周信息: $text")
-
-                    // 提取学期信息（如 "2025-2026学年第2学期"）→ 复用 companion 的 parseSemesterString
-                    val semester = parseSemesterString(text)
-                    if (semester != null) {
-                        AppLogger.i("CHD_CurrentWeek", "学期匹配成功: $semester")
-                    } else {
-                        AppLogger.w("CHD_CurrentWeek", "学期匹配失败，文本: $text")
-                    }
-
-                    // 提取周次（精确匹配 "第X教学周" 格式，避免匹配 "第X学期"）
-                    // [v73 fix4] 修复正则：原来 `第.*?(\d+).*?教学周` 会错误匹配 "第2学期" 的 "2"
-                    // 改为 `第(\d+)\s*教学周` 精确匹配 "第4教学周" 的 "4"
-                    val weekPattern = """第(\d+)\s*教学周""".toRegex()
-                    val weekMatch = weekPattern.find(text)
-                    val week = weekMatch?.groupValues?.get(1)?.toIntOrNull() ?: 1
-                    AppLogger.i("CHD_CurrentWeek", "周次匹配结果: $week (正则: ${weekPattern.pattern}, 匹配文本: ${weekMatch?.value})")
-
-                    if (semester != null) {
-                        AppLogger.i("CHD_CurrentWeek", "========== [Parser] parseCurrentWeek 成功: 学期=$semester, 周次=$week ==========")
-                        return semester to week
-                    }
+                    AppLogger.i("CHD_CurrentWeek", "========== [Parser] parseCurrentWeek 成功: 学期=$semester, 周次=$week ==========")
+                    return semester to week
                 }
+            }
+
+            // [v211] 若不在 td 内（如欢迎页片段/新布局放在 div 或 span），回退扫描整页正文文本
+            val bodyText = doc.body()?.text().orEmpty()
+            extractSemesterAndWeek(bodyText)?.let { (semester, week) ->
+                AppLogger.i("CHD_CurrentWeek", "在页面正文中找到教学周信息: 学期=$semester, 周次=$week")
+                return semester to week
             }
 
             AppLogger.w("CHD_CurrentWeek", "未找到当前教学周信息")
@@ -947,5 +935,16 @@ class ScheduleHtmlParser {
             AppLogger.i("CHD_CurrentWeek", "========== [Parser] parseCurrentWeek 异常 ==========")
             return null
         }
+    }
+
+    /** [v211] 从一段包含「本周为…教学周」的文本里提取 `(学期, 周次)` */
+    private fun extractSemesterAndWeek(text: String): Pair<String, Int>? {
+        if (!text.contains("本周为") || !text.contains("教学周")) return null
+        val match = Regex("""本周为.{0,40}?教学周""").find(text)?.value ?: text
+        val semester = parseSemesterString(match) ?: parseSemesterString(text) ?: return null
+        val week = Regex("""第(\d+)\s*教学周""").find(match)?.groupValues?.get(1)?.toIntOrNull()
+            ?: Regex("""第(\d+)\s*教学周""").find(text)?.groupValues?.get(1)?.toIntOrNull()
+            ?: 1
+        return semester to week
     }
 }

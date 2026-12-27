@@ -130,6 +130,49 @@ class EamsApi(
     }
 
     /**
+     * [v211] 获取教务首页欢迎片段 HTML（Beangle 框架中「本周为第 X 教学周」可能由 AJAX 加载于此处）。
+     */
+    suspend fun getHomeWelcomeHtml(): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val request = Request.Builder()
+                .url("${Constants.EamsUrls.BASE_URL}eams/home!welcome.action")
+                .get()
+                .build()
+            client.newCall(request).execute().use { response ->
+                val html = response.body?.string().orEmpty()
+                AppLogger.d(TAG, "首页欢迎片段：状态 ${response.code}，最终路径 ${response.request.url.encodedPath}，长度 ${html.length}")
+                if (!response.isSuccessful) Result.failure(Exception("HTTP ${response.code}"))
+                else Result.success(html)
+            }
+        } catch (e: Exception) {
+            AppLogger.w(TAG, "getHomeWelcomeHtml 异常: ${e.javaClass.simpleName}")
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * [v211] 获取学生全部批次考试安排 HTML（2026-12-28 真机实测：examBatch.id=0 一次返回全部批次）。
+     */
+    suspend fun getExamTableHtml(examBatchId: String = "0"): Result<String> = withContext(Dispatchers.IO) {
+        try {
+            val url = "${Constants.EamsUrls.BASE_URL}eams/stdExamTable!examTable.action?examBatch.id=$examBatchId"
+            val request = Request.Builder().url(url).get().build()
+            client.newCall(request).execute().use { response ->
+                val html = response.body?.string().orEmpty()
+                AppLogger.i(TAG, "取考试表：状态 ${response.code}，最终路径 ${response.request.url.encodedPath}，长度 ${html.length}")
+                when {
+                    !response.isSuccessful -> Result.failure(Exception("HTTP ${response.code}"))
+                    html.isBlank() -> Result.failure(Exception("Empty response"))
+                    else -> Result.success(html)
+                }
+            }
+        } catch (e: Exception) {
+            AppLogger.w(TAG, "取考试表异常: ${e.javaClass.simpleName}")
+            Result.failure(e)
+        }
+    }
+
+    /**
      * 获取教务系统首页 HTML
      * 用于解析当前教学周信息
      * @return 首页 HTML
@@ -143,19 +186,21 @@ class EamsApi(
                 .get()
                 .build()
 
-            val response = client.newCall(request).execute()
+            client.newCall(request).execute().use { response ->
+                val finalPath = response.request.url.encodedPath
+                if (!response.isSuccessful) {
+                    AppLogger.w(TAG, "首页 HTTP 错误: ${response.code}，路径 $finalPath")
+                    return@withContext Result.failure(Exception("[X] HTTP ${response.code}"))
+                }
 
-            if (!response.isSuccessful) {
-                return@withContext Result.failure(Exception("[X] HTTP ${response.code}"))
+                val html = response.body?.string()
+                    ?: return@withContext Result.failure(Exception("[X] Empty response"))
+
+                AppLogger.d(TAG, "首页 HTML 长度: ${html.length}，最终路径: $finalPath")
+                Result.success(html)
             }
-
-            val html = response.body?.string()
-                ?: return@withContext Result.failure(Exception("[X] Empty response"))
-
-            AppLogger.d(TAG, "首页 HTML 长度: ${html.length}")
-            Result.success(html)
         } catch (e: Exception) {
-            AppLogger.e(TAG, "getHomePageHtml 异常: ${e.message}", e)
+            AppLogger.e(TAG, "getHomePageHtml 异常: ${e.javaClass.simpleName}")
             Result.failure(e)
         }
     }
@@ -562,6 +607,14 @@ class EamsApi(
         /** [v166] 首页里有这些字样之一，说明已登录。与 [accessHomePage] 的判据相同 */
         private val LOGIN_MARKERS = listOf("logout", "signOut", "courseTableForStd", "个人信息", "退出")
 
+        /** [v211] 统一认证登录页特征：优先于已登录判据，防登录页 JS 内含 logout/退出 导致误判 */
+        internal val CAS_LOGIN_PAGE_MARKERS = listOf(
+            "pwdEncryptSalt",
+            "authserver/login",
+            "casLoginForm",
+            "name=\"passwordText\""
+        )
+
         /** [v166] 教务「请不要过快点击」提示页里一定有的字样 */
         private const val TOO_FAST_MARKER = "过快"
 
@@ -575,12 +628,14 @@ class EamsApi(
         internal const val CONFIRM_ATTEMPTS = 3
 
         /**
-         * [v166] 判断取回的首页是哪一类。提示页优先判：它本身不含登录特征
+         * [v166] 判断取回的首页是哪一类。
+         * [v211] 先排除统一认证登录页（防登录页内含 logout 等字样被误判已登录），再判过快提示页，最后判已登录。
          *
          * @param html 取回的首页源码
          * @return 已登录、操作过快的提示页、其它
          */
         internal fun classifyHomePage(html: String): HomePageKind = when {
+            CAS_LOGIN_PAGE_MARKERS.any { html.contains(it) } -> HomePageKind.NotLoggedIn
             html.contains(TOO_FAST_MARKER) -> HomePageKind.TooFast
             LOGIN_MARKERS.any { html.contains(it) } -> HomePageKind.LoggedIn
             else -> HomePageKind.NotLoggedIn

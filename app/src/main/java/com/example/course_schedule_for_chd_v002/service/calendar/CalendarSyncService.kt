@@ -9,6 +9,8 @@ import android.provider.CalendarContract
 import android.util.Log
 import com.example.course_schedule_for_chd_v002.domain.model.Campus
 import com.example.course_schedule_for_chd_v002.domain.model.Course
+import com.example.course_schedule_for_chd_v002.domain.model.Exam
+import com.example.course_schedule_for_chd_v002.domain.model.ExamReminderSettings
 import com.example.course_schedule_for_chd_v002.domain.model.ReminderSettings
 import com.example.course_schedule_for_chd_v002.util.TimeUtils
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +65,9 @@ class CalendarSyncService(private val context: Context) {
 
         // 应用专用日历名称
         private const val CALENDAR_DISPLAY_NAME = "长安大学课程表"
+
+        /** [v210] 考试日历事件标题前缀（用于与课程事件隔离，互不误删） */
+        const val EXAM_TITLE_PREFIX = "【考试】"
 
         /**
          * [v98] 渭水校区上课时间配置
@@ -694,43 +699,131 @@ class CalendarSyncService(private val context: Context) {
     }
 
     /**
-     * [v119] 同步前清理旧事件：
-     * - 目标是自建本地日历 → 整清（旧版本事件无应用标记，日历本身就是本应用的）
-     * - 目标是账户日历（如 Google 主日历）→ 只删带本应用标记的事件；
-     *   同时整清自建本地日历（迁移场景：从本地日历切到账户日历后清掉旧库存）
+     * [v119] 同步前清理旧课程事件（[v210] 跳过 `【考试】` 前缀的考试事件，避免同步课表误删考试日程）：
+     * - 目标是自建本地日历 → 清课程事件（兼容无标记的旧版本事件）
+     * - 目标是账户日历（如 Google 主日历）→ 只删带本应用标记且非考试的事件；
+     *   同时清理自建本地日历的迁移残留
      */
     private fun deleteAppOwnedEvents(targetCalendarId: Long) {
         val localId = queryCalendarId()
+        val notExamClause = "(${CalendarContract.Events.TITLE} IS NULL OR ${CalendarContract.Events.TITLE} NOT LIKE ?)"
+        val examPrefixPattern = "$EXAM_TITLE_PREFIX%"
         try {
             if (localId != null && localId == targetCalendarId) {
-                // 目标就是自建本地日历：整清（兼容无标记的旧版本事件）
                 val count = contentResolver.delete(
                     CalendarContract.Events.CONTENT_URI,
-                    "${CalendarContract.Events.CALENDAR_ID} = ?",
-                    arrayOf(localId.toString())
+                    "${CalendarContract.Events.CALENDAR_ID} = ? AND $notExamClause",
+                    arrayOf(localId.toString(), examPrefixPattern)
                 )
-                Log.i(TAG, "[v119] 清理自建本地日历事件: $count 条")
+                Log.i(TAG, "[v119] 清理自建本地日历课程事件: $count 条")
             } else {
-                // 自建本地日历若存在（非当前目标），整清迁移残留
                 if (localId != null) {
                     val count = contentResolver.delete(
                         CalendarContract.Events.CONTENT_URI,
-                        "${CalendarContract.Events.CALENDAR_ID} = ?",
-                        arrayOf(localId.toString())
+                        "${CalendarContract.Events.CALENDAR_ID} = ? AND $notExamClause",
+                        arrayOf(localId.toString(), examPrefixPattern)
                     )
-                    Log.i(TAG, "[v119] 清理自建本地日历事件(迁移残留): $count 条")
+                    Log.i(TAG, "[v119] 清理自建本地日历课程事件(迁移残留): $count 条")
                 }
-                // 目标日历只删本应用标记的事件
                 val count = contentResolver.delete(
                     CalendarContract.Events.CONTENT_URI,
-                    "${CalendarContract.Events.CALENDAR_ID} = ? AND ${CalendarContract.Events.CUSTOM_APP_PACKAGE} = ?",
-                    arrayOf(targetCalendarId.toString(), context.packageName)
+                    "${CalendarContract.Events.CALENDAR_ID} = ? AND ${CalendarContract.Events.CUSTOM_APP_PACKAGE} = ? AND $notExamClause",
+                    arrayOf(targetCalendarId.toString(), context.packageName, examPrefixPattern)
                 )
-                Log.i(TAG, "[v119] 清理目标日历中本应用事件: $count 条")
+                Log.i(TAG, "[v119] 清理目标日历中本应用课程事件: $count 条")
             }
         } catch (e: Exception) {
             Log.e(TAG, "[v119] 清理旧事件失败", e)
         }
+    }
+
+    /**
+     * [v210] 把未结束的考试同步到系统日历（联动桌面日程小组件），并添加配置的提前提醒。
+     * 只清理带 `【考试】` 前缀且属于本应用的旧考试事件，绝不动课程或用户私人日程。
+     */
+    suspend fun syncExams(
+        exams: List<Exam>,
+        settings: ExamReminderSettings,
+        targetCalendarId: Long? = null
+    ): Int = withContext(Dispatchers.IO) {
+        val calendarId = targetCalendarId ?: getOrCreateCalendarId() ?: return@withContext -1
+        deleteAppExamEvents(calendarId)
+        val upcoming = exams.filterNot { it.isFinished() }
+        if (upcoming.isEmpty()) return@withContext 0
+
+        val timeZone = ZoneId.systemDefault()
+        var created = 0
+        for (exam in upcoming) {
+            val startMillis = exam.startDateTime.atZone(timeZone).toInstant().toEpochMilli()
+            val endMillis = exam.endDateTime.atZone(timeZone).toInstant().toEpochMilli()
+            val description = buildList {
+                if (exam.examType.isNotBlank()) add("类型：${exam.examType}")
+                if (exam.seatNumber.isNotBlank()) add("座位号：${exam.seatNumber}")
+                if (exam.note.isNotBlank()) add("备注：${exam.note}")
+            }.joinToString("\n")
+            val values = ContentValues().apply {
+                put(CalendarContract.Events.CALENDAR_ID, calendarId)
+                put(CalendarContract.Events.TITLE, "$EXAM_TITLE_PREFIX${exam.courseName}")
+                put(CalendarContract.Events.DESCRIPTION, description)
+                put(CalendarContract.Events.EVENT_LOCATION, exam.location)
+                put(CalendarContract.Events.DTSTART, startMillis)
+                put(CalendarContract.Events.DTEND, endMillis)
+                put(CalendarContract.Events.EVENT_TIMEZONE, timeZone.id)
+                put(CalendarContract.Events.HAS_ALARM, 1)
+                put(CalendarContract.Events.CUSTOM_APP_PACKAGE, context.packageName)
+            }
+            val eventId = runCatching {
+                contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
+                    ?.lastPathSegment?.toLongOrNull()
+            }.getOrNull() ?: continue
+            created++
+            settings.leadMinutes.sortedDescending().forEach { lead ->
+                if (lead in 0..10080) {
+                    runCatching {
+                        val rem = ContentValues().apply {
+                            put(CalendarContract.Reminders.EVENT_ID, eventId)
+                            put(CalendarContract.Reminders.MINUTES, lead)
+                            put(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
+                        }
+                        contentResolver.insert(CalendarContract.Reminders.CONTENT_URI, rem)
+                    }
+                }
+            }
+        }
+        Log.i(TAG, "[v210] 已同步考试到系统日历: $created 条")
+        created
+    }
+
+    /** [v210] 仅清理目标日历中带本应用标记与 `【考试】` 前缀的考试事件 */
+    suspend fun deleteAppExamEvents(targetCalendarId: Long? = null): Int = withContext(Dispatchers.IO) {
+        var total = 0
+        val examPrefixPattern = "$EXAM_TITLE_PREFIX%"
+        val localId = queryCalendarId()
+        runCatching {
+            if (localId != null && (targetCalendarId == null || localId == targetCalendarId)) {
+                total += contentResolver.delete(
+                    CalendarContract.Events.CONTENT_URI,
+                    "${CalendarContract.Events.CALENDAR_ID} = ? AND ${CalendarContract.Events.TITLE} LIKE ?",
+                    arrayOf(localId.toString(), examPrefixPattern)
+                )
+            }
+            if (targetCalendarId != null && targetCalendarId != localId) {
+                total += contentResolver.delete(
+                    CalendarContract.Events.CONTENT_URI,
+                    "${CalendarContract.Events.CALENDAR_ID} = ? AND ${CalendarContract.Events.CUSTOM_APP_PACKAGE} = ? AND ${CalendarContract.Events.TITLE} LIKE ?",
+                    arrayOf(targetCalendarId.toString(), context.packageName, examPrefixPattern)
+                )
+            } else if (targetCalendarId == null) {
+                total += contentResolver.delete(
+                    CalendarContract.Events.CONTENT_URI,
+                    "${CalendarContract.Events.CUSTOM_APP_PACKAGE} = ? AND ${CalendarContract.Events.TITLE} LIKE ?",
+                    arrayOf(context.packageName, examPrefixPattern)
+                )
+            }
+        }.onFailure {
+            Log.e(TAG, "[v210] 清理旧考试事件失败", it)
+        }
+        total
     }
 
     /**

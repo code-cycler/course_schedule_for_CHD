@@ -70,6 +70,7 @@ fun ScheduleSettingsScreen(
     semester: String,
     viewModel: ScheduleViewModel,
     onNavigateToSemester: (String) -> Unit,
+    onNavigateToWebLogin: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -355,6 +356,12 @@ fun ScheduleSettingsScreen(
                                 Text("清除账号", color = MaterialTheme.colorScheme.error)
                             }
                         }
+                    }
+                    TextButton(
+                        onClick = onNavigateToWebLogin,
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text("改用网页登录同步（兜底）")
                     }
                 }
             }

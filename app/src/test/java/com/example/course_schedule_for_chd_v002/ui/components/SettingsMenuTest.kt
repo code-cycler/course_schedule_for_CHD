@@ -9,9 +9,9 @@ import org.junit.Test
 class SettingsMenuTest {
 
     @Test
-    fun `stage S3 directory contains four fixed entries without onboarding`() {
+    fun `stage S3 directory contains five fixed entries without onboarding`() {
         assertEquals(
-            listOf("课表设置", "提醒与日历", "签到辅助", "数据"),
+            listOf("课表设置", "考试安排", "提醒与日历", "签到辅助", "数据"),
             settingsMenuEntries(includeOnboarding = false).map { it.label }
         )
     }
@@ -19,7 +19,7 @@ class SettingsMenuTest {
     @Test
     fun `stage S4 directory inserts onboarding between check-in assist and data`() {
         assertEquals(
-            listOf("课表设置", "提醒与日历", "签到辅助", "上手引导", "数据"),
+            listOf("课表设置", "考试安排", "提醒与日历", "签到辅助", "上手引导", "数据"),
             settingsMenuEntries(includeOnboarding = true).map { it.label }
         )
     }

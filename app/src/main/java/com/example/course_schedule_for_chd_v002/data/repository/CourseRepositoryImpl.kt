@@ -5,6 +5,7 @@ import com.example.course_schedule_for_chd_v002.data.local.database.entity.Cours
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
 import com.example.course_schedule_for_chd_v002.data.remote.api.EamsApi
 import com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager
+import com.example.course_schedule_for_chd_v002.data.remote.parser.EamsExamParser
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
 import com.example.course_schedule_for_chd_v002.data.remote.parser.TableStructureException
 import com.example.course_schedule_for_chd_v002.domain.merge.AdjacentNodeMerger
@@ -16,6 +17,7 @@ import com.example.course_schedule_for_chd_v002.domain.model.ScheduleView
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
 import com.example.course_schedule_for_chd_v002.domain.repository.CourseTableResponseClassifier
 import com.example.course_schedule_for_chd_v002.domain.repository.CourseTableResponseKind
+import com.example.course_schedule_for_chd_v002.domain.repository.HeadlessSyncResult
 import com.example.course_schedule_for_chd_v002.domain.repository.ICourseRepository
 import com.example.course_schedule_for_chd_v002.domain.repository.ReloginFailure
 import com.example.course_schedule_for_chd_v002.domain.repository.RemoteCourses
@@ -450,6 +452,128 @@ class CourseRepositoryImpl(
         }
         // [v189] 取班级课表，合并之后返回。登录已过期原样交给 withRelogin
         return mergeClassTable(entities, semester, remoteId)
+    }
+
+    /**
+     * [v210] 纯接口全链路同步当前学期（不经过网页控件）。
+     *
+     * 仅在内存 Cookie 缺失时才尝试从网页控件回补，避免旧的网页登录态覆盖刚验证通过的新会话。
+     * 首页若触发「请不要过快点击」，自动等待一次后重试。
+     * 解析到非空课程才覆盖该学期本地数据，避免空页面误清空课表。
+     */
+    override suspend fun syncCurrentSemesterHeadless(): Result<HeadlessSyncResult> {
+        var relogined = false
+        return try {
+            if (!cookieManager.hasSessionCookie()) {
+                runCatching { cookieManager.syncFromWebView(Constants.EamsUrls.HOME_PAGE) }
+            }
+            withRelogin(onRelogined = { relogined = true }) {
+                syncCurrentSemesterHeadlessOnce(relogined)
+            }.map { it.copy(relogined = relogined) }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun syncCurrentSemesterHeadlessOnce(reloginedSoFar: Boolean): Result<HeadlessSyncResult> {
+        var homeHtml = eamsApi.getHomePageHtml().getOrElse { return Result.failure(it) }
+        if (EamsApi.classifyHomePage(homeHtml) == EamsApi.HomePageKind.TooFast) {
+            classTableDelay()
+            homeHtml = eamsApi.getHomePageHtml().getOrElse { return Result.failure(it) }
+        }
+        val homeKind = EamsApi.classifyHomePage(homeHtml)
+        if (homeKind != EamsApi.HomePageKind.LoggedIn) {
+            return Result.failure(SessionExpiredException())
+        }
+        // [v211] 教务首页有时把教学周放在 AJAX 欢迎片段里，先看首页再看 home!welcome.action，
+        // 仍取不到时回退本地/推断学期，避免教学周卡片缺席导致整次同步中止
+        var detectedWeekInfo = htmlParser.parseCurrentWeek(homeHtml)
+        if (detectedWeekInfo == null) {
+            val welcomeHtml = eamsApi.getHomeWelcomeHtml().getOrNull()
+            if (welcomeHtml != null) {
+                if (EamsApi.classifyHomePage(welcomeHtml) == EamsApi.HomePageKind.NotLoggedIn &&
+                    EamsApi.CAS_LOGIN_PAGE_MARKERS.any { welcomeHtml.contains(it) }
+                ) {
+                    return Result.failure(SessionExpiredException())
+                }
+                detectedWeekInfo = htmlParser.parseCurrentWeek(welcomeHtml)
+            }
+        }
+        val weekDetectedFromRemote = detectedWeekInfo != null
+        val (realSemester, currentWeek) = detectedWeekInfo ?: run {
+            val storedSemester = userPreferences.currentSemester.first().takeIf { it.isNotBlank() }
+            val today = java.time.LocalDate.now()
+            val fallbackSemester = storedSemester
+                ?: com.example.course_schedule_for_chd_v002.ui.screens.schedule.inferCurrentSemester(
+                    today.year, today.monthValue, today.dayOfMonth
+                )
+            val fallbackWeek = userPreferences.getSemesterStartDateOnce()
+                ?.let { TimeUtils.calculateCurrentWeek(it) }
+                ?: userPreferences.getCurrentWeekOnce().coerceAtLeast(1)
+            AppLogger.w(REPO_TAG, "[v211] 未从首页/欢迎片段解析出教学周，回退使用学期=$fallbackSemester，周次=$fallbackWeek")
+            fallbackSemester to fallbackWeek
+        }
+
+        // 访问入口页刷新培养层次与班级课表编号，同时让教务会话认得学生
+        refreshCourseTableEntryValues()
+
+        val remoteId = resolveRemoteSemesterIdOnce(realSemester).getOrElse { return Result.failure(it) }
+        val tableHtml = eamsApi.getCourseTableHtml(remoteId, null).getOrElse { return Result.failure(it) }
+        val entities = htmlParser.parse(tableHtml, realSemester)
+        if (entities.isEmpty()) {
+            return if (looksLikeLoginPage(tableHtml)) {
+                Result.failure(SessionExpiredException())
+            } else {
+                Result.failure(Exception("教务课表未返回课程数据"))
+            }
+        }
+
+        withContext(ioDispatcher) { HtmlCache.save(realSemester, tableHtml) }
+        val (merged, classTableFetched) = mergeClassTable(entities, realSemester, remoteId)
+            .getOrElse { return Result.failure(it) }
+        courseDao.deleteBySemester(realSemester)
+        courseDao.insertAll(merged)
+        val courses = merged.map { it.toDomainModel() }
+        precomputeAndCacheConflicts(courses, realSemester)
+        AppLogger.i(REPO_TAG, "[v210] 纯接口同步完成：学期=$realSemester，第${currentWeek}周，共${courses.size}条，班级表=$classTableFetched，远程周次=$weekDetectedFromRemote")
+        return Result.success(
+            HeadlessSyncResult(
+                semester = realSemester,
+                currentWeek = currentWeek,
+                courseCount = courses.size,
+                classTableFetched = classTableFetched,
+                relogined = reloginedSoFar,
+                weekDetectedFromRemote = weekDetectedFromRemote
+            )
+        )
+    }
+
+    /**
+     * [v211] 纯接口抓取全部批次考试安排并解析（基于 2026-12-28 真机实测结构）。
+     */
+    override suspend fun fetchRemoteExams(semester: String): Result<EamsExamParser.ParseResult> {
+        return try {
+            if (!cookieManager.hasSessionCookie()) {
+                runCatching { cookieManager.syncFromWebView(Constants.EamsUrls.HOME_PAGE) }
+            }
+            withRelogin { fetchRemoteExamsOnce(semester) }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun fetchRemoteExamsOnce(semester: String): Result<EamsExamParser.ParseResult> {
+        val html = eamsApi.getExamTableHtml("0").getOrElse { return Result.failure(it) }
+        if (EamsExamParser.looksLikeLoginPage(html)) {
+            return Result.failure(SessionExpiredException())
+        }
+        val parsed = EamsExamParser.parse(html, semester)
+        if (parsed.totalRows == 0 && !html.contains("gridtable")) {
+            // 非表格页面通常是会话过期提示或频控
+            if (html.contains("过快")) return Result.failure(Exception("操作过快，请稍后再试"))
+            return Result.failure(SessionExpiredException())
+        }
+        return Result.success(parsed)
     }
 
     /**

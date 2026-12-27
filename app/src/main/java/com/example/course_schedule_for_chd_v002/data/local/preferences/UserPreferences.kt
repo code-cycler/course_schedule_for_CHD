@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.course_schedule_for_chd_v002.domain.model.CheckInAssistSettings
+import com.example.course_schedule_for_chd_v002.domain.model.ExamReminderSettings
 import com.example.course_schedule_for_chd_v002.domain.model.OnboardingTrigger
 import com.example.course_schedule_for_chd_v002.domain.model.ReminderSettings
 import com.example.course_schedule_for_chd_v002.data.local.security.CredentialPreferences
@@ -53,6 +54,8 @@ class UserPreferences(
 
         // [课程提醒] 提醒设置
         private val KEY_REMINDER_SETTINGS = stringPreferencesKey("reminder_settings")
+        // [v210] 考前提醒设置
+        private val KEY_EXAM_REMINDER_SETTINGS = stringPreferencesKey("exam_reminder_settings")
         // [v205] 手机自带时钟闹钟添加记录（指纹用于打开应用检查未添加或课表变化）
         private val KEY_SYSTEM_CLOCK_ALARM_SIGNATURE = stringPreferencesKey("morning_alarm_clock_signature")
         private val KEY_SYSTEM_CLOCK_ALARM_ADDED_AT = longPreferencesKey("morning_alarm_clock_added_at")
@@ -914,6 +917,21 @@ class UserPreferences(
         context.dataStore.edit { preferences ->
             preferences[KEY_SYSTEM_CLOCK_ALARM_SIGNATURE] = signature
             preferences[KEY_SYSTEM_CLOCK_ALARM_ADDED_AT] = addedAt
+        }
+    }
+
+    /** [v210] 考前提醒设置 Flow */
+    val examReminderSettings: Flow<ExamReminderSettings> = context.dataStore.data.map { preferences ->
+        ExamReminderSettings.fromJson(preferences[KEY_EXAM_REMINDER_SETTINGS])
+    }
+
+    /** [v210] 一次性读取考前提醒设置 */
+    suspend fun getExamReminderSettingsOnce(): ExamReminderSettings = examReminderSettings.first()
+
+    /** [v210] 保存考前提醒设置 */
+    suspend fun saveExamReminderSettings(settings: ExamReminderSettings) {
+        context.dataStore.edit { preferences ->
+            preferences[KEY_EXAM_REMINDER_SETTINGS] = settings.toJson()
         }
     }
 

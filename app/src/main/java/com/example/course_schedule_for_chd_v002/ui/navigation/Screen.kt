@@ -50,6 +50,9 @@ sealed class Screen(val route: String) {
     /** [v195] 课表设置页（dual-table-drawer-onboarding 契约层 §2.7，构建层 S3） */
     object ScheduleSettings : Screen("schedule_settings")
 
+    /** [v210] 考试安排页（探测 / 手动维护 / 考前提醒 / 日历与时钟联动） */
+    object Exams : Screen("exams")
+
     /** [v196] 提醒与日历页（契约层 §2.7，构建层 S3） */
     object RemindersAndCalendar : Screen("reminders_calendar")
 

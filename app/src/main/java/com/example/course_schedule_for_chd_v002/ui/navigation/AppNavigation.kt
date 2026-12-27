@@ -29,6 +29,7 @@ import com.example.course_schedule_for_chd_v002.ui.components.CrashReportDialog
 import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.ManualScreen
 import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.TronClassConnectScreen
+import com.example.course_schedule_for_chd_v002.ui.screens.exam.ExamScreen
 import com.example.course_schedule_for_chd_v002.util.LogExporter
 import com.example.course_schedule_for_chd_v002.util.LogExporter.CrashLogSummary
 import com.example.course_schedule_for_chd_v002.ui.screens.login.CredentialPromptDialog
@@ -103,6 +104,12 @@ fun AppNavigation(
         navController.navigate(Screen.TronClassConnect.route) { launchSingleTop = true }
         onTargetConsumed()
     }
+    // [v210] 目标页首帧跳转：考前提醒通知直达考试安排页
+    if (targetScreen == MainActivity.TARGET_EXAMS) LaunchedEffect(targetScreen) {
+        AppLogger.i(TAG, "[NAV] 目标页导航：考试安排页")
+        navController.navigate(Screen.Exams.route) { launchSingleTop = true }
+        onTargetConsumed()
+    }
 
     // 崩溃报告弹窗
     if (showCrashDialog) {
@@ -174,21 +181,35 @@ fun AppNavigation(
         // [v114] 签到辅助界面
         composable(Screen.CheckInAssist.route) {
             CheckInAssistScreen(
-                onBack = { navController.popBackStack() },
-                onNavigateToConnect = { navController.navigate(Screen.TronClassConnect.route) },
+                onBack = { navController.safePopBack(Screen.CheckInAssist.route) },
+                onNavigateToConnect = {
+                    navController.navigate(Screen.TronClassConnect.route) { launchSingleTop = true }
+                },
                 // [v152] E5 分区 3 使用手册入口
-                onNavigateToManual = { navController.navigate(Screen.Manual.route) }
+                onNavigateToManual = {
+                    navController.navigate(Screen.Manual.route) { launchSingleTop = true }
+                }
             )
         }
 
         // [v152] E5 使用手册屏（静态分节列表，不进 UiState）
         composable(Screen.Manual.route) {
-            ManualScreen(onBack = { navController.popBackStack() })
+            ManualScreen(onBack = { navController.safePopBack(Screen.Manual.route) })
         }
 
         // [v129] B5 畅课连接页（登录捕获 token 供轮询）
         composable(Screen.TronClassConnect.route) {
-            TronClassConnectScreen(onBack = { navController.popBackStack() })
+            TronClassConnectScreen(onBack = { navController.safePopBack(Screen.TronClassConnect.route) })
+        }
+
+        // [v210] 考试安排页
+        composable(Screen.Exams.route) {
+            ExamScreen(
+                onBack = { navController.safePopBack(Screen.Exams.route) },
+                onNavigateToLogin = {
+                    navController.navigate(Screen.Login.route) { launchSingleTop = true }
+                }
+            )
         }
 
         // 登录界面
@@ -281,19 +302,22 @@ fun AppNavigation(
                     }
                 },
                 onNavigateToCheckInAssist = {
-                    navController.navigate(Screen.CheckInAssist.route)
+                    navController.navigate(Screen.CheckInAssist.route) { launchSingleTop = true }
                 },
                 onNavigateToScheduleSettings = {
-                    navController.navigate(Screen.ScheduleSettings.route)
+                    navController.navigate(Screen.ScheduleSettings.route) { launchSingleTop = true }
+                },
+                onNavigateToExams = {
+                    navController.navigate(Screen.Exams.route) { launchSingleTop = true }
                 },
                 onNavigateToRemindersCalendar = {
-                    navController.navigate(Screen.RemindersAndCalendar.route)
+                    navController.navigate(Screen.RemindersAndCalendar.route) { launchSingleTop = true }
                 },
                 onNavigateToDataSettings = {
-                    navController.navigate(Screen.DataSettings.route)
+                    navController.navigate(Screen.DataSettings.route) { launchSingleTop = true }
                 },
                 onNavigateToOnboarding = {
-                    navController.navigate(Screen.Onboarding.createRoute(isReview = true))
+                    navController.navigate(Screen.Onboarding.createRoute(isReview = true)) { launchSingleTop = true }
                 }
             )
         }
@@ -313,7 +337,7 @@ fun AppNavigation(
                 isReview = isReview,
                 onFinish = {
                     if (isReview) {
-                        navController.popBackStack()
+                        navController.safePopBack(Screen.Onboarding.route)
                     } else {
                         scope.launch {
                             userPreferences.markAsNotFirstLaunch()
@@ -346,10 +370,13 @@ fun AppNavigation(
                             popUpTo(Screen.Schedule.route) { inclusive = true }
                         }
                     },
-                    onBack = { navController.popBackStack() }
+                    onNavigateToWebLogin = {
+                        navController.navigate(Screen.Login.route) { launchSingleTop = true }
+                    },
+                    onBack = { navController.safePopBack(Screen.ScheduleSettings.route) }
                 )
             } else {
-                LaunchedEffect(Unit) { navController.popBackStack() }
+                LaunchedEffect(Unit) { navController.safePopBackOrGoRoot(Screen.ScheduleSettings.route) }
             }
         }
 
@@ -366,10 +393,10 @@ fun AppNavigation(
                 )
                 RemindersCalendarScreen(
                     viewModel = scheduleViewModel,
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.safePopBack(Screen.RemindersAndCalendar.route) }
                 )
             } else {
-                LaunchedEffect(Unit) { navController.popBackStack() }
+                LaunchedEffect(Unit) { navController.safePopBackOrGoRoot(Screen.RemindersAndCalendar.route) }
             }
         }
 
@@ -387,11 +414,38 @@ fun AppNavigation(
                 DataSettingsScreen(
                     semester = semester,
                     viewModel = scheduleViewModel,
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.safePopBack(Screen.DataSettings.route) }
                 )
             } else {
-                LaunchedEffect(Unit) { navController.popBackStack() }
+                LaunchedEffect(Unit) { navController.safePopBackOrGoRoot(Screen.DataSettings.route) }
             }
+        }
+    }
+}
+
+/**
+ * [v212] 安全返回：仅当当前位于预期路由且存在上一页时才弹出，
+ * 防止连点返回或在退出动画期间把底部根页面（Schedule）弹空导致黑屏。
+ */
+internal fun shouldSafePop(
+    currentRoute: String?,
+    expectedRoute: String,
+    hasPreviousEntry: Boolean
+): Boolean = currentRoute == expectedRoute && hasPreviousEntry
+
+private fun NavHostController.safePopBack(expectedRoute: String) {
+    if (shouldSafePop(currentDestination?.route, expectedRoute, previousBackStackEntry != null)) {
+        popBackStack()
+    }
+}
+
+private fun NavHostController.safePopBackOrGoRoot(expectedRoute: String) {
+    if (shouldSafePop(currentDestination?.route, expectedRoute, previousBackStackEntry != null)) {
+        popBackStack()
+    } else {
+        navigate(Screen.ScheduleRoot.route) {
+            popUpTo(0) { inclusive = true }
+            launchSingleTop = true
         }
     }
 }

@@ -398,7 +398,12 @@ class LoginViewModelTest {
             viewModel.onCredentialSubmitted(fakeUsername, fakePassword)
 
             assertEquals(
-                CredentialPrompt.Input(username = fakeUsername, validating = false, message = LoginViewModel.MESSAGE_NOT_VERIFIED),
+                CredentialPrompt.Input(
+                    username = fakeUsername,
+                    validating = false,
+                    message = LoginViewModel.MESSAGE_NOT_VERIFIED,
+                    showWebViewFallback = true
+                ),
                 prompt()
             )
         }
@@ -416,7 +421,12 @@ class LoginViewModelTest {
         viewModel.onCredentialSubmitted(fakeUsername, fakePassword)
 
         assertEquals(
-            CredentialPrompt.Input(username = fakeUsername, validating = false, message = LoginViewModel.MESSAGE_SAVE_FAILED),
+            CredentialPrompt.Input(
+                username = fakeUsername,
+                validating = false,
+                message = LoginViewModel.MESSAGE_SAVE_FAILED,
+                showWebViewFallback = true
+            ),
             prompt()
         )
     }

@@ -37,6 +37,9 @@ class MainActivity : ComponentActivity() {
         /** [v178] 目标页：畅课连接页 */
         const val TARGET_TRONCLASS_CONNECT = "tronclass_connect"
 
+        /** [v210] 目标页：考试安排页 */
+        const val TARGET_EXAMS = "exams"
+
         /**
          * [v183] 目标页意图的启动标志。应用已经在运行时，只带新任务的意图会被系统丢掉（任务原样切回前台），
          * 真机上点失效提醒到不了连接页就是这个原因。加上这两个标志：主界面在栈里就把它提到栈顶，并把新意图交给它

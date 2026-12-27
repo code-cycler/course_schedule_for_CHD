@@ -1,12 +1,15 @@
 package com.example.course_schedule_for_chd_v002.di
 
+import com.example.course_schedule_for_chd_v002.data.local.exam.ExamStore
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
 import com.example.course_schedule_for_chd_v002.data.local.security.CredentialStore
 import com.example.course_schedule_for_chd_v002.data.local.security.LoginStateWriteBack
 import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore
+import com.example.course_schedule_for_chd_v002.data.remote.api.ExamPageProbe
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
 import com.example.course_schedule_for_chd_v002.data.repository.CheckInLocationRepositoryImpl
 import com.example.course_schedule_for_chd_v002.data.repository.CourseRepositoryImpl
+import com.example.course_schedule_for_chd_v002.data.repository.HeadlessFullSyncCoordinator
 import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginEnrollment
 import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginCoordinator
 import com.example.course_schedule_for_chd_v002.service.checkin.TronClassExpiryAlerter
@@ -34,6 +37,7 @@ import com.example.course_schedule_for_chd_v002.service.checkin.NlsHealthMonitor
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassPoller
 import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.CheckInAssistViewModel
 import com.example.course_schedule_for_chd_v002.ui.screens.checkinassist.TronClassConnectViewModel
+import com.example.course_schedule_for_chd_v002.ui.screens.exam.ExamViewModel
 import com.example.course_schedule_for_chd_v002.ui.screens.login.LoginViewModel
 import com.example.course_schedule_for_chd_v002.ui.screens.schedule.ScheduleViewModel
 import org.koin.android.ext.koin.androidContext
@@ -170,6 +174,19 @@ val appModule = module {
         )
     }
 
+    // [v210] 考试私有 JSON 存储与真机只读探测器（零 Room 迁移）
+    single {
+        ExamStore(file = java.io.File(java.io.File(androidContext().filesDir, ExamStore.DIR_NAME), ExamStore.FILE_NAME))
+    }
+    single {
+        ExamPageProbe(
+            client = get(),
+            cookieManager = get(),
+            reloginCoordinator = get(),
+            outputDir = java.io.File(androidContext().filesDir, ExamPageProbe.DIR_NAME)
+        )
+    }
+
     // [v202] 保存统一认证账密后自动连接畅课（应用级协程，页面返回不中断）
     single {
         val reconnector = get<TronClassReconnector>()
@@ -182,6 +199,34 @@ val appModule = module {
     val alarmRescheduleScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
     )
+
+    // [v210] 纯接口全链路同步协调器（课表 + 时间线 + 回写 Cookie + 重排闹钟 + 同步考试 + 畅课自动连接）
+    single {
+        val appContext = androidContext()
+        val repo = get<ICourseRepository>()
+        val prefs = get<UserPreferences>()
+        val reconnector = get<TronClassReconnector>()
+        val examStore = get<ExamStore>()
+        HeadlessFullSyncCoordinator(
+            repository = repo,
+            userPreferences = prefs,
+            writeBack = get(),
+            reconnectTronClass = { reconnector.reconnect() },
+            examStore = examStore,
+            onExamsUpdated = {
+                alarmRescheduleScope.launch {
+                    com.example.course_schedule_for_chd_v002.service.exam.ExamReminderScheduler
+                        .rescheduleAll(appContext, examStore.getAll(), prefs.getExamReminderSettingsOnce())
+                }
+            },
+            onScheduleUpdated = {
+                alarmRescheduleScope.launch {
+                    com.example.course_schedule_for_chd_v002.service.alarm.MorningAlarmScheduler
+                        .rescheduleFromLocal(appContext, repo, prefs)
+                }
+            }
+        )
+    }
 
     // ViewModels
     viewModel {
@@ -209,13 +254,15 @@ val appModule = module {
     single<TicketExchange> {
         TronClassTicketClient(
             tronClassBaseUrl = { get<UserPreferences>().tronClassBaseUrl.firstOrNull() },
-            // 主线程读网页控件里统一认证域的登录态，按会请求到的路径读（构建层 S3c 换票客户端第 4 条）
+            // [v210] 优先从内存 OkHttp CookieManager 读统一认证域登录态（全程可不碰网页控件）；缺失时才回退网页控件
             readCasCookies = {
-                withContext(Dispatchers.Main) {
-                    android.webkit.CookieManager.getInstance()
-                        .getCookie(TronClassTicketClient.CAS_LOGIN_URL)
-                        ?.takeIf { it.isNotBlank() }
-                }
+                get<com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager>()
+                    .getCookieHeaderForHost(TronClassTicketClient.CAS_HOST)
+                    ?: withContext(Dispatchers.Main) {
+                        android.webkit.CookieManager.getInstance()
+                            .getCookie(TronClassTicketClient.CAS_LOGIN_URL)
+                            ?.takeIf { it.isNotBlank() }
+                    }
             },
             // 身份服务域以组织查询为准（构建层 S3c 换票客户端第 3 条）。组织查询是阻塞调用，交给客户端的帮助函数：等满 5 秒就不再等
             lookupIdentityAddress = {
@@ -312,8 +359,22 @@ val appModule = module {
                     webCookie.flush()
                 }
             },
+            headlessSyncCoordinator = get(),
+            examStore = get(),
             defaultDispatcher = get(named("default")),
             ioDispatcher = get(named("io"))
+        )
+    }
+
+    // [v210] 考试安排 ViewModel
+    viewModel {
+        ExamViewModel(
+            appContext = androidContext(),
+            repository = get(),
+            examStore = get(),
+            userPreferences = get(),
+            examPageProbe = get(),
+            calendarSyncService = get()
         )
     }
 

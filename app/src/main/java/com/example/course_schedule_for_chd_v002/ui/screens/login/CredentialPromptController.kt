@@ -75,6 +75,14 @@ class CredentialPromptController(
         scope.launch { leave() }
     }
 
+    /** [v210] 临时收起告知或未在校验中的输入框（不记「已问」，供「暂时用网页登录」使用） */
+    fun dismissTemporarily() {
+        val current = _prompt.value
+        if (current is CredentialPrompt.None) return
+        if (current is CredentialPrompt.Input && current.validating) return
+        scope.launch { leave() }
+    }
+
     /**
      * 提交学号与密码：真实登录校验一次，成功才保存并开启
      * 密码只在这个调用里经过一次，不存成状态，也不进日志
@@ -87,17 +95,22 @@ class CredentialPromptController(
 
         _prompt.value = CredentialPrompt.Input(username = name, validating = true)
         scope.launch {
-            val message = when (val result = enrollment.saveWithValidation(name, password)) {
+            val result = enrollment.saveWithValidation(name, password)
+            val (message, showFallback) = when (result) {
                 SilentReloginEnrollment.SaveResult.Saved -> {
                     onSaved()
                     leave()
                     return@launch
                 }
-                SilentReloginEnrollment.SaveResult.WrongPassword -> MESSAGE_WRONG_PASSWORD
-                is SilentReloginEnrollment.SaveResult.NotVerified -> MESSAGE_NOT_VERIFIED
-                SilentReloginEnrollment.SaveResult.SaveFailed -> MESSAGE_SAVE_FAILED
+                SilentReloginEnrollment.SaveResult.WrongPassword -> MESSAGE_WRONG_PASSWORD to false
+                is SilentReloginEnrollment.SaveResult.NotVerified -> MESSAGE_NOT_VERIFIED to true
+                SilentReloginEnrollment.SaveResult.SaveFailed -> MESSAGE_SAVE_FAILED to true
             }
-            _prompt.value = CredentialPrompt.Input(username = name, message = message)
+            _prompt.value = CredentialPrompt.Input(
+                username = name,
+                message = message,
+                showWebViewFallback = showFallback
+            )
         }
     }
 

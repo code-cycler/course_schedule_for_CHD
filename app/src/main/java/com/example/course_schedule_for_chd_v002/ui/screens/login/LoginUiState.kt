@@ -21,7 +21,8 @@ sealed interface CredentialPrompt {
     data class Input(
         val username: String,
         val validating: Boolean = false,
-        val message: String? = null
+        val message: String? = null,
+        val showWebViewFallback: Boolean = false
     ) : CredentialPrompt
 }
 

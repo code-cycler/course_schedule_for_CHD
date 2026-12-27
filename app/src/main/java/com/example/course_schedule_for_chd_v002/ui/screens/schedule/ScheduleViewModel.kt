@@ -2,12 +2,14 @@ package com.example.course_schedule_for_chd_v002.ui.screens.schedule
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.course_schedule_for_chd_v002.data.local.exam.ExamStore
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
 import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore
 import com.example.course_schedule_for_chd_v002.data.local.trace.toTraceReason
 import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.Reason
 import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.SyncResult
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
+import com.example.course_schedule_for_chd_v002.data.repository.HeadlessFullSyncCoordinator
 import com.example.course_schedule_for_chd_v002.data.repository.SilentReloginEnrollment
 import com.example.course_schedule_for_chd_v002.domain.merge.ArrangementFingerprint
 import com.example.course_schedule_for_chd_v002.domain.merge.ScheduleViewFilter
@@ -59,6 +61,8 @@ class ScheduleViewModel(
     private val onUnifiedAuthSaved: () -> Unit = {},
     private val onMorningAlarmChanged: () -> Unit = {},
     private val onClearSessionSideEffects: () -> Unit = {},
+    private val headlessSyncCoordinator: HeadlessFullSyncCoordinator? = null,
+    private val examStore: ExamStore? = null,
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
@@ -115,15 +119,35 @@ class ScheduleViewModel(
      */
     private var reloginBannerDismissedFor: String? = null
 
-    /** [v177] 设置里打开开关时走的告知与输入框。学号预填上次保存过的；[v202] 保存成功后顺手自动连畅课并立即检查一次课表 */
+    /** [v210] 是否已在本进程内检查过首次进入应用申请账密 */
+    private var startupAccountPromptChecked = false
+
+    /** [v210] 是否正在走启动申请账密的告知文案 */
+    private val _isStartupCredentialPrompt = MutableStateFlow(false)
+    val isStartupCredentialPrompt: StateFlow<Boolean> = _isStartupCredentialPrompt.asStateFlow()
+
+    /** [v210] 同步成功后的可选跳转学期回调（仅本次同步） */
+    private var pendingNavigateToSemester: ((String) -> Unit)? = null
+
+    /** [v177] 设置里打开开关或启动申请时走的告知与输入框；[v210] 保存成功后优先走纯接口全链路同步 */
     val credentialPrompt = CredentialPromptController(
         enrollment = enrollment,
         scope = viewModelScope,
         prefill = { userPreferences.getSilentReloginUsernameOnce() },
         onSaved = {
-            _accountMessage.value = "学校账号已保存，正在自动连接畅课并检查课表"
-            onUnifiedAuthSaved()
-            checkForUpdatesSilently(force = true)
+            _isStartupCredentialPrompt.value = false
+            val coordinator = headlessSyncCoordinator
+            if (coordinator != null) {
+                _accountMessage.value = "学校账号已保存，正在自动同步课表并连接畅课"
+                syncHeadlessNow(onNavigateToSemester = pendingNavigateToSemester)
+            } else {
+                _accountMessage.value = "学校账号已保存，正在自动连接畅课并检查课表"
+                onUnifiedAuthSaved()
+                checkForUpdatesSilently(force = true)
+            }
+        },
+        onLeft = {
+            _isStartupCredentialPrompt.value = false
         },
     )
 
@@ -187,6 +211,7 @@ class ScheduleViewModel(
             loadSilentSyncEnabled()
             observeSilentRelogin()
             observeClassTableAvailability()
+            observeExams()
             refreshMorningAlarmPreview()
         } catch (e: Exception) {
             AppLogger.e("ScheduleViewModel", "[v37] 初始化失败: ${e.message}", e)
@@ -248,7 +273,93 @@ class ScheduleViewModel(
 
     /** [v209] 新增学校账号：先展示告知再输入验证 */
     fun addSchoolAccount() {
+        _isStartupCredentialPrompt.value = false
         credentialPrompt.showNotice()
+    }
+
+    /** [v210] 监听私有 JSON 考试列表，供顶部倒计时卡与网格时间刻度映射实时更新 */
+    private fun observeExams() {
+        val store = examStore ?: return
+        viewModelScope.launch {
+            val initial = store.getAll()
+            _uiState.update { state ->
+                val expandedMax = com.example.course_schedule_for_chd_v002.ui.components.ExamGridMapper
+                    .maxWeekIncludingExams(state.maxWeeks, initial, state.semesterStartDate, Constants.Schedule.MAX_WEEKS)
+                state.copy(exams = initial, maxWeeks = expandedMax)
+            }
+            store.examsFlow.collect { list ->
+                _uiState.update { state ->
+                    val expandedMax = com.example.course_schedule_for_chd_v002.ui.components.ExamGridMapper
+                        .maxWeekIncludingExams(state.maxWeeks, list, state.semesterStartDate, Constants.Schedule.MAX_WEEKS)
+                    state.copy(exams = list, maxWeeks = expandedMax)
+                }
+            }
+        }
+    }
+
+    /**
+     * [v210] 首次进入应用主界面时主动申请本地存储学校账密：
+     * 仅在未开启、无密文、且用户未明确拒绝过时弹一次。
+     */
+    fun checkStartupAccountPrompt(onNavigateToSemester: ((String) -> Unit)? = null) {
+        if (startupAccountPromptChecked) return
+        startupAccountPromptChecked = true
+        pendingNavigateToSemester = onNavigateToSemester
+        viewModelScope.launch {
+            val enabled = userPreferences.getSilentReloginEnabledOnce()
+            val hasCipher = !userPreferences.getPasswordCipher().isNullOrBlank()
+            val asked = userPreferences.getSilentReloginAskedOnce()
+            if (!enabled && !hasCipher && !asked) {
+                _isStartupCredentialPrompt.value = true
+                credentialPrompt.showNotice()
+            }
+        }
+    }
+
+    /** [v210] 暂不保存并切去网页登录时收起告知/输入框（不标记「已问」） */
+    fun dismissCredentialPromptForWebView() {
+        _isStartupCredentialPrompt.value = false
+        credentialPrompt.dismissTemporarily()
+    }
+
+    /** [v210] 纯接口全链路同步（不打开浏览器）：课表 + 班级课表 + 时间线 + 闹钟 + 畅课 */
+    fun syncHeadlessNow(onNavigateToSemester: ((String) -> Unit)? = null) {
+        val coordinator = headlessSyncCoordinator ?: return
+        if (_uiState.value.isHeadlessSyncing) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isHeadlessSyncing = true, headlessSyncFallbackMessage = null) }
+            when (val outcome = coordinator.syncNow()) {
+                is HeadlessFullSyncCoordinator.Outcome.Success -> {
+                    val tronTip = if (outcome.tronClassConnected) "畅课已连接" else "畅课待稍后连接"
+                    val examTip = if (outcome.examCount > 0) "，${outcome.examCount} 场考试" else ""
+                    val classTip = if (outcome.classTableFetched) "" else "（班级课表暂未取到）"
+                    _accountMessage.value = "已同步 ${outcome.courseCount} 门课程$examTip，$tronTip$classTip"
+                    _uiState.update { it.copy(isHeadlessSyncing = false) }
+                    refreshMorningAlarmPreview()
+                    if (outcome.displaySemester.isNotBlank() && outcome.displaySemester != semester && onNavigateToSemester != null) {
+                        onNavigateToSemester(outcome.displaySemester)
+                    } else {
+                        reload()
+                    }
+                }
+                is HeadlessFullSyncCoordinator.Outcome.NeedWebViewFallback -> {
+                    _uiState.update {
+                        it.copy(
+                            isHeadlessSyncing = false,
+                            headlessSyncFallbackMessage = outcome.userMessage
+                        )
+                    }
+                }
+                is HeadlessFullSyncCoordinator.Outcome.Failed -> {
+                    _uiState.update { it.copy(isHeadlessSyncing = false) }
+                    _accountMessage.value = outcome.userMessage
+                }
+            }
+        }
+    }
+
+    fun consumeHeadlessFallbackMessage() {
+        _uiState.update { it.copy(headlessSyncFallbackMessage = null) }
     }
 
     /** [v209] 修改账密或换账号：直达输入框并预填学号；取消或验证失败不破坏原已保存的账密 */
@@ -500,14 +611,17 @@ class ScheduleViewModel(
             val allSemesters = repository.getAllSemesters()
 
             val mergedMaxWeek = findMaxWeekWithCourse(mergedCourses)
-            val maxWeek = findMaxWeekWithCourse(courses)
-            AppLogger.i("CHD_CurrentWeek", "[Step2] 最大周数: $maxWeek")
+            val baseMaxWeek = findMaxWeekWithCourse(courses)
+            AppLogger.i("CHD_CurrentWeek", "[Step2] 课程最大周数: $baseMaxWeek")
 
             val currentSemester = repository.getCurrentSemester()
             val isCurrentSemester = semester == currentSemester
             // [v113] semesterStartDate 是全局单值（当前学期的）；非当前学期忽略，避免表头日期错
             val semesterStartDate = if (isCurrentSemester) userPreferences.getSemesterStartDateOnce() else null
             val lastParsedWeek = if (isCurrentSemester) userPreferences.getLastParsedWeekOnce() else null
+            val currentExams = _uiState.value.exams
+            val maxWeek = com.example.course_schedule_for_chd_v002.ui.components.ExamGridMapper
+                .maxWeekIncludingExams(baseMaxWeek, currentExams, semesterStartDate, Constants.Schedule.MAX_WEEKS)
             AppLogger.i("CHD_CurrentWeek", "[Step3] 学期开始日期: $semesterStartDate, 上次解析周次: $lastParsedWeek, 当前学期=$isCurrentSemester (本=$semester 存=$currentSemester)")
 
             val actualCurrentWeek = when {
@@ -593,6 +707,7 @@ class ScheduleViewModel(
                     actualCurrentWeek = actualCurrentWeek,
                     todayDayOfWeek = todayDayOfWeek,
                     weekStartDate = weekStartDate,
+                    semesterStartDate = semesterStartDate.orEmpty(),
                     waterCourseNames = waterCourses,
                     skippedFingerprints = skippedFingerprints,
                     allSemesters = allSemesters,
@@ -770,6 +885,7 @@ class ScheduleViewModel(
                     actualCurrentWeek = actualCurrentWeek,
                     todayDayOfWeek = todayDayOfWeek,
                     weekStartDate = weekStartDate,
+                    semesterStartDate = semesterStartDate.orEmpty(),
                     currentWeek = if (shouldUpdateDisplayWeek) actualCurrentWeek else currentState.currentWeek
                 )
             }

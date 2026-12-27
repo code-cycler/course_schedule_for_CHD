@@ -112,7 +112,11 @@ class CredentialPromptControllerTest {
         controller.onSubmitted(USERNAME, PASSWORD)
 
         assertEquals(
-            CredentialPrompt.Input(username = USERNAME, message = CredentialPromptController.MESSAGE_NOT_VERIFIED),
+            CredentialPrompt.Input(
+                username = USERNAME,
+                message = CredentialPromptController.MESSAGE_NOT_VERIFIED,
+                showWebViewFallback = true
+            ),
             controller.prompt.value
         )
         assertTrue(events.isEmpty())
@@ -170,6 +174,18 @@ class CredentialPromptControllerTest {
         )
         coVerify(exactly = 2) { enrollment.saveWithValidation(USERNAME, PASSWORD) }
         assertEquals(listOf("saved", "left"), events)
+    }
+
+    @Test
+    fun `dismissTemporarily closes notice without marking asked`() = runTest {
+        val controller = controller()
+        controller.showNotice()
+
+        controller.dismissTemporarily()
+
+        assertEquals(CredentialPrompt.None, controller.prompt.value)
+        coVerify(exactly = 0) { enrollment.decline() }
+        assertEquals(listOf("left"), events)
     }
 
     @Test

@@ -55,7 +55,15 @@ data class ScheduleUiState(
     val actualCurrentWeek: Int? = null,
     val todayDayOfWeek: DayOfWeek? = null,
     val weekStartDate: java.time.LocalDate? = null,
+    val semesterStartDate: String = "",
     val waterCourseNames: Set<String> = emptySet(),
+
+    // [v210] 纯接口全链路同步状态
+    val isHeadlessSyncing: Boolean = false,
+    val headlessSyncFallbackMessage: String? = null,
+
+    // [v210] 考试列表（用于顶部倒计时卡与课表网格按时间刻度映射）
+    val exams: List<com.example.course_schedule_for_chd_v002.domain.model.Exam> = emptyList(),
 
     // [切换学期] 本地已存的所有学期（供学期选择器列出）
     val allSemesters: List<String> = emptyList(),

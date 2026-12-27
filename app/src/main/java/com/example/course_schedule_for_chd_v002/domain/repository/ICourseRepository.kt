@@ -1,5 +1,6 @@
 package com.example.course_schedule_for_chd_v002.domain.repository
 
+import com.example.course_schedule_for_chd_v002.data.remote.parser.EamsExamParser
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.ScheduleView
 import com.example.course_schedule_for_chd_v002.domain.model.SemesterOption
@@ -103,6 +104,18 @@ interface ICourseRepository {
      * 班级来源的记录是本地原有的，结果里带「没取到」
      */
     suspend fun fetchRemoteCoursesOnly(semester: String): Result<RemoteCourses>
+
+    /**
+     * [v210] 纯接口全链路同步当前学期课表（跳过网页控件）：
+     * 首页拿学期与周次 → 刷入口页参数 → 抓学生课表与班级课表 → 合并入库 → 预计算冲突。
+     * 遇登录过期会自动交静默重登重试一次；仍需人工处理（验证码/密码错/改版）时返回 [SessionExpiredException]。
+     */
+    suspend fun syncCurrentSemesterHeadless(): Result<HeadlessSyncResult> =
+        Result.failure(UnsupportedOperationException("当前仓库实现未支持纯接口同步"))
+
+    /** [v211] 纯接口抓取当前学期全部批次考试安排（遇登录过期自动静默重登重试一次） */
+    suspend fun fetchRemoteExams(semester: String = ""): Result<EamsExamParser.ParseResult> =
+        Result.failure(UnsupportedOperationException("当前仓库实现未支持考试抓取"))
 
     /**
      * [v189] 这次同步班级课表没取到的学期（本地学期标识）。

@@ -46,6 +46,9 @@ import com.example.course_schedule_for_chd_v002.domain.model.Campus
 import com.example.course_schedule_for_chd_v002.domain.model.Course
 import com.example.course_schedule_for_chd_v002.domain.model.DayOfWeek
 import com.example.course_schedule_for_chd_v002.domain.model.ScheduleView
+import com.example.course_schedule_for_chd_v002.service.exam.ExamReminderScheduler
+import com.example.course_schedule_for_chd_v002.ui.components.ExamCountdownCard
+import com.example.course_schedule_for_chd_v002.ui.components.ExamGridMapper
 import com.example.course_schedule_for_chd_v002.ui.components.ScheduleGrid
 import com.example.course_schedule_for_chd_v002.ui.components.ScheduleSkeleton
 import com.example.course_schedule_for_chd_v002.ui.components.WeekSelector
@@ -93,12 +96,17 @@ fun ScheduleScreen(
     onNavigateToLogin: () -> Unit,
     onNavigateToCheckInAssist: () -> Unit = {},
     onNavigateToScheduleSettings: () -> Unit = {},
+    onNavigateToExams: () -> Unit = {},
     onNavigateToRemindersCalendar: () -> Unit = {},
     onNavigateToDataSettings: () -> Unit = {},
     onNavigateToOnboarding: () -> Unit = {},
     viewModel: ScheduleViewModel = koinViewModel { parametersOf(semester) }
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val accountSummary by viewModel.accountSummary.collectAsStateWithLifecycle()
+    val accountMessage by viewModel.accountMessage.collectAsStateWithLifecycle()
+    val credentialPrompt by viewModel.credentialPrompt.prompt.collectAsStateWithLifecycle()
+    val isStartupCredentialPrompt by viewModel.isStartupCredentialPrompt.collectAsStateWithLifecycle()
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -167,10 +175,18 @@ fun ScheduleScreen(
         }
     }
 
-    // 每次进入屏幕时重新加载数据
+    // 每次进入屏幕时重新加载数据；[v210] 若尚未保存统一账号且未拒绝过，主动申请一次
     LaunchedEffect(Unit) {
         AppLogger.d("ScheduleScreen", "LaunchedEffect 触发，调用 reload()")
         viewModel.reload()
+        viewModel.checkStartupAccountPrompt(onNavigateToSemester = onNavigateToSemester)
+    }
+
+    LaunchedEffect(accountMessage) {
+        accountMessage?.let { msg ->
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            viewModel.consumeAccountMessage()
+        }
     }
 
     // 监听生命周期
@@ -208,6 +224,10 @@ fun ScheduleScreen(
             scope.launch { drawerState.close() }
             onNavigateToScheduleSettings()
         },
+        onExamsClick = {
+            scope.launch { drawerState.close() }
+            onNavigateToExams()
+        },
         onRemindersCalendarClick = {
             scope.launch { drawerState.close() }
             onNavigateToRemindersCalendar()
@@ -242,13 +262,17 @@ fun ScheduleScreen(
                         Column {
                             Text(
                                 text = uiState.getTitleText(),
-                                style = MaterialTheme.typography.titleMedium
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             uiState.getSubtitleText()?.let { subtitle ->
                                 Text(
                                     text = subtitle,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -290,17 +314,32 @@ fun ScheduleScreen(
                             }
                         }
 
-                        // 同步按钮
+                        // 同步按钮：[v210] 已保存账号时走纯接口全链路同步（免浏览器），否则打开网页登录
                         TextButton(
-                            onClick = openLoginForSync
+                            onClick = {
+                                if (accountSummary.isConfigured) {
+                                    viewModel.cancelSilentUpdate()
+                                    viewModel.syncHeadlessNow(onNavigateToSemester = onNavigateToSemester)
+                                } else {
+                                    openLoginForSync()
+                                }
+                            },
+                            enabled = !uiState.isHeadlessSyncing
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            if (uiState.isHeadlessSyncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(stringResource(R.string.sync))
+                            Text(if (uiState.isHeadlessSyncing) "同步中" else stringResource(R.string.sync))
                         }
                     }
                 )
@@ -348,13 +387,34 @@ fun ScheduleScreen(
                     )
                 }
 
+                // [v210] 顶部醒目考试倒计时卡片（最近一场未结束考试；临考 7 天内高亮，24 小时内可一键设闹钟）
+                ExamCountdownCard(
+                    exams = uiState.exams,
+                    onOpenExams = onNavigateToExams,
+                    onSetClockAlarm = { exam ->
+                        val intent = ExamReminderScheduler.buildOneTimeClockIntent(exam, advanceMinutes = 60)
+                        if (intent == null) {
+                            Toast.makeText(context, "距离闹钟时间超过 24 小时或已过", Toast.LENGTH_SHORT).show()
+                        } else {
+                            runCatching { context.startActivity(intent) }.onFailure {
+                                Toast.makeText(context, "未找到可用的手机时钟应用", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                )
+
                 var isWeekendExpanded by remember { mutableStateOf(false) }
                 // [v124][C1] 用户手动切换过周末展开后，切周不再强制重置其选择
                 var weekendUserToggled by remember { mutableStateOf(false) }
 
                 val displayCourses = uiState.displayCourses
-                val hasSaturdayCourses = displayCourses.any { it.dayOfWeek == DayOfWeek.SATURDAY }
-                val hasSundayCourses = displayCourses.any { it.dayOfWeek == DayOfWeek.SUNDAY }
+                val currentWeekExams = remember(uiState.exams, uiState.weekStartDate) {
+                    ExamGridMapper.filterExamsForWeek(uiState.exams, uiState.weekStartDate)
+                }
+                val hasSaturdayCourses = displayCourses.any { it.dayOfWeek == DayOfWeek.SATURDAY } ||
+                    currentWeekExams.any { it.examDate.dayOfWeek.value == DayOfWeek.SATURDAY.value }
+                val hasSundayCourses = displayCourses.any { it.dayOfWeek == DayOfWeek.SUNDAY } ||
+                    currentWeekExams.any { it.examDate.dayOfWeek.value == DayOfWeek.SUNDAY.value }
                 val hasWeekendCourses = hasSaturdayCourses || hasSundayCourses
 
                 // 仅在用户未手动干预时跟随本周课况自动展开/折叠（原实现切周即重置手动状态）
@@ -527,7 +587,7 @@ fun ScheduleScreen(
                     ScheduleSkeleton()
                 }
                 // Empty state
-                else if (uiState.courses.isEmpty()) {
+                else if (uiState.courses.isEmpty() && uiState.exams.isEmpty()) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
@@ -607,8 +667,18 @@ fun ScheduleScreen(
                     ) { page ->
                         val week = page + 1
                         val weekCourses = uiState.coursesByWeek[week] ?: emptyList()
+                        val pageWeekStartDate = remember(uiState.semesterStartDate, week) {
+                            if (uiState.semesterStartDate.isNotBlank()) {
+                                TimeUtils.calculateWeekStartDate(uiState.semesterStartDate, week)
+                            } else {
+                                null
+                            }
+                        }
+                        val pageWeekExams = remember(uiState.exams, pageWeekStartDate) {
+                            ExamGridMapper.filterExamsForWeek(uiState.exams, pageWeekStartDate)
+                        }
 
-                        if (weekCourses.isEmpty()) {
+                        if (weekCourses.isEmpty() && pageWeekExams.isEmpty()) {
                             Box(
                                 modifier = Modifier.fillMaxSize(),
                                 contentAlignment = Alignment.Center
@@ -638,7 +708,9 @@ fun ScheduleScreen(
                                 campus = uiState.campus,
                                 todayDayOfWeek = uiState.todayDayOfWeek,
                                 isCurrentWeek = week == uiState.actualCurrentWeek,
-                                weekStartDate = uiState.weekStartDate,
+                                weekStartDate = pageWeekStartDate,
+                                exams = uiState.exams,
+                                onExamClick = { onNavigateToExams() },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -661,6 +733,38 @@ fun ScheduleScreen(
             }
         }
     }  // SettingsDrawer end
+
+    // [v210] 启动时主动申请本地保存学校统一账号（可同意输入、暂不保存或改用网页登录）
+    CredentialPromptDialog(
+        prompt = credentialPrompt,
+        onAgree = viewModel.credentialPrompt::onNoticeAgreed,
+        onDecline = viewModel.credentialPrompt::onNoticeDeclined,
+        onClose = viewModel.credentialPrompt::onInputClosed,
+        onSubmit = viewModel.credentialPrompt::onSubmitted,
+        isStartupPrompt = isStartupCredentialPrompt,
+        onFallbackWebView = {
+            viewModel.dismissCredentialPromptForWebView()
+            openLoginForSync()
+        }
+    )
+
+    // [v210] 纯接口同步遇验证码 / 密码错 / 登录页改版时，提供一键改用网页登录兜底
+    uiState.headlessSyncFallbackMessage?.let { fallbackMsg ->
+        AlertDialog(
+            onDismissRequest = { viewModel.consumeHeadlessFallbackMessage() },
+            title = { Text("需要完成网页验证") },
+            text = { Text(fallbackMsg) },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.consumeHeadlessFallbackMessage()
+                    openLoginForSync()
+                }) { Text("打开网页登录") }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.consumeHeadlessFallbackMessage() }) { Text("取消") }
+            }
+        )
+    }
 
     // 课程详情弹窗
     uiState.selectedCourse?.let { course ->

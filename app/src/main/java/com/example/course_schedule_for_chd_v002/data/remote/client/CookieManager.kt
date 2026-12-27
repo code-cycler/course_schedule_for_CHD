@@ -89,6 +89,16 @@ class CookieManager : CookieJar {
     }
 
     /**
+     * [v210] 把指定域名未过期的 Cookie 拼成请求头字符串（供畅课换票优先读内存 Cookie，免依赖网页控件）。
+     * 返回值可能含登录凭据，严禁写入日志。
+     */
+    fun getCookieHeaderForHost(host: String): String? {
+        return getCookiesForHost(host)
+            .takeIf { it.isNotEmpty() }
+            ?.joinToString("; ") { "${it.name}=${it.value}" }
+    }
+
+    /**
      * 从 Android WebView CookieManager 同步 Cookie 到 OkHttp
      * 在 WebView 登录成功后调用
      *
