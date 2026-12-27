@@ -14,9 +14,12 @@ import com.example.course_schedule_for_chd_v002.domain.model.CheckInAssistSettin
 import com.example.course_schedule_for_chd_v002.domain.model.OnboardingTrigger
 import com.example.course_schedule_for_chd_v002.domain.model.ReminderSettings
 import com.example.course_schedule_for_chd_v002.data.local.security.CredentialPreferences
+import com.example.course_schedule_for_chd_v002.data.local.security.TronClassTokenStorage
+import com.example.course_schedule_for_chd_v002.data.local.security.TronClassTokenVault
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import com.example.course_schedule_for_chd_v002.util.LocationMemoryMigrator
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -27,7 +30,10 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
  * 用户偏好设置管理
  * 使用 DataStore 存储用户登录状态和基本信息
  */
-class UserPreferences(private val context: Context) : CredentialPreferences {
+class UserPreferences(
+    private val context: Context,
+    private val tronClassTokenVault: TronClassTokenVault = TronClassTokenVault()
+) : CredentialPreferences {
 
     companion object {
         private val KEY_IS_LOGGED_IN = booleanPreferencesKey("is_logged_in")
@@ -67,7 +73,9 @@ class UserPreferences(private val context: Context) : CredentialPreferences {
         // [v126] 畅课通知原文记录（环形缓冲，全量含未命中关键字）
         private val KEY_TRONCLASS_NOTIFICATION_LOG = stringPreferencesKey("checkin_tronclass_notification_log")
         // [v129] B5 轮询通道：畅课连接（token/域名/连接时间）与轮询开关
+        // [v202] 畅课登录态改存系统密钥库 AES/GCM 密文；旧键仅用于一次性自动迁移与清理
         private val KEY_TRONCLASS_TOKEN = stringPreferencesKey("checkin_tronclass_token")
+        private val KEY_TRONCLASS_TOKEN_CIPHER = stringPreferencesKey("checkin_tronclass_token_cipher")
         private val KEY_TRONCLASS_BASE_URL = stringPreferencesKey("checkin_tronclass_base_url")
         private val KEY_TRONCLASS_CONNECTED_AT = longPreferencesKey("checkin_tronclass_connected_at")
         private val KEY_POLLING_ENABLED = booleanPreferencesKey("checkin_polling_enabled")
@@ -1099,26 +1107,66 @@ class UserPreferences(private val context: Context) : CredentialPreferences {
             )
         }
 
-    /** [v129] 畅课连接状态（token 等同畅课登录态，仅本机 DataStore 存储，不上传） */
-    val tronClassToken: Flow<String?> = context.dataStore.data.map { it[KEY_TRONCLASS_TOKEN] }
+    private val tronClassTokenStorage = object : TronClassTokenStorage {
+        override suspend fun readCipherAndLegacy(): Pair<String?, String?> =
+            context.dataStore.data.map { it[KEY_TRONCLASS_TOKEN_CIPHER] to it[KEY_TRONCLASS_TOKEN] }.first()
+
+        override suspend fun writeCipherAndClearLegacy(cipher: String) {
+            context.dataStore.edit { preferences ->
+                preferences[KEY_TRONCLASS_TOKEN_CIPHER] = cipher
+                preferences.remove(KEY_TRONCLASS_TOKEN)
+            }
+        }
+
+        override suspend fun clearBoth() {
+            context.dataStore.edit { preferences ->
+                preferences.remove(KEY_TRONCLASS_TOKEN_CIPHER)
+                preferences.remove(KEY_TRONCLASS_TOKEN)
+            }
+        }
+
+        override suspend fun clearLegacyOnly() {
+            context.dataStore.edit { preferences ->
+                preferences.remove(KEY_TRONCLASS_TOKEN)
+            }
+        }
+    }
+
+    /**
+     * [v129] 畅课连接状态（仅本机存储，不上传）
+     * [v202] 改由系统密钥库 AES/GCM 加密保存；若仍留有旧版明文，首次读取时自动迁移为密文并删明文。
+     * 先对密文键做去重，避免无关偏好变动触发重复解密。
+     */
+    val tronClassToken: Flow<String?> = context.dataStore.data
+        .map { it[KEY_TRONCLASS_TOKEN_CIPHER] to it[KEY_TRONCLASS_TOKEN] }
+        .distinctUntilChanged()
+        .map { (cipher, legacyPlain) ->
+            tronClassTokenVault.resolveToken(cipher, legacyPlain, tronClassTokenStorage)
+        }
     val tronClassBaseUrl: Flow<String?> = context.dataStore.data.map { it[KEY_TRONCLASS_BASE_URL] }
     val tronClassConnectedAt: Flow<Long> = context.dataStore.data.map { it[KEY_TRONCLASS_CONNECTED_AT] ?: 0L }
 
     /** [v129] 轮询通道开关（服务存活由 UI 与服务共同遵守：关即 stopSelf） */
     val pollingEnabled: Flow<Boolean> = context.dataStore.data.map { it[KEY_POLLING_ENABLED] ?: false }
 
-    /** [v129] 连接页捕获 token 后写入（baseUrl 为 WebView 实际加载的 origin） */
+    /**
+     * [v129] 连接页捕获登录态后写入（baseUrl 为实际访问地址）
+     * [v202] 先加密再落盘；加密失败会抛 [com.example.course_schedule_for_chd_v002.data.local.security.CredentialStoreException]，不写明文、不动旧值。
+     */
     suspend fun saveTronClassConnection(token: String, baseUrl: String) {
+        val cipher = tronClassTokenVault.encryptForSave(token)
         context.dataStore.edit { preferences ->
-            preferences[KEY_TRONCLASS_TOKEN] = token
+            preferences[KEY_TRONCLASS_TOKEN_CIPHER] = cipher
+            preferences.remove(KEY_TRONCLASS_TOKEN)
             preferences[KEY_TRONCLASS_BASE_URL] = baseUrl.trimEnd('/')
             preferences[KEY_TRONCLASS_CONNECTED_AT] = System.currentTimeMillis()
         }
     }
 
-    /** [v129] 断开畅课连接（清 token，轮询随之失效→服务自停） */
+    /** [v129] 断开畅课连接（同时清除密文与可能残留的旧明文，轮询随之失效） */
     suspend fun clearTronClassConnection() {
         context.dataStore.edit { preferences ->
+            preferences.remove(KEY_TRONCLASS_TOKEN_CIPHER)
             preferences.remove(KEY_TRONCLASS_TOKEN)
             preferences.remove(KEY_TRONCLASS_BASE_URL)
             preferences.remove(KEY_TRONCLASS_CONNECTED_AT)
@@ -1127,11 +1175,13 @@ class UserPreferences(private val context: Context) : CredentialPreferences {
 
     /**
      * [v168] 只清畅课凭据与连接时间，域名保留（构建层 S1 丁的调试维护动作用）。
+     * [v202] 同时清除密文与可能残留的旧明文。
      * 目的是造出「凭据已失效、域名还在」的现场，与隔一段时间后的真实情况一样。
      * 平时断开连接请用上面的 [clearTronClassConnection]。
      */
     suspend fun clearTronClassCredential() {
         context.dataStore.edit { preferences ->
+            preferences.remove(KEY_TRONCLASS_TOKEN_CIPHER)
             preferences.remove(KEY_TRONCLASS_TOKEN)
             preferences.remove(KEY_TRONCLASS_CONNECTED_AT)
         }

@@ -179,7 +179,7 @@ fun ScheduleSettingsScreen(
             HorizontalDivider()
             Spacer(modifier = Modifier.height(8.dp))
 
-            // 进 App 自动检查课表更新
+            // 打开应用时自动检查课表更新
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -189,12 +189,12 @@ fun ScheduleSettingsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "进 App 自动检查课表更新",
+                        text = "打开应用时自动检查课表",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "检测到变化时询问是否更新；需近期登录过教务系统后生效",
+                        text = "发现变化会先问你要不要更新；开启下方自动同步后长期生效",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -206,7 +206,7 @@ fun ScheduleSettingsScreen(
                 )
             }
 
-            // 登录过期后自动重新登录（行为不变：打开没存密码时弹告知与输入框，关闭即清除）
+            // 记住学校账号（教务与畅课共用，开启弹告知与输入框，关闭即清除）
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -216,12 +216,12 @@ fun ScheduleSettingsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "登录过期后自动重新登录",
+                        text = "记住学校账号（自动同步与连畅课）",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "保存教务密码后生效；关闭即清除",
+                        text = "教务和畅课共用同一账号，加密存在本机；关闭立即清除",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

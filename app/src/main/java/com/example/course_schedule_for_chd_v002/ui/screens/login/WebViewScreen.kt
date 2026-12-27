@@ -187,28 +187,28 @@ fun WebViewScreen(
                             )
                         } else if (loadError != null) {
                             Text(
-                                text = "[X] $loadError",
+                                text = "⚠ $loadError",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.error
                             )
                         } else if (tableReadFailed) {
                             Text(
-                                text = "[X] 课表读取失败，请重试",
+                                text = "⚠ 课表没读出来，请重试",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.error
                             )
                         } else if (isLoggedIn) {
                             Text(
-                                text = "[OK] 登录成功，正在获取课表...",
+                                text = "✓ 登录成功，正在获取课表…",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         } else {
                             Text(
-                                text = "[!] 请登录系统",
+                                text = "请用学校账号登录",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer

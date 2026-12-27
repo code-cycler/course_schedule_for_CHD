@@ -55,16 +55,16 @@ fun CredentialPromptDialog(
 }
 
 /** 告知的文案。契约层 §2.1 要求写明三件事：保存的是学号与密码；加密存在本机、不上传；用途与可随时关闭清除 */
-internal val CREDENTIAL_NOTICE_TITLE = "开启登录过期自动重登？"
-internal val CREDENTIAL_NOTICE_INTRO = "课表已同步。可以保存统一认证的学号与密码，以后登录过期时由应用自动重新登录。"
+internal val CREDENTIAL_NOTICE_TITLE = "记住学校统一账号？"
+internal val CREDENTIAL_NOTICE_INTRO = "课表已同步。学校教务和畅课共用同一套账号，记住后以后不用反复登录。"
 /** [v177] 从设置里打开开关时用的第一句：这里没有「课表已同步」可说 */
-internal val CREDENTIAL_NOTICE_INTRO_IN_SETTINGS = "打开这个开关，需要保存统一认证的学号与密码，以后登录过期时由应用自动重新登录。"
+internal val CREDENTIAL_NOTICE_INTRO_IN_SETTINGS = "打开后，学校教务和畅课会共用已记住的账号，自动同步课表并保持畅课连接。"
 internal val CREDENTIAL_NOTICE_POINTS = listOf(
-    "保存内容：统一认证的学号与密码。",
-    "存放方式：密码加密存在本机，不上传。",
-    "用途：登录过期后自动重登，也用于自动恢复畅课连接。可随时关闭并清除。"
+    "保存什么：学校统一认证的学号和密码。",
+    "怎么保存：密码和畅课登录状态都会加密存在本机，不上传到任何地方。",
+    "能做什么：登录过期后自动帮你重登，同步课表、连接畅课都更省心。随时可关闭并清除。"
 )
-internal val CREDENTIAL_NOTICE_OUTRO = "保存前会用这组学号与密码真实登录一次，验证通过才保存。"
+internal val CREDENTIAL_NOTICE_OUTRO = "保存前会真实登录一次验证，通过后才保存，并顺手帮你连接畅课。"
 
 /**
  * 告知。必须二选一：同意，或明确拒绝。点外面、按返回键都不算回答，下次登录成功会再问

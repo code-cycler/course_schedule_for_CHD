@@ -98,4 +98,57 @@ class TronClassConnectViewModelTest {
 
         coVerify(exactly = 0) { relauncher.onReconnected(any()) }
     }
+
+    @Test
+    fun `auto connect succeeds on entry when unified auth is saved and disconnected`() = runTest {
+        coEvery { prefs.tronClassToken } returns flowOf(null)
+        coEvery { prefs.tronClassBaseUrl } returns flowOf("https://course-online.example.invalid")
+        val vm = TronClassConnectViewModel(
+            prefs = prefs,
+            relauncher = relauncher,
+            selfTestPoll = { _, _ -> TronClassPollResult.NoActiveCheckIn },
+            hasSavedUnifiedAuth = { true },
+            autoReconnect = { com.example.course_schedule_for_chd_v002.service.checkin.reconnect.TronClassReconnector.Outcome.Success },
+        )
+
+        assertEquals(ConnectStage.Connected, vm.uiState.value.stage)
+        coVerify(exactly = 1) { relauncher.onReconnected(selfTestPassed = true) }
+    }
+
+    @Test
+    fun `auto connect failure falls back cleanly with plain Chinese hint`() = runTest {
+        coEvery { prefs.tronClassToken } returns flowOf(null)
+        val vm = TronClassConnectViewModel(
+            prefs = prefs,
+            relauncher = relauncher,
+            selfTestPoll = { _, _ -> TronClassPollResult.NoActiveCheckIn },
+            hasSavedUnifiedAuth = { true },
+            autoReconnect = {
+                com.example.course_schedule_for_chd_v002.service.checkin.reconnect.TronClassReconnector.Outcome.Failed(
+                    com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.ReconnectResult.OFFLINE
+                )
+            },
+            orgLookup = { null },
+        )
+
+        assertEquals(true, vm.uiState.value.canAutoConnect)
+        assertEquals("当前没有网络，联网后可再试，或在下方网页登录", vm.uiState.value.autoConnectMessage)
+        coVerify(exactly = 0) { relauncher.onReconnected(any()) }
+    }
+
+    @Test
+    fun `encryption failure on save surfaces friendly message without crashing`() = runTest {
+        coEvery { prefs.saveTronClassConnection(any(), any()) } throws
+            com.example.course_schedule_for_chd_v002.data.local.security.CredentialStoreException()
+        val vm = TronClassConnectViewModel(
+            prefs = prefs,
+            relauncher = relauncher,
+            selfTestPoll = { _, _ -> TronClassPollResult.NoActiveCheckIn },
+        )
+
+        vm.onTokenCaptured("FAKE_SIGNAL", "https://course-online.example.invalid/x")
+
+        assertEquals("无法安全保存畅课登录状态，请重试", vm.uiState.value.autoConnectMessage)
+        coVerify(exactly = 0) { relauncher.onReconnected(any()) }
+    }
 }

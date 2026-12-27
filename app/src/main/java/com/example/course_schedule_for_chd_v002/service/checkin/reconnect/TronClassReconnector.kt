@@ -166,7 +166,14 @@ class TronClassReconnector(
      */
     private suspend fun selfCheck(cookies: String?, startedAt: Long): Outcome {
         if (cookies.isNullOrBlank()) return finish(ReconnectResult.SELF_CHECK_FAILED, Reason.UNKNOWN, startedAt)
-        prefs.saveTronClassConnection(cookies, prefs.tronClassBaseUrl.first().orEmpty())
+        try {
+            prefs.saveTronClassConnection(cookies, prefs.tronClassBaseUrl.first().orEmpty())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger("畅课登录态未能安全保存（${e.javaClass.simpleName}）")
+            return finish(ReconnectResult.SELF_CHECK_FAILED, Reason.UNKNOWN, startedAt)
+        }
         val check = try {
             pollOnce()
         } catch (e: CancellationException) {
@@ -217,6 +224,6 @@ class TronClassReconnector(
         const val TOTAL_TIMEOUT_MS = 60_000L
 
         /** 重连成功时吐司的文案 */
-        const val TOAST_TEXT = "畅课已自动重连"
+        const val TOAST_TEXT = "畅课已自动连接"
     }
 }

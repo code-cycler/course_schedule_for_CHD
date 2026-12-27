@@ -56,6 +56,7 @@ class ScheduleViewModel(
     private val calendarSyncService: CalendarSyncService,
     private val traceStore: SyncTraceStore,
     private val enrollment: SilentReloginEnrollment,
+    private val onUnifiedAuthSaved: () -> Unit = {},
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
@@ -88,11 +89,15 @@ class ScheduleViewModel(
      */
     private var reloginBannerDismissedFor: String? = null
 
-    /** [v177] 设置里打开开关时走的告知与输入框。学号预填上次保存过的；流程结束什么都不做，开关自己变成开 */
+    /** [v177] 设置里打开开关时走的告知与输入框。学号预填上次保存过的；[v202] 保存成功后顺手自动连畅课并立即检查一次课表 */
     val credentialPrompt = CredentialPromptController(
         enrollment = enrollment,
         scope = viewModelScope,
         prefill = { userPreferences.getSilentReloginUsernameOnce() },
+        onSaved = {
+            onUnifiedAuthSaved()
+            checkForUpdatesSilently(force = true)
+        },
     )
 
     companion object {
@@ -232,10 +237,11 @@ class ScheduleViewModel(
     /**
      * [v125] 静默检查：ON_RESUME 触发（节流 15 分钟），拉取当前学期课表 diff；
      * 有差异 → HasUpdate（弹确认框，不自动入库）；无差异/失败 → 完全静默（ADR-0007）。
+     * [v202] force=true 用于保存统一认证账密后立即检查一次（跳过 15 分钟节流）。
      */
-    fun checkForUpdatesSilently() {
+    fun checkForUpdatesSilently(force: Boolean = false) {
         viewModelScope.launch {
-            if (!_silentSyncEnabled.value) return@launch
+            if (!force && !_silentSyncEnabled.value) return@launch
             if (_silentSyncState.value is SilentSyncState.Checking) return@launch
             // 已有差异待确认时不重复检查（差异框还在时不打挠）
             if (_silentSyncState.value is SilentSyncState.HasUpdate) return@launch
@@ -244,7 +250,7 @@ class ScheduleViewModel(
             if (semester != currentSemester) return@launch
             // 节流：距上次尝试 < 15 分钟直接返回；每次尝试（含失败）都更新时间戳，防失败后反复重试
             val now = System.currentTimeMillis()
-            if (now - userPreferences.getLastSilentSyncAtOnce() < SILENT_SYNC_THROTTLE_MS) return@launch
+            if (!force && now - userPreferences.getLastSilentSyncAtOnce() < SILENT_SYNC_THROTTLE_MS) return@launch
             userPreferences.saveLastSilentSyncAt(now)
 
             _silentSyncState.value = SilentSyncState.Checking

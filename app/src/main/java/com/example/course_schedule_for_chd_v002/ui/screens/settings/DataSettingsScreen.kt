@@ -154,7 +154,7 @@ fun DataSettingsScreen(
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "打包识别后课程(JSON)与课表数据(JSON，课程名与教师名已打码)，当前学期",
+                text = "打包导出当前学期的课表数据（课程名与老师姓名已隐藏）",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

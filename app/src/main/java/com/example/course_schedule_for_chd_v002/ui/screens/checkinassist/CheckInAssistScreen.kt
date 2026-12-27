@@ -479,15 +479,15 @@ fun CheckInAssistScreen(
 
             Spacer(Modifier.height(16.dp))
 
-            // ===== [v152] E5 分区 4 · 畅课连接与轮询（原「设置」+「轮询通道」合并，权限状态归并于此）=====
-            SectionHeader("畅课连接与轮询", "连接畅课、轮询与触发行为配置")
+            // ===== [v152] E5 分区 4 · 畅课连接与自动查签到 =====
+            SectionHeader("畅课连接与自动查签到", "连接畅课并设置在课期间自动检查")
             if (!state.tronClassConnected) {
                 OutlinedButton(
                     onClick = onNavigateToConnect,
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("连接畅课账号（轮询前置）") }
+                ) { Text("连接畅课账号") }
                 Text(
-                    "畅课通知被吞/文案不命中时的兜底通道：登录一次畅课，上课时段自动查询签到状态",
+                    "当收不到畅课通知时，上课期间会自动帮你查有没有签到",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -499,8 +499,8 @@ fun CheckInAssistScreen(
                 ) {
                     Text("畅课已连接")
                     Row {
-                        // [v136] C1：连接活性随时可验（token 失效/域名不可达不再等课时窗口才暴露）
-                        TextButton(onClick = viewModel::testTronClassConnection) { Text("测试连接") }
+                        // [v136] 连接状态随时可查
+                        TextButton(onClick = viewModel::testTronClassConnection) { Text("检查连接") }
                         TextButton(onClick = viewModel::disconnectTronClass) { Text("断开") }
                     }
                 }
@@ -517,12 +517,9 @@ fun CheckInAssistScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("课时有窗轮询畅课签到")
+                        Text("上课时自动查签到")
                         Text(
-                            // [v152] E5 真删过时文案「每 30 秒查一次」，对齐 v148 自适应两档
-                            // （TronClassPoller.adaptiveTickMs：常态 30s，检出进行中签到 15s）
-                            "课前 5 分钟至课后 10 分钟自动查询；常态约 30 秒一次，" +
-                                "检出进行中签到加密至 15 秒；无课时段不请求",
+                            "课前 5 分钟到课后 10 分钟自动检查（平时每 30 秒一次，发现签到每 15 秒一次，没课不查）",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -532,17 +529,16 @@ fun CheckInAssistScreen(
                         onCheckedChange = viewModel::setPollingEnabled
                     )
                 }
-                // [v139] C4 自动签到开关（GPS 雷达自动提交；依赖轮询通道发现签到）
+                // [v139] C4 自动签到开关
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("自动签到（GPS 雷达）")
+                        Text("自动签到（定位雷达）")
                         Text(
-                            "轮询发现 GPS 雷达签到后，用已保存位置自动提交（坐标转 GCJ-02，附匹配依据通知）；" +
-                                "蓝牙雷达、超出范围或位置不唯一时不盲试，改为提醒你手动处理",
+                            "发现定位雷达签到后，用已保存的教室位置自动完成签到；蓝牙签到、离得太远或位置拿不准时，会提醒你自己签",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -552,11 +548,11 @@ fun CheckInAssistScreen(
                         onCheckedChange = viewModel::setAutoSubmitEnabled
                     )
                 }
-                // [v138] C2 停滞警示条（grill Q6：窗内心跳缺失超两拍——服务死了可见可定位）
+                // [v138] C2 停滞警示条
                 if (state.pollingEnabled && state.pollingStalled) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "⚠ 课时窗口内轮询心跳缺失——服务可能已被系统终止，尝试重新开启轮询开关",
+                        "⚠ 上课期间自动检查停了，可能被系统关掉了，请重新开关一下",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -822,11 +818,11 @@ fun CheckInAssistScreen(
                         OutlinedButton(
                             onClick = viewModel::sendTestNotification,
                             modifier = Modifier.weight(1f)
-                        ) { Text("端到端测试通知") }
+                        ) { Text("发测试通知") }
                         OutlinedButton(
                             onClick = viewModel::verifyNlsBinding,
                             modifier = Modifier.weight(1f)
-                        ) { Text("验证监听绑定") }
+                        ) { Text("检查通知监听") }
                     }
                     Spacer(Modifier.height(8.dp))
                     // 模拟触发（E5 由页面主区迁入折叠区）
@@ -888,7 +884,7 @@ fun CheckInAssistScreen(
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("导出日志（含触发管线事件）") }
+                    ) { Text("导出运行日志") }
                     // [v168] 调试维护区：换票链探测与三个维护动作。两份源集各有一个同名函数，正式包那份是空的
                     DeveloperMaintenanceSection()
                 }

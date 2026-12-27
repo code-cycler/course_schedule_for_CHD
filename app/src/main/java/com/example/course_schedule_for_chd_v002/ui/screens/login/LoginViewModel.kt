@@ -48,12 +48,13 @@ private const val TAG = "LoginViewModel"
 class LoginViewModel(
     private val repository: ICourseRepository,
     private val userPreferences: UserPreferences,
-    private val enrollment: SilentReloginEnrollment
+    private val enrollment: SilentReloginEnrollment,
+    private val onUnifiedAuthSaved: () -> Unit = {}
 ) : ViewModel() {
 
     companion object {
         /** [v162] 采集结果给用户看的提示。文案固定，不含学号 */
-        internal const val MESSAGE_SAVED = "已开启：登录过期后自动重新登录"
+        internal const val MESSAGE_SAVED = "已记住学校账号，将自动保持登录并连接畅课"
         // [v177] 留在输入框里的三条提示搬到了共用的流程控制器，这里留名字给既有引用
         internal const val MESSAGE_WRONG_PASSWORD = CredentialPromptController.MESSAGE_WRONG_PASSWORD
         internal const val MESSAGE_NOT_VERIFIED = CredentialPromptController.MESSAGE_NOT_VERIFIED
@@ -78,7 +79,10 @@ class LoginViewModel(
         enrollment = enrollment,
         scope = viewModelScope,
         prefill = { userPreferences.studentId.first() },
-        onSaved = { _uiMessage.tryEmit(MESSAGE_SAVED) },
+        onSaved = {
+            _uiMessage.tryEmit(MESSAGE_SAVED)
+            onUnifiedAuthSaved()
+        },
         onLeft = { emitNavigateBack(fallbackSemester = "") },
     )
 

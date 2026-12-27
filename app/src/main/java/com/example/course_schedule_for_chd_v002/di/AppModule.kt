@@ -169,8 +169,24 @@ val appModule = module {
         )
     }
 
+    // [v202] 保存统一认证账密后自动连接畅课（应用级协程，页面返回不中断）
+    single {
+        val reconnector = get<TronClassReconnector>()
+        com.example.course_schedule_for_chd_v002.data.repository.UnifiedAuthAutoLinker(
+            reconnectTronClass = { reconnector.reconnect() }
+        )
+    }
+
     // ViewModels
-    viewModel { LoginViewModel(get(), get(), get()) }
+    viewModel {
+        val autoLinker = get<com.example.course_schedule_for_chd_v002.data.repository.UnifiedAuthAutoLinker>()
+        LoginViewModel(
+            repository = get(),
+            userPreferences = get(),
+            enrollment = get(),
+            onUnifiedAuthSaved = { autoLinker.onCredentialsSaved() },
+        )
+    }
     // [v178] 畅课登录失效提醒（同一次失效只发一次）
     single { TronClassExpiryAlerter(prefs = get()) }
     // [v180] 自动重连（构建层 S3c）：换票客户端、执行器、对静默重登的两个用法、有网判定
@@ -234,9 +250,21 @@ val appModule = module {
     // [v178] 重连闭环：连接页连接成功后拉起轮询、排保活、重置已提醒
     single { PollingRelauncher(appContext = androidContext(), prefs = get(), alerter = get()) }
 
-    // [v129] B5 畅课连接页
-    viewModel { TronClassConnectViewModel(get(), get()) }
+    // [v129] B5 畅课连接页；[v202] 接入已保存统一认证账密的自动连接
+    viewModel {
+        val prefs = get<UserPreferences>()
+        val reconnector = get<TronClassReconnector>()
+        TronClassConnectViewModel(
+            prefs = prefs,
+            relauncher = get(),
+            hasSavedUnifiedAuth = {
+                prefs.getSilentReloginEnabledOnce() && !prefs.getPasswordCipher().isNullOrBlank()
+            },
+            autoReconnect = { reconnector.reconnect() },
+        )
+    }
     viewModel { params ->
+        val autoLinker = get<com.example.course_schedule_for_chd_v002.data.repository.UnifiedAuthAutoLinker>()
         ScheduleViewModel(
             repository = get(),
             userPreferences = get(),
@@ -244,6 +272,7 @@ val appModule = module {
             calendarSyncService = get(),
             traceStore = get(),
             enrollment = get(),
+            onUnifiedAuthSaved = { autoLinker.onCredentialsSaved() },
             defaultDispatcher = get(named("default")),
             ioDispatcher = get(named("io"))
         )

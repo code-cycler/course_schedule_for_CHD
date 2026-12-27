@@ -248,7 +248,7 @@ class CheckInAssistViewModel(
             userPreferences.saveAutoSubmitEnabled(enabled)
             _uiState.update {
                 it.copy(
-                    message = if (enabled) "自动签到已开启：GPS 雷达签到将自动提交（蓝牙雷达仍会提醒手动处理）" else "自动签到已关闭"
+                    message = if (enabled) "自动签到已开启：定位雷达签到会自动提交，蓝牙签到会提醒你自己签" else "自动签到已关闭"
                 )
             }
         }
@@ -264,21 +264,21 @@ class CheckInAssistViewModel(
             if (enabled) {
                 val token = userPreferences.tronClassToken.firstOrNull().orEmpty()
                 if (token.isBlank()) {
-                    _uiState.update { it.copy(message = "请先连接畅课账号，再开启轮询") }
+                    _uiState.update { it.copy(message = "请先连接畅课账号，再开启上课时自动查签到") }
                     return@launch
                 }
                 val semester = courseRepository.getCurrentSemester()
                 val hasCourses = semester != null &&
                     courseRepository.getLocalSchedule(semester).isNotEmpty()
                 if (!hasCourses) {
-                    _uiState.update { it.copy(message = "当前学期无课表数据，轮询通道未启用") }
+                    _uiState.update { it.copy(message = "当前学期还没有课表，请先同步课表") }
                     return@launch
                 }
                 userPreferences.savePollingEnabled(true)
                 runCatching {
                     com.example.course_schedule_for_chd_v002.service.checkin.polling.PollingService.start(app)
                 }.onFailure {
-                    _uiState.update { it.copy(message = "轮询服务启动失败：${it.message}") }
+                    _uiState.update { it.copy(message = "自动查签到没能启动：${it.message}") }
                 }
                 runCatching {
                     com.example.course_schedule_for_chd_v002.service.checkin.polling.PollingKeepAlive.schedule(app)
@@ -312,7 +312,7 @@ class CheckInAssistViewModel(
      */
     fun testTronClassConnection() {
         viewModelScope.launch {
-            _uiState.update { it.copy(connectionTestResult = "正在测试连接…") }
+            _uiState.update { it.copy(connectionTestResult = "正在检查连接…") }
             val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { tronClassPoller.pollOnce() }.getOrElse {
                     com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassPollResult.NetworkError(

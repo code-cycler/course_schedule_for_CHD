@@ -269,8 +269,8 @@ class TronClassPollAuditTest {
 
     @Test
     fun `self test text five states`() {
-        assertTrue(TronClassPollResult.NoActiveCheckIn.selfTestText().contains("自检通过"))
-        assertTrue(TronClassPollResult.SessionExpired.selfTestText().contains("401/403"))
+        assertTrue(TronClassPollResult.NoActiveCheckIn.selfTestText().contains("连接正常"))
+        assertTrue(TronClassPollResult.SessionExpired.selfTestText().contains("登录已失效"))
         assertTrue(TronClassPollResult.NetworkError("boom").selfTestText().contains("boom"))
     }
 

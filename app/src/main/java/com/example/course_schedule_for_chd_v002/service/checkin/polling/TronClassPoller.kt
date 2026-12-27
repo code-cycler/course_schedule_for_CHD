@@ -229,13 +229,13 @@ class TronClassPoller(
     }
 }
 
-/** [v136] 自检/测试连接五态文案（C1：连接页自检与签到辅助页「测试连接」共用，文案单源） */
+/** [v136] 连接检查五态文案（[v202] 去除技术术语，改成直白中文） */
 fun TronClassPollResult.selfTestText(): String = when (this) {
-    is TronClassPollResult.NoActiveCheckIn -> "✅ 自检通过：连接正常，当前无进行中签到"
-    is TronClassPollResult.FoundCheckIn -> "✅ 自检通过：发现 ${rollcalls.size} 个进行中签到"
-    is TronClassPollResult.SessionExpired -> "⚠ token 无效（401/403）：请断开连接后重新登录"
-    is TronClassPollResult.NetworkError -> "⚠ 请求失败：${message.take(120)}"
-    is TronClassPollResult.ParseError -> "⚠ 响应结构异常（畅课可能改版）：${message.take(120)}"
+    is TronClassPollResult.NoActiveCheckIn -> "✅ 连接正常，当前没有进行中的签到"
+    is TronClassPollResult.FoundCheckIn -> "✅ 连接正常，发现 ${rollcalls.size} 个进行中的签到"
+    is TronClassPollResult.SessionExpired -> "⚠ 登录已失效，请断开后重新连接"
+    is TronClassPollResult.NetworkError -> "⚠ 暂时连不上畅课，请检查网络：${message.take(120)}"
+    is TronClassPollResult.ParseError -> "⚠ 畅课返回内容暂时无法识别，可能系统刚更新：${message.take(120)}"
 }
 
 /**

@@ -39,11 +39,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.example.course_schedule_for_chd_v002.data.local.preferences.UserPreferences
+import com.example.course_schedule_for_chd_v002.data.local.security.CredentialStoreException
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassOrgResolver
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassPoller
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.PollingRelauncher
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.TronClassPollResult
 import com.example.course_schedule_for_chd_v002.service.checkin.polling.selfTestText
+import com.example.course_schedule_for_chd_v002.service.checkin.reconnect.TronClassReconnector
+import com.example.course_schedule_for_chd_v002.data.local.trace.SyncTraceStore.ReconnectResult
 import com.example.course_schedule_for_chd_v002.util.AppLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -66,17 +69,27 @@ import okhttp3.OkHttpClient
 class TronClassConnectViewModel(
     private val prefs: UserPreferences,
     private val relauncher: PollingRelauncher,
-    /** [v178] 连接后的自检请求。平时用一次性的轮询器；单测换成不联网的替身 */
+    /** [v178] 连接后的检查请求。平时用一次性的轮询器；单测换成不联网的替身 */
     private val selfTestPoll: suspend (baseUrl: String, credential: String) -> TronClassPollResult =
         { baseUrl, credential ->
             withContext(Dispatchers.IO) { TronClassPoller(baseUrl = { baseUrl }, token = { credential }).pollOnce() }
         },
+    /** [v202] 是否已保存学校统一认证账号，有则进入本页优先自动连接畅课 */
+    private val hasSavedUnifiedAuth: (suspend () -> Boolean)? = null,
+    /** [v202] 复用自动重连链路，用已保存的学校账号直连畅课 */
+    private val autoReconnect: (suspend () -> TronClassReconnector.Outcome)? = null,
+    /** [v202] 学校畅课地址查询（默认联网，单测可换成替身避免泄露后台协程） */
+    private val orgLookup: suspend (String) -> TronClassOrgResolver.OrgInfo? = { keywords ->
+        withContext(Dispatchers.IO) {
+            runCatching { TronClassOrgResolver.resolve(OkHttpClient(), keywords) }.getOrNull()
+        }
+    },
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TronClassConnectUiState())
     val uiState: StateFlow<TronClassConnectUiState> = _uiState.asStateFlow()
 
-    /** 已保存的连接（回显用） */
+    /** 已保存的连接（回显用）；未连接且已保存学校账号时先尝试自动连接 */
     init {
         viewModelScope.launch {
             val token = prefs.tronClassToken.first()
@@ -86,27 +99,82 @@ class TronClassConnectViewModel(
                     stage = ConnectStage.Connected,
                     connectedAt = prefs.tronClassConnectedAt.first()
                 )
+            } else if (hasSavedUnifiedAuth?.invoke() == true && autoReconnect != null) {
+                autoConnectWithSavedAccount()
             } else {
                 resolveOrg()
             }
         }
     }
 
-    /** org 接口查 CHD 租户 apiUrl（失败可手输） */
-    fun resolveOrg(keywords: String = "长安大学") {
-        _uiState.value = _uiState.value.copy(stage = ConnectStage.ResolvingOrg)
+    /** [v202] 用已保存的学校统一认证账号自动连接畅课；失败则平滑回退网页登录 */
+    fun autoConnectWithSavedAccount() {
+        val reconnect = autoReconnect ?: run {
+            resolveOrg()
+            return
+        }
+        _uiState.value = _uiState.value.copy(
+            stage = ConnectStage.ResolvingOrg,
+            isAutoConnecting = true,
+            canAutoConnect = true,
+            autoConnectMessage = null
+        )
         viewModelScope.launch {
-            val org = withContext(Dispatchers.IO) {
-                runCatching { TronClassOrgResolver.resolve(OkHttpClient(), keywords) }.getOrNull()
+            when (val outcome = reconnect()) {
+                TronClassReconnector.Outcome.Success -> {
+                    _uiState.value = TronClassConnectUiState(
+                        baseUrl = prefs.tronClassBaseUrl.first().orEmpty(),
+                        stage = ConnectStage.Connected,
+                        connectedAt = prefs.tronClassConnectedAt.first(),
+                        selfTest = "✅ 已用保存的学校账号自动连接畅课",
+                        canAutoConnect = true,
+                        isAutoConnecting = false
+                    )
+                    relauncher.onReconnected(selfTestPassed = true)
+                }
+                is TronClassReconnector.Outcome.Failed -> {
+                    val hint = when (outcome.reason) {
+                        ReconnectResult.OFFLINE -> "当前没有网络，联网后可再试，或在下方网页登录"
+                        ReconnectResult.CAS_UNRECOVERABLE -> "可能需要输入验证码或重新确认密码，请在下方网页登录"
+                        else -> "自动连接没成功，可在下方网页登录畅课"
+                    }
+                    _uiState.value = _uiState.value.copy(
+                        isAutoConnecting = false,
+                        canAutoConnect = true,
+                        autoConnectMessage = hint
+                    )
+                    resolveOrg(keepAutoConnectState = true)
+                }
             }
+        }
+    }
+
+    /** org 接口查 CHD 租户 apiUrl（失败可手输） */
+    fun resolveOrg(keywords: String = "长安大学", keepAutoConnectState: Boolean = false) {
+        val prev = _uiState.value
+        _uiState.value = prev.copy(
+            stage = ConnectStage.ResolvingOrg,
+            canAutoConnect = if (keepAutoConnectState) prev.canAutoConnect else false,
+            autoConnectMessage = if (keepAutoConnectState) prev.autoConnectMessage else null,
+            isAutoConnecting = false
+        )
+        viewModelScope.launch {
+            val org = orgLookup(keywords)
+            val current = _uiState.value
             if (org?.apiUrl != null) {
                 _uiState.value = TronClassConnectUiState(
                     baseUrl = org.apiUrl!!,
                     stage = ConnectStage.WaitingLogin,
-                    orgName = org.orgName
+                    orgName = org.orgName,
+                    canAutoConnect = current.canAutoConnect,
+                    autoConnectMessage = current.autoConnectMessage
                 )
             } else {
-                _uiState.value = TronClassConnectUiState(stage = ConnectStage.ManualInput)
+                _uiState.value = TronClassConnectUiState(
+                    stage = ConnectStage.ManualInput,
+                    canAutoConnect = current.canAutoConnect,
+                    autoConnectMessage = current.autoConnectMessage
+                )
             }
         }
     }
@@ -133,13 +201,21 @@ class TronClassConnectViewModel(
                 android.webkit.CookieManager.getInstance().getCookie(origin)
             }.getOrNull()?.takeIf { it.isNotBlank() } ?: signalToken
             AppLogger.i(TAG, "[v137] 凭据就绪（来源=${if (cookieCredential !== signalToken) "CookieManager全串" else "信号值兜底"}，长度 ${cookieCredential.length}）")
-            prefs.saveTronClassConnection(cookieCredential, origin)
+            try {
+                prefs.saveTronClassConnection(cookieCredential, origin)
+            } catch (e: CredentialStoreException) {
+                AppLogger.w(TAG, "[v202] 保存畅课登录态加密失败")
+                _uiState.value = _uiState.value.copy(
+                    autoConnectMessage = "无法安全保存畅课登录状态，请重试"
+                )
+                return@launch
+            }
             AppLogger.i(TAG, "[v137] 落库完成")
             val base = _uiState.value.baseUrl.ifBlank { origin }
             _uiState.value = _uiState.value.copy(
                 stage = ConnectStage.Connected,
                 connectedAt = System.currentTimeMillis(),
-                selfTest = "正在测试连接…"
+                selfTest = "正在检查连接…"
             )
             // [v136] 捕获即自检：真实请求一次 rollcalls 端点，凭据是否可用即时可见
             val credential = cookieCredential
@@ -165,10 +241,10 @@ class TronClassConnectViewModel(
             val token = prefs.tronClassToken.first()
             val base = _uiState.value.baseUrl.ifBlank { prefs.tronClassBaseUrl.first().orEmpty() }
             if (token.isNullOrBlank()) {
-                _uiState.value = _uiState.value.copy(selfTest = "⚠ 无已保存 token，请重新登录")
+                _uiState.value = _uiState.value.copy(selfTest = "⚠ 还没有保存畅课登录状态，请重新连接")
                 return@launch
             }
-            _uiState.value = _uiState.value.copy(selfTest = "正在测试连接…")
+            _uiState.value = _uiState.value.copy(selfTest = "正在检查连接…")
             val result = selfTestPoll(base, token)
             AppLogger.i(TAG, "[v136] 手动自检: $result")
             _uiState.value = _uiState.value.copy(selfTest = result.selfTestText())
@@ -192,8 +268,14 @@ data class TronClassConnectUiState(
     val stage: ConnectStage = ConnectStage.ResolvingOrg,
     val orgName: String? = null,
     val connectedAt: Long = 0L,
-    /** [v136] 连接自检结果（null = 尚未自检）；文案由 selfTestText 生成 */
-    val selfTest: String? = null
+    /** [v136] 连接检查结果（null = 尚未检查）；文案由 selfTestText 生成 */
+    val selfTest: String? = null,
+    /** [v202] 是否存在已保存的学校统一认证账号，可一键自动连接 */
+    val canAutoConnect: Boolean = false,
+    /** [v202] 是否正在用已保存账号自动连接 */
+    val isAutoConnecting: Boolean = false,
+    /** [v202] 自动连接未完成时的白话提示 */
+    val autoConnectMessage: String? = null
 )
 
 enum class ConnectStage { ResolvingOrg, ManualInput, WaitingLogin, Connected }
@@ -233,11 +315,31 @@ fun TronClassConnectScreen(
         ) {
             when (state.stage) {
                 ConnectStage.ResolvingOrg -> {
-                    Text("正在查询学校畅课域名…")
+                    Text(
+                        if (state.isAutoConnecting) "正在用已保存的学校账号自动连接畅课…"
+                        else "正在查找长安大学畅课地址…"
+                    )
                 }
                 ConnectStage.ManualInput -> {
+                    state.autoConnectMessage?.let { hint ->
+                        Text(
+                            hint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    if (state.canAutoConnect) {
+                        Button(
+                            onClick = viewModel::autoConnectWithSavedAccount,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("用已保存的学校账号再试一次")
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
                     Text(
-                        "自动查询学校域名失败，请手动输入畅课网址（通常形如 https://xxx.tronclass.com.cn）",
+                        "暂时没找到学校畅课地址，请手动填写网址（通常以 .tronclass.com.cn 结尾）",
                         style = MaterialTheme.typography.bodySmall
                     )
                     Spacer(Modifier.height(8.dp))
@@ -250,22 +352,38 @@ fun TronClassConnectScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Button(onClick = { viewModel.loadManual(url) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("加载并登录")
+                        Text("打开并登录")
                     }
                 }
                 ConnectStage.WaitingLogin -> {
+                    state.autoConnectMessage?.let { hint ->
+                        Text(
+                            hint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    if (state.canAutoConnect) {
+                        Button(
+                            onClick = viewModel::autoConnectWithSavedAccount,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("用已保存的学校账号一键连接")
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
                     Text(
-                        "在下方登录畅课（学校统一认证）。登录成功后本页会自动捕获登录态并自检连接。" +
-                            "当前域名：${state.baseUrl}",
+                        "在下方用学校统一认证登录畅课，登录后会自动连接并检查是否可用。",
                         style = MaterialTheme.typography.bodySmall
                     )
                     Spacer(Modifier.height(8.dp))
-                    // [v136] L1 §2.5 信号③：SPA 轮询兜底失效时的手动兜底
+                    // [v136] 手动兜底按钮
                     OutlinedButton(
                         onClick = { manualReadTrigger++ },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("我已登录，尝试读取")
+                        Text("我已登录，立即连接")
                     }
                     Spacer(Modifier.height(8.dp))
                     TokenCaptureWebView(
@@ -277,9 +395,9 @@ fun TronClassConnectScreen(
                 ConnectStage.Connected -> {
                     val timeText = java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault())
                         .format(java.util.Date(state.connectedAt))
-                    // [v136] 自动返回等自检出结果（或 10s 超时）后再延迟 2.5s——自检结果必须给用户看到
+                    // [v136] 自动返回等检查出结果（或 10s 超时）后再延迟 2.5s——结果必须给用户看到
                     LaunchedEffect(state.selfTest) {
-                        val pending = state.selfTest == null || state.selfTest == "正在测试连接…"
+                        val pending = state.selfTest == null || state.selfTest == "正在检查连接…"
                         kotlinx.coroutines.delay(if (pending) 10_000 else 2_500)
                         onBack()
                     }
@@ -289,13 +407,13 @@ fun TronClassConnectScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        state.selfTest ?: "（自检未执行）",
+                        state.selfTest ?: "（还没检查连接）",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = onBack, modifier = Modifier.weight(1f)) { Text("返回签到辅助") }
-                        TextButton(onClick = viewModel::rerunSelfTest, modifier = Modifier.weight(1f)) { Text("重新自检") }
+                        TextButton(onClick = viewModel::rerunSelfTest, modifier = Modifier.weight(1f)) { Text("再检查一次") }
                     }
                     TextButton(onClick = viewModel::disconnect, modifier = Modifier.fillMaxWidth()) { Text("断开连接") }
                 }
