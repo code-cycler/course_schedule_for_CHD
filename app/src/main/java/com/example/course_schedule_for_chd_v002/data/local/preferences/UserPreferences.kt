@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.course_schedule_for_chd_v002.domain.model.CheckInAssistSettings
+import com.example.course_schedule_for_chd_v002.domain.model.OnboardingTrigger
 import com.example.course_schedule_for_chd_v002.domain.model.ReminderSettings
 import com.example.course_schedule_for_chd_v002.data.local.security.CredentialPreferences
 import com.example.course_schedule_for_chd_v002.util.AppLogger
@@ -49,6 +50,8 @@ class UserPreferences(private val context: Context) : CredentialPreferences {
 
         // [权限管理] 首次启动标记
         private val KEY_FIRST_LAUNCH = booleanPreferencesKey("first_launch")
+        // [v201] 已看过的上手引导版本号（动画版引导升级至 2，让老用户更新后自动看一次）
+        private val KEY_ONBOARDING_VERSION = intPreferencesKey("onboarding_version")
 
         // ================ [v114] 签到辅助相关 ================
         private val KEY_CHECKIN_AUTO_OPEN = booleanPreferencesKey("checkin_auto_open")
@@ -911,25 +914,36 @@ class UserPreferences(private val context: Context) : CredentialPreferences {
     }
 
     /**
+     * [v201] 获取已看过的上手引导版本号（未记录为 0）
+     */
+    suspend fun seenOnboardingVersionOnce(): Int {
+        return context.dataStore.data.map { preferences ->
+            preferences[KEY_ONBOARDING_VERSION] ?: 0
+        }.first()
+    }
+
+    /**
      * [权限管理] 标记为非首次启动
-     * 在用户完成权限引导或跳过后调用
+     * [v201] 同时记录当前上手引导版本号，避免下次启动重复弹出
      */
     suspend fun markAsNotFirstLaunch() {
         context.dataStore.edit { preferences ->
             preferences[KEY_FIRST_LAUNCH] = false
+            preferences[KEY_ONBOARDING_VERSION] = OnboardingTrigger.CURRENT_ONBOARDING_VERSION
         }
-        AppLogger.d("UserPreferences", "[权限管理] 标记为非首次启动")
+        AppLogger.d("UserPreferences", "[v201] 标记引导已看过（version=${OnboardingTrigger.CURRENT_ONBOARDING_VERSION}）")
     }
 
     /**
      * [v197] 清除所有课表数据时调用：重置首次引导标记，下次启动会再进一次引导页
-     * （dual-table-drawer-onboarding 契约层 §2.8 第 4 条；待人逐行审查）
+     * [v201] 同步把引导版本号清零
      */
     suspend fun resetFirstLaunch() {
         context.dataStore.edit { preferences ->
             preferences[KEY_FIRST_LAUNCH] = true
+            preferences[KEY_ONBOARDING_VERSION] = 0
         }
-        AppLogger.d("UserPreferences", "[v197] 重置首次引导标记")
+        AppLogger.d("UserPreferences", "[v201] 重置首次引导标记与版本号")
     }
 
     // ================ [v114] 签到辅助设置相关 ================

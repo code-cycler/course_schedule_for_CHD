@@ -142,13 +142,15 @@ fun AppNavigation(
                     runCatching { repository.syncCookiesFromWebView(Constants.EamsUrls.HOME_PAGE, "") }
                     // [v117] 不再回退硬编码 "2024-2025-1"：当前学期 → 最近本地学期 → 日期推断
                     val resolvedSemester = repository.resolveViewSemester()
-                    // [v197] 首次引导触发判定（契约层 §2.8）：无已保存学期、未看过、无通知目标页
+                    // [v201] 首次引导或老用户版本升级均触发一次动画版引导；通知目标页始终优先
                     val hasSavedSemesters = repository.getAllSemesters().isNotEmpty()
                     val isFirstLaunch = userPreferences.isFirstLaunchOnce()
+                    val seenOnboardingVersion = userPreferences.seenOnboardingVersionOnce()
                     val shouldShow = OnboardingTrigger.shouldShow(
                         hasSavedSemesters = hasSavedSemesters,
                         isFirstLaunch = isFirstLaunch,
                         hasTargetScreen = hadTargetAtStart,
+                        seenVersion = seenOnboardingVersion,
                     )
                     resolvedSemester to shouldShow
                 }

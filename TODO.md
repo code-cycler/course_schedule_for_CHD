@@ -4,7 +4,7 @@
 
 ## 动画版上手引导优化（design 2026-12-28，新立 feature `onboarding-animation`）
 
-- [ ] **用动画直观引导主要功能与次要按键**。用户反馈当前三页纯文字上手引导（`dual-table-drawer-onboarding` 首版）不够直观，新开 feature 改为带动画的交互式引导，覆盖主页主要功能与次要按键说明。——核验：先经对话内快核对齐表现形式、引导范围与是否保留跳过/重看，再实现并在模拟器与真机看图验收。
+- [x] **用动画直观引导主要功能与次要按键**（2026-12-28 实现于分支 `feature/onboarding-animation`，`[v201]`）。已按快核确认改为 5 页纯 Jetpack Compose 原生循环动画（零新依赖、点击舞台切帧并重置计时、展开式圆点指示器、支持「上一步」），覆盖同步合并双课表、三视图与「班」/「这不是我的课」、周次控制与周末开关、导出图片与顶栏 5 按键顺序一览、目录五项次要功能入口；新增引导版本号触发（升至 `2`，老用户更新后自动弹一次，通知目标页仍优先）。——核验：单测（调试 `959/959`、正式 `917/917`）、两包 `verify_apk.sh` 7 项与模拟器逐页看图验收全过；待真机与 `[v200]` 一并装机验收。
 
 ## 双课表、侧边栏精简与首次引导（design 2026-12-26，feature `dual-table-drawer-onboarding`，见 [L0](harness/design/dual-table-drawer-onboarding/L0-vision-dual-table-drawer-onboarding.md) · [L1](harness/design/dual-table-drawer-onboarding/L1-contract-dual-table-drawer-onboarding.md) · [L2](harness/design/dual-table-drawer-onboarding/L2-build-dual-table-drawer-onboarding.md) · [ADR-0018](docs/adr/0018-dual-timetable-merge.md)）
 

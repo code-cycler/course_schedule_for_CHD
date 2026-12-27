@@ -54,10 +54,67 @@ class OnboardingTriggerTest {
 
     @Test
     fun `first launch shows skip button while review mode hides skip button`() {
-        assertEquals(3, ONBOARDING_PAGES.size)
+        assertEquals(5, ONBOARDING_PAGES.size)
         assertTrue(onboardingModeConfig(isReview = false).showSkipButton)
         assertFalse(onboardingModeConfig(isReview = true).showSkipButton)
         assertEquals("下一步", onboardingModeConfig(isReview = true).nextLabel)
         assertEquals("完成", onboardingModeConfig(isReview = true).finishLabel)
+    }
+
+    @Test
+    fun `older seen version triggers animated onboarding once for existing users`() {
+        assertTrue(
+            OnboardingTrigger.shouldShow(
+                hasSavedSemesters = true,
+                isFirstLaunch = false,
+                hasTargetScreen = false,
+                seenVersion = 0,
+                currentVersion = 2,
+            )
+        )
+        assertTrue(
+            OnboardingTrigger.shouldShow(
+                hasSavedSemesters = true,
+                isFirstLaunch = false,
+                hasTargetScreen = false,
+                seenVersion = 1,
+                currentVersion = 2,
+            )
+        )
+    }
+
+    @Test
+    fun `target screen still beats version upgrade onboarding`() {
+        assertFalse(
+            OnboardingTrigger.shouldShow(
+                hasSavedSemesters = true,
+                isFirstLaunch = false,
+                hasTargetScreen = true,
+                seenVersion = 0,
+                currentVersion = 2,
+            )
+        )
+    }
+
+    @Test
+    fun `seen current version respects saved semesters and first launch flag`() {
+        assertFalse(
+            OnboardingTrigger.shouldShow(
+                hasSavedSemesters = true,
+                isFirstLaunch = false,
+                hasTargetScreen = false,
+                seenVersion = 2,
+                currentVersion = 2,
+            )
+        )
+        assertTrue(
+            OnboardingTrigger.shouldShow(
+                hasSavedSemesters = false,
+                isFirstLaunch = true,
+                hasTargetScreen = false,
+                seenVersion = 2,
+                currentVersion = 2,
+            )
+        )
     }
 }

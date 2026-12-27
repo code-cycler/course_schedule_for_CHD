@@ -1,5 +1,7 @@
 package com.example.course_schedule_for_chd_v002.ui.screens.onboarding
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,18 +12,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,36 +37,47 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-/** [v197] 引导页单页内容（首版只用文字，不配简图；文案待人审阅，对应 F065） */
+/** [v201] 引导页单页内容（配纯 Compose 动画舞台与简洁要点文案） */
 data class OnboardingPage(
     val title: String,
     val body: List<String>,
 )
 
-/** 三页引导文案初稿（契约层 §2.8；F065 由人审阅后可原地微调） */
+/** [v201] 五页动画引导内容：覆盖主页主功能、周次控制、顶栏快捷按键与目录五项次要入口 */
 val ONBOARDING_PAGES: List<OnboardingPage> = listOf(
     OnboardingPage(
-        title = "同步你的课表",
+        title = "同步并合并双课表",
         body = listOf(
-            "点主页右上角的「同步」，登录学校统一身份认证即可导入课表。",
-            "应用会同时拉取学生课表和班级课表，同步完成后可离线查看。",
-            "首次同步需要连接校园网或学校 VPN。",
+            "点右上角「同步」登录教务，应用会先后拉取学生课表和班级课表。",
+            "两张表自动合并去重，同步完成后断网也能看；首次同步需校园网或 VPN。",
         ),
     ),
     OnboardingPage(
-        title = "三种视图怎么看",
+        title = "三视图与「班」标记",
         body = listOf(
-            "主页默认显示合并视图，两张表都有的课只显示一次，班级独有的课程右上角标有「班」字。",
-            "点顶栏的列表图标可切换到「只看学生课表」或「只看班级课表」。",
-            "点任意课程卡片可查看详情；不需要的安排可标为「这不是我的课」，它会在合并视图中隐藏。",
+            "默认合并视图：双方都有的课只显示一次，班级独有课程右上角带「班」字。",
+            "点顶栏列表图标可切单表；点课程详情标「这不是我的课」可在合并视图隐藏。",
         ),
     ),
     OnboardingPage(
-        title = "功能入口在哪",
+        title = "周次控制与周末开关",
         body = listOf(
-            "点主页左上角齿轮图标打开目录，共五项入口：",
-            "课表设置（学期、校区、自动更新与统计）、提醒与日历（系统日历同步与提醒）、签到辅助、上手引导、数据（导出与清除）。",
-            "以后想再看一遍，直接从目录里的「上手引导」进来即可。",
+            "左右滑动翻周，点「第 X 周」可输入数字直达，不在本周时可点「回到第X周」。",
+            "右侧「周末」按钮展开或收起周六日，小圆点提示当周哪天有课。",
+        ),
+    ),
+    OnboardingPage(
+        title = "导出图片与顶栏按键",
+        body = listOf(
+            "点顶栏分享图标即可把当前周课表生成高清图片并分享，单表视图会标出视图名。",
+            "点击上方演示框可快速切换动画步骤，记住顶栏 5 个按键的位置。",
+        ),
+    ),
+    OnboardingPage(
+        title = "目录里的五项功能",
+        body = listOf(
+            "点左上角齿轮展开目录：课表设置、提醒与日历、签到辅助、上手引导、数据。",
+            "以后忘记哪个按键怎么用，随时从目录里的「上手引导」回来重看。",
         ),
     ),
 )
@@ -79,9 +96,9 @@ fun onboardingModeConfig(isReview: Boolean): OnboardingModeConfig = OnboardingMo
 )
 
 /**
- * [v197] 三页引导屏（首次引导与目录「上手引导」重看共用）
+ * [v201] 五页动画引导屏（首次引导、老用户升级重弹、目录「上手引导」重看共用）
  *
- * @param isReview true = 重看模式（无「跳过」，不动已看过标记）；false = 首次引导（有「跳过」）
+ * @param isReview true = 重看模式（无「跳过」，不动已看过标记）；false = 自动触发引导（有「跳过」）
  * @param onFinish 完成或跳过后的回调
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -93,12 +110,23 @@ fun OnboardingScreen(
     val config = onboardingModeConfig(isReview)
     val pagerState = rememberPagerState(pageCount = { ONBOARDING_PAGES.size })
     val scope = rememberCoroutineScope()
+    val isFirstPage = pagerState.currentPage == 0
     val isLastPage = pagerState.currentPage == ONBOARDING_PAGES.lastIndex
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (isReview) "上手引导" else "") },
+                title = {
+                    Text(
+                        text = if (isReview) {
+                            "上手引导 · ${pagerState.currentPage + 1}/${ONBOARDING_PAGES.size}"
+                        } else {
+                            "${pagerState.currentPage + 1} / ${ONBOARDING_PAGES.size}"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
                 actions = {
                     if (config.showSkipButton) {
                         TextButton(onClick = onFinish) {
@@ -113,53 +141,70 @@ fun OnboardingScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .padding(horizontal = 24.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
+                    .fillMaxWidth(),
             ) { index ->
                 val page = ONBOARDING_PAGES[index]
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 8.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(
-                        text = page.title,
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.primary
+                    OnboardingAnimationStage(
+                        pageIndex = index,
+                        isActive = pagerState.currentPage == index,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(290.dp),
                     )
                     Spacer(modifier = Modifier.height(24.dp))
+                    Text(
+                        text = page.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
                     page.body.forEachIndexed { lineIndex, paragraph ->
-                        if (lineIndex > 0) Spacer(modifier = Modifier.height(12.dp))
+                        if (lineIndex > 0) Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = paragraph,
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 2.dp),
                         )
                     }
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
             }
 
-            // 页码圆点指示器
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // 展开式圆点页码指示器
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 repeat(ONBOARDING_PAGES.size) { index ->
                     val selected = index == pagerState.currentPage
+                    val dotWidth by animateDpAsState(
+                        targetValue = if (selected) 24.dp else 8.dp,
+                        animationSpec = tween(240),
+                        label = "pager_dot_w",
+                    )
                     Box(
                         modifier = Modifier
-                            .size(if (selected) 10.dp else 8.dp)
+                            .height(8.dp)
+                            .width(dotWidth)
                             .clip(CircleShape)
                             .background(
                                 if (selected) MaterialTheme.colorScheme.primary
@@ -169,24 +214,41 @@ fun OnboardingScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            Button(
-                onClick = {
-                    if (isLastPage) {
-                        onFinish()
-                    } else {
-                        scope.launch {
-                            pagerState.animateScrollToPage(pagerState.currentPage + 1)
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(if (isLastPage) config.finishLabel else config.nextLabel)
+                if (!isFirstPage) {
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                pagerState.animateScrollToPage(pagerState.currentPage - 1)
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("上一步")
+                    }
+                }
+                Button(
+                    onClick = {
+                        if (isLastPage) {
+                            onFinish()
+                        } else {
+                            scope.launch {
+                                pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(if (isFirstPage) 1f else 1.5f),
+                ) {
+                    Text(if (isLastPage) config.finishLabel else config.nextLabel)
+                }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 }
