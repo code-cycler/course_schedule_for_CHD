@@ -7,6 +7,7 @@ import com.example.course_schedule_for_chd_v002.data.remote.api.EamsApi
 import com.example.course_schedule_for_chd_v002.data.remote.client.CookieManager
 import com.example.course_schedule_for_chd_v002.data.remote.parser.ScheduleHtmlParser
 import com.example.course_schedule_for_chd_v002.data.remote.parser.TableStructureException
+import com.example.course_schedule_for_chd_v002.domain.merge.AdjacentNodeMerger
 import com.example.course_schedule_for_chd_v002.domain.merge.CourseMerger
 import com.example.course_schedule_for_chd_v002.domain.merge.ScheduleViewFilter
 import com.example.course_schedule_for_chd_v002.domain.model.Course
@@ -531,9 +532,13 @@ class CourseRepositoryImpl(
                 return if (looksLikeClassTableLoginPage(html)) Result.failure(SessionExpiredException()) else unavailable()
         }
 
+        // [v199] 班级课表接口可能把连续两节拆成两个单节块，合并前先把相邻同业务字段的记录合成一张大卡
+        val normalizedClassCourses = AdjacentNodeMerger.merge(
+            classEntities.map { it.toDomainModel() }
+        )
         val merged = CourseMerger.merge(
             studentEntities.map { it.toDomainModel() },
-            classEntities.map { it.toDomainModel() },
+            normalizedClassCourses,
         ).map { CourseEntity.fromDomainModel(it) }
         AppLogger.i(
             REPO_TAG,

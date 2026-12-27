@@ -849,4 +849,44 @@ class CourseRepositoryImplTest {
         assertTrue(json.contains("\"name\":\"专业导论\""))
         assertTrue(json.contains("\"source\":\"class\""))
     }
+
+    // ================ [v199] 班级课表相邻单节合并后再与学生课表合并 ================
+
+    @Test
+    fun `adjacent single-node class courses merge before deduplicating with student schedule`() = runTest {
+        stubClassTableLookup()
+        val stuTwoNode = CourseEntity.fromDomainModel(
+            TestDataFactory.createCourse(
+                id = 1, name = "高等数学", teacher = "张老师", location = "A101",
+                dayOfWeek = DayOfWeek.TUESDAY, startNode = 5, endNode = 6, semester = spring2026,
+            )
+        )
+        val clsNode5 = CourseEntity.fromDomainModel(
+            TestDataFactory.createCourse(
+                id = 2, name = "高等数学", teacher = "张老师", location = "A101",
+                dayOfWeek = DayOfWeek.TUESDAY, startNode = 5, endNode = 5, semester = spring2026,
+            )
+        )
+        val clsNode6 = clsNode5.copy(id = 3, startNode = 6, endNode = 6)
+        val clsOnly5 = CourseEntity.fromDomainModel(
+            TestDataFactory.createCourse(
+                id = 4, name = "专业导论", teacher = "李老师", location = "B202",
+                dayOfWeek = DayOfWeek.THURSDAY, startNode = 3, endNode = 3, semester = spring2026,
+            )
+        )
+        val clsOnly6 = clsOnly5.copy(id = 5, startNode = 4, endNode = 4)
+
+        coEvery { eamsApi.getCourseTableHtml("242", null) } returns Result.success(studentTableHtml)
+        every { htmlParser.parse(studentTableHtml, spring2026) } returns listOf(stuTwoNode)
+        coEvery { eamsApi.getClassCourseTableHtml(classTableId, projectId, "242") } returns Result.success(classTableHtml)
+        every { htmlParser.parse(classTableHtml, spring2026) } returns listOf(clsNode5, clsNode6, clsOnly5, clsOnly6)
+
+        val remote = repository.fetchRemoteCoursesOnly(spring2026).getOrThrow()
+
+        assertEquals(2, remote.courses.size)
+        assertEquals(CourseSource.BOTH, remote.courses[0].source)
+        assertEquals(5 to 6, remote.courses[0].startNode to remote.courses[0].endNode)
+        assertEquals(CourseSource.CLASS, remote.courses[1].source)
+        assertEquals(3 to 4, remote.courses[1].startNode to remote.courses[1].endNode)
+    }
 }
