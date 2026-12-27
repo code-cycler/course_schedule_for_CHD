@@ -56,7 +56,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -100,6 +102,7 @@ fun RemindersCalendarScreen(
     val systemClockAlarmSynced by viewModel.systemClockAlarmSynced.collectAsStateWithLifecycle()
     val calendarSyncState = uiState.calendarSyncState
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     var compatCheckTick by remember { mutableIntStateOf(0) }
 
@@ -768,34 +771,43 @@ fun RemindersCalendarScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        var addingClockAlarms by remember { mutableStateOf(false) }
                         OutlinedButton(
                             onClick = {
-                                val res = MorningAlarmScheduler.addAlarmsToSystemClock(
-                                    context = context,
-                                    items = systemClockAlarmItems,
-                                    skipUi = true
-                                )
-                                if (res.succeeded > 0) {
-                                    viewModel.markSystemClockAlarmsAdded(systemClockAlarmSignature)
-                                    Toast.makeText(
-                                        context,
-                                        "已向手机时钟发送 ${res.succeeded} 条闹钟，可点右侧打开时钟核对",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                } else {
-                                    Toast.makeText(
-                                        context,
-                                        res.error ?: "未能添加到手机时钟",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                if (addingClockAlarms) return@OutlinedButton
+                                addingClockAlarms = true
+                                scope.launch {
+                                    val res = MorningAlarmScheduler.addAlarmsToSystemClock(
+                                        context = context,
+                                        items = systemClockAlarmItems,
+                                        skipUi = true
+                                    )
+                                    addingClockAlarms = false
+                                    if (res.succeeded > 0) {
+                                        viewModel.markSystemClockAlarmsAdded(systemClockAlarmSignature)
+                                        Toast.makeText(
+                                            context,
+                                            "已向手机时钟发送 ${res.succeeded} 条闹钟，可点右侧打开时钟核对",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            res.error ?: "未能添加到手机时钟",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                 }
                             },
-                            enabled = systemClockAlarmItems.isNotEmpty(),
+                            enabled = systemClockAlarmItems.isNotEmpty() && !addingClockAlarms,
                             modifier = Modifier.weight(1.3f)
                         ) {
                             Text(
-                                if (systemClockAlarmItems.isEmpty()) "暂无可添加"
-                                else "一键添加（${systemClockAlarmItems.size}条）"
+                                when {
+                                    addingClockAlarms -> "正在添加…"
+                                    systemClockAlarmItems.isEmpty() -> "暂无可添加"
+                                    else -> "一键添加（${systemClockAlarmItems.size}条）"
+                                }
                             )
                         }
                         OutlinedButton(

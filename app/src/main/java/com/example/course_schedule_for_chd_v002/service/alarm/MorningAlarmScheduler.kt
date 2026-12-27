@@ -251,13 +251,14 @@ object MorningAlarmScheduler {
     )
 
     /**
-     * [v205] 向手机自带时钟批量发送添加闹钟指令（需 Manifest 声明 `SET_ALARM` 与 `<queries>`）。
-     * 荣耀 DeskClock 等主流时钟支持 `EXTRA_SKIP_UI=true` 静默创建；不支持的机型会打开时钟页供确认。
+     * [v205/v206] 向手机自带时钟批量发送添加闹钟指令（需 Manifest 声明 `SET_ALARM` 与 `<queries>`）。
+     * 相邻两条之间留出 450 毫秒间隔，防止荣耀等机型在上一条 HandleSetAlarm 尚未退出时吞掉下一条。
      */
-    fun addAlarmsToSystemClock(
+    suspend fun addAlarmsToSystemClock(
         context: Context,
         items: List<SystemClockAlarmItem>,
-        skipUi: Boolean = true
+        skipUi: Boolean = true,
+        delayBetweenMs: Long = 450L
     ): SystemClockAddResult {
         if (items.isEmpty()) return SystemClockAddResult(0, 0, "没有可添加的早课")
         val pm = context.packageManager
@@ -267,7 +268,7 @@ object MorningAlarmScheduler {
         }
         var succeeded = 0
         var lastError: String? = null
-        for (item in items) {
+        items.forEachIndexed { index, item ->
             val intent = buildSystemClockIntent(item, skipUi = skipUi)
             try {
                 context.startActivity(intent)
@@ -278,6 +279,9 @@ object MorningAlarmScheduler {
             } catch (e: Exception) {
                 lastError = e.message ?: "未能打开手机时钟"
                 AppLogger.w(TAG, "添加手机时钟闹钟失败（${e.javaClass.simpleName}）")
+            }
+            if (index < items.lastIndex && delayBetweenMs > 0L) {
+                kotlinx.coroutines.delay(delayBetweenMs)
             }
         }
         return SystemClockAddResult(items.size, succeeded, if (succeeded == 0) lastError else null)
@@ -303,7 +307,7 @@ object MorningAlarmScheduler {
             putExtra(AlarmClock.EXTRA_HOUR, item.alarmTime.hour)
             putExtra(AlarmClock.EXTRA_MINUTES, item.alarmTime.minute)
             putExtra(AlarmClock.EXTRA_MESSAGE, item.label)
-            putExtra(AlarmClock.EXTRA_DAYS, arrayListOf(item.calendarDay))
+            putExtra(AlarmClock.EXTRA_DAYS, item.calendarDays)
             putExtra(AlarmClock.EXTRA_VIBRATE, true)
             putExtra(AlarmClock.EXTRA_SKIP_UI, skipUi)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

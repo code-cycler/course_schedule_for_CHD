@@ -14,36 +14,49 @@ import java.util.Calendar
 
 /**
  * [v205] 要添加到手机自带时钟的一条早课闹钟计划。
+ * [v206] 支持合并同一时刻的多个星期几（如周二、周四都是 09:55 → 1 条闹钟），减少重复响铃条数并避开厂商时钟同刻吞单。
  */
 data class SystemClockAlarmItem(
-    val dayOfWeek: DayOfWeek,
+    val daysOfWeek: List<DayOfWeek>,
     val alarmTime: LocalTime,
     val classStartTime: LocalTime,
     val courseName: String,
     val weeksText: String,
     val label: String,
 ) {
-    /** 转为 `java.util.Calendar` 的星期常量（`AlarmClock.EXTRA_DAYS` 使用） */
-    val calendarDay: Int
-        get() = when (dayOfWeek) {
-            DayOfWeek.MONDAY -> Calendar.MONDAY
-            DayOfWeek.TUESDAY -> Calendar.TUESDAY
-            DayOfWeek.WEDNESDAY -> Calendar.WEDNESDAY
-            DayOfWeek.THURSDAY -> Calendar.THURSDAY
-            DayOfWeek.FRIDAY -> Calendar.FRIDAY
-            DayOfWeek.SATURDAY -> Calendar.SATURDAY
-            DayOfWeek.SUNDAY -> Calendar.SUNDAY
-        }
+    /** 兼容单日访问 */
+    val dayOfWeek: DayOfWeek get() = daysOfWeek.first()
+
+    /** 转为 `java.util.Calendar` 的星期常量列表（`AlarmClock.EXTRA_DAYS` 使用） */
+    val calendarDays: ArrayList<Int>
+        get() = ArrayList(
+            daysOfWeek.sortedBy { it.value }.map { day ->
+                when (day) {
+                    DayOfWeek.MONDAY -> Calendar.MONDAY
+                    DayOfWeek.TUESDAY -> Calendar.TUESDAY
+                    DayOfWeek.WEDNESDAY -> Calendar.WEDNESDAY
+                    DayOfWeek.THURSDAY -> Calendar.THURSDAY
+                    DayOfWeek.FRIDAY -> Calendar.FRIDAY
+                    DayOfWeek.SATURDAY -> Calendar.SATURDAY
+                    DayOfWeek.SUNDAY -> Calendar.SUNDAY
+                }
+            }
+        )
+
+    /** 兼容单日访问 */
+    val calendarDay: Int get() = calendarDays.first()
 
     val dayLabel: String
-        get() = when (dayOfWeek) {
-            DayOfWeek.MONDAY -> "周一"
-            DayOfWeek.TUESDAY -> "周二"
-            DayOfWeek.WEDNESDAY -> "周三"
-            DayOfWeek.THURSDAY -> "周四"
-            DayOfWeek.FRIDAY -> "周五"
-            DayOfWeek.SATURDAY -> "周六"
-            DayOfWeek.SUNDAY -> "周日"
+        get() = daysOfWeek.sortedBy { it.value }.joinToString("、") { day ->
+            when (day) {
+                DayOfWeek.MONDAY -> "周一"
+                DayOfWeek.TUESDAY -> "周二"
+                DayOfWeek.WEDNESDAY -> "周三"
+                DayOfWeek.THURSDAY -> "周四"
+                DayOfWeek.FRIDAY -> "周五"
+                DayOfWeek.SATURDAY -> "周六"
+                DayOfWeek.SUNDAY -> "周日"
+            }
         }
 }
 
@@ -71,12 +84,52 @@ object SystemClockAlarmPlanner {
         weekStartResolver: (String, Int) -> LocalDate? = TimeUtils::calculateWeekStartDate
     ): List<SystemClockAlarmItem> {
         val advanceMinutes = settings.morningAlarmAdvanceMinutes.coerceIn(5, 120).toLong()
-        return when (settings.morningAlarmClockScope) {
+        val raw = when (settings.morningAlarmClockScope) {
             ReminderSettings.SCOPE_FULL_SEMESTER ->
                 buildFullSemesterItems(courses, advanceMinutes, classTimes)
             else ->
                 buildNextWeekItems(courses, semesterStartDate, advanceMinutes, now, classTimes, weekStartResolver)
         }
+        return mergeSameAlarmTime(raw, settings.morningAlarmClockScope)
+    }
+
+    /**
+     * [v206] 把同一响铃时刻的多个星期几合并成 1 条系统闹钟。
+     * 例：周二 09:55 + 周四 09:55 → 1 条 `09:55 · 周二、周四`。
+     */
+    fun mergeSameAlarmTime(items: List<SystemClockAlarmItem>, scope: String): List<SystemClockAlarmItem> {
+        if (items.size <= 1) return items
+        return items
+            .groupBy { it.alarmTime to it.classStartTime }
+            .entries
+            .sortedBy { it.key.first }
+            .map { (timePair, group) ->
+                val allDays = group.flatMap { it.daysOfWeek }.distinct().sortedBy { it.value }
+                val allNames = group.flatMap { it.courseName.split(" / ") }
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                val shortFirst = allNames.firstOrNull().orEmpty().take(12)
+                val namePart = if (allNames.size > 1) "${shortFirst}等" else shortFirst
+                val weeksText = if (scope == ReminderSettings.SCOPE_FULL_SEMESTER) {
+                    group.map { it.weeksText }.distinct().joinToString("/")
+                } else {
+                    "下7天"
+                }
+                val label = if (scope == ReminderSettings.SCOPE_FULL_SEMESTER) {
+                    "早课 $namePart [$weeksText]"
+                } else {
+                    "早课 $namePart (${timePair.second.format(TIME_FMT)})"
+                }
+                SystemClockAlarmItem(
+                    daysOfWeek = allDays,
+                    alarmTime = timePair.first,
+                    classStartTime = timePair.second,
+                    courseName = allNames.joinToString(" / "),
+                    weeksText = weeksText,
+                    label = label
+                )
+            }
     }
 
     /**
@@ -124,7 +177,7 @@ object SystemClockAlarmPlanner {
                 val alarmTime = classStart.minusMinutes(advanceMinutes)
                 val shortName = course.name.take(18)
                 SystemClockAlarmItem(
-                    dayOfWeek = date.dayOfWeek,
+                    daysOfWeek = listOf(date.dayOfWeek),
                     alarmTime = alarmTime,
                     classStartTime = classStart,
                     courseName = course.name,
@@ -184,7 +237,7 @@ object SystemClockAlarmPlanner {
                 val primaryName = bucket.names.firstOrNull().orEmpty().take(14)
                 val labelName = if (bucket.names.size > 1) "${primaryName}等" else primaryName
                 SystemClockAlarmItem(
-                    dayOfWeek = dayNode.first,
+                    daysOfWeek = listOf(dayNode.first),
                     alarmTime = alarmTime,
                     classStartTime = classStart,
                     courseName = bucket.names.joinToString(" / "),
@@ -205,8 +258,11 @@ object SystemClockAlarmPlanner {
     ): String {
         if (items.isEmpty()) return ""
         val body = items
-            .sortedWith(compareBy({ it.dayOfWeek.value }, { it.alarmTime }, { it.weeksText }))
-            .joinToString(";") { "${it.dayOfWeek.value}@${it.alarmTime.format(TIME_FMT)}@${it.weeksText}@${it.courseName}" }
+            .sortedWith(compareBy({ it.alarmTime }, { it.dayOfWeek.value }, { it.weeksText }))
+            .joinToString(";") {
+                val days = it.daysOfWeek.sortedBy { d -> d.value }.joinToString(",") { d -> d.value.toString() }
+                "$days@${it.alarmTime.format(TIME_FMT)}@${it.weeksText}@${it.courseName}"
+            }
         return "$scope|$semester|$advanceMinutes|$body"
     }
 

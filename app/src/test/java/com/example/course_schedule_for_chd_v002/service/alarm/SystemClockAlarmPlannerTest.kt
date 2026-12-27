@@ -116,9 +116,38 @@ class SystemClockAlarmPlannerTest {
     }
 
     @Test
+    fun `same alarm time across multiple weekdays merges into one clock alarm`() {
+        val courses = listOf(
+            course(1, "模式识别", DayOfWeek.TUESDAY, 3, 4, bitmapOf(1)),
+            course(2, "数电和模电", DayOfWeek.THURSDAY, 3, 4, bitmapOf(1)),
+            course(3, "周一早八", DayOfWeek.MONDAY, 1, 2, bitmapOf(1))
+        )
+        val settings = ReminderSettings(
+            morningAlarmEnabled = true,
+            morningAlarmMode = ReminderSettings.MODE_SYSTEM_CLOCK,
+            morningAlarmClockScope = ReminderSettings.SCOPE_NEXT_WEEK,
+            morningAlarmAdvanceMinutes = 30
+        )
+        val items = SystemClockAlarmPlanner.buildItems(
+            courses = courses,
+            semesterStartDate = semesterStart,
+            campus = Campus.WEISHUI,
+            settings = settings,
+            now = ZonedDateTime.of(2026, 9, 6, 20, 0, 0, 0, zone)
+        )
+
+        assertEquals(2, items.size)
+        assertEquals(LocalTime.of(8, 0), items[0].alarmTime)
+        assertEquals(listOf(Calendar.MONDAY), items[0].calendarDays)
+        assertEquals(LocalTime.of(9, 55), items[1].alarmTime)
+        assertEquals(listOf(Calendar.TUESDAY, Calendar.THURSDAY), items[1].calendarDays)
+        assertEquals("周二、周四", items[1].dayLabel)
+    }
+
+    @Test
     fun `signature and prompt detection respond to changes and ignore disabled or app mode`() {
         val item = SystemClockAlarmItem(
-            dayOfWeek = java.time.DayOfWeek.TUESDAY,
+            daysOfWeek = listOf(java.time.DayOfWeek.TUESDAY),
             alarmTime = LocalTime.of(9, 55),
             classStartTime = LocalTime.of(10, 25),
             courseName = "模式识别",
