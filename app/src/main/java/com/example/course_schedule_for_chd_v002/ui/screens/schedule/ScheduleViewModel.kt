@@ -884,7 +884,9 @@ class ScheduleViewModel(
             val currentSem = repository.getCurrentSemester().orEmpty()
             val startDate = userPreferences.getSemesterStartDateOnce().orEmpty()
             val campus = Campus.fromName(userPreferences.getCampusOnce())
-            if (currentSem.isBlank() || (settings.morningAlarmClockScope == ReminderSettings.SCOPE_NEXT_WEEK && startDate.isBlank())) {
+            if (currentSem.isBlank() ||
+                (settings.morningAlarmClockScope != ReminderSettings.SCOPE_FULL_SEMESTER && startDate.isBlank())
+            ) {
                 _nextMorningAlarm.value = null
                 _systemClockAlarmItems.value = emptyList()
                 _systemClockAlarmSignature.value = ""
@@ -937,10 +939,13 @@ class ScheduleViewModel(
                 _systemClockAlarmSignature.value = signature
                 _systemClockAlarmSynced.value = signature.isNotEmpty() && signature == savedSig
                 _systemClockAlarmAddedAt.value = addedAt
-                val bannerText = if (settings.morningAlarmClockScope == ReminderSettings.SCOPE_FULL_SEMESTER) {
-                    "本学期早课闹钟待添加到手机时钟（共 ${items.size} 条）"
-                } else {
-                    "下一周早课闹钟待添加到手机时钟（共 ${items.size} 条）"
+                val bannerText = when (settings.morningAlarmClockScope) {
+                    ReminderSettings.SCOPE_FULL_SEMESTER ->
+                        "本学期早课闹钟待添加到手机时钟（共 ${items.size} 条）"
+                    ReminderSettings.SCOPE_TOMORROW_ONCE ->
+                        "未来 24 小时有早课闹钟待添加（只响一次）"
+                    else ->
+                        "下一周早课闹钟待添加到手机时钟（共 ${items.size} 条）"
                 }
                 _uiState.update {
                     it.copy(

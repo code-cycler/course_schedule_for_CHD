@@ -301,13 +301,15 @@ object MorningAlarmScheduler {
         }
     }
 
-    /** 构造单条手机时钟添加闹钟 Intent（含按星期几重复） */
+    /** 构造单条手机时钟添加闹钟 Intent；有星期几时按周重复，为空时不传 EXTRA_DAYS（只响一次） */
     fun buildSystemClockIntent(item: SystemClockAlarmItem, skipUi: Boolean = true): Intent {
         return Intent(AlarmClock.ACTION_SET_ALARM).apply {
             putExtra(AlarmClock.EXTRA_HOUR, item.alarmTime.hour)
             putExtra(AlarmClock.EXTRA_MINUTES, item.alarmTime.minute)
             putExtra(AlarmClock.EXTRA_MESSAGE, item.label)
-            putExtra(AlarmClock.EXTRA_DAYS, item.calendarDays)
+            if (item.calendarDays.isNotEmpty()) {
+                putExtra(AlarmClock.EXTRA_DAYS, item.calendarDays)
+            }
             putExtra(AlarmClock.EXTRA_VIBRATE, true)
             putExtra(AlarmClock.EXTRA_SKIP_UI, skipUi)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

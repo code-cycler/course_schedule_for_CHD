@@ -48,7 +48,7 @@ data class ReminderSettings(
     /** 闹钟模式：[MODE_SYSTEM_CLOCK]（默认，交给手机自带时钟）或 [MODE_APP_ALARM]（本应用精确闹钟） */
     val morningAlarmMode: String = MODE_SYSTEM_CLOCK,
 
-    /** 手机时钟添加策略：[SCOPE_NEXT_WEEK]（默认，只添加未来 7 天）或 [SCOPE_FULL_SEMESTER]（本学期全部早课） */
+    /** 手机时钟添加策略：[SCOPE_NEXT_WEEK]（默认，只添加未来 7 天）、[SCOPE_FULL_SEMESTER]（本学期全部早课）或 [SCOPE_TOMORROW_ONCE]（未来 24 小时内最近一节，只响一次） */
     val morningAlarmClockScope: String = SCOPE_NEXT_WEEK
 ) {
     /**
@@ -85,6 +85,7 @@ data class ReminderSettings(
 
         const val SCOPE_NEXT_WEEK = "NEXT_WEEK"
         const val SCOPE_FULL_SEMESTER = "FULL_SEMESTER"
+        const val SCOPE_TOMORROW_ONCE = "TOMORROW_ONCE"
 
         /**
          * 从 JSON 字符串反序列化
@@ -193,7 +194,9 @@ data class ReminderSettings(
                     if (it == MODE_SYSTEM_CLOCK || it == MODE_APP_ALARM) morningAlarmMode = it
                 }
                 parseValue("morningAlarmClockScope", content)?.let {
-                    if (it == SCOPE_NEXT_WEEK || it == SCOPE_FULL_SEMESTER) morningAlarmClockScope = it
+                    if (it == SCOPE_NEXT_WEEK || it == SCOPE_FULL_SEMESTER || it == SCOPE_TOMORROW_ONCE) {
+                        morningAlarmClockScope = it
+                    }
                 }
 
                 ReminderSettings(

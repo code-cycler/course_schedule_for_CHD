@@ -78,10 +78,10 @@ class SystemClockAlarmPlannerTest {
 
         assertEquals(2, items.size)
         assertEquals(java.time.DayOfWeek.MONDAY, items[0].dayOfWeek)
-        assertEquals(Calendar.MONDAY, items[0].calendarDay)
+        assertEquals(listOf(Calendar.MONDAY), items[0].calendarDays)
         assertEquals(LocalTime.of(8, 0), items[0].alarmTime)
         assertEquals(java.time.DayOfWeek.TUESDAY, items[1].dayOfWeek)
-        assertEquals(Calendar.TUESDAY, items[1].calendarDay)
+        assertEquals(listOf(Calendar.TUESDAY), items[1].calendarDays)
         assertEquals(LocalTime.of(9, 55), items[1].alarmTime)
     }
 
@@ -158,6 +158,54 @@ class SystemClockAlarmPlannerTest {
             "高等数学",
             SystemClockAlarmPlanner.shortCourseName("高等数学", 12)
         )
+    }
+
+    @Test
+    fun `tomorrow once returns empty when next alarm is more than 24 hours away and one-time item within 24 hours`() {
+        val courses = listOf(
+            course(1, "模式识别与机器学习 (一)", DayOfWeek.TUESDAY, 3, 4, bitmapOf(1))
+        )
+        val settings = ReminderSettings(
+            morningAlarmEnabled = true,
+            morningAlarmMode = ReminderSettings.MODE_SYSTEM_CLOCK,
+            morningAlarmClockScope = ReminderSettings.SCOPE_TOMORROW_ONCE,
+            morningAlarmAdvanceMinutes = 30
+        )
+        // 周一 03:07 -> 周二 09:55 还有 30 小时 48 分，超出 24 小时不误加
+        val tooEarly = SystemClockAlarmPlanner.buildItems(
+            courses = courses,
+            semesterStartDate = semesterStart,
+            campus = Campus.WEISHUI,
+            settings = settings,
+            now = ZonedDateTime.of(2026, 9, 7, 3, 7, 0, 0, zone)
+        )
+        assertTrue(tooEarly.isEmpty())
+
+        // 周一 20:00 -> 周二 09:55 在 24 小时内，生成不传 EXTRA_DAYS 的一次性闹钟
+        val inWindow = SystemClockAlarmPlanner.buildItems(
+            courses = courses,
+            semesterStartDate = semesterStart,
+            campus = Campus.WEISHUI,
+            settings = settings,
+            now = ZonedDateTime.of(2026, 9, 7, 20, 0, 0, 0, zone)
+        )
+        assertEquals(1, inWindow.size)
+        assertTrue(inWindow.single().isOneTime)
+        assertTrue(inWindow.single().calendarDays.isEmpty())
+        assertEquals(LocalTime.of(9, 55), inWindow.single().alarmTime)
+        assertEquals("明天9/8（只响一次）", inWindow.single().weeksText)
+        assertEquals("早课 模式识别与机器学习 (一) (10:25)", inWindow.single().label)
+    }
+
+    @Test
+    fun `reminder settings round trips SCOPE_TOMORROW_ONCE`() {
+        val changed = ReminderSettings(
+            morningAlarmEnabled = true,
+            morningAlarmMode = ReminderSettings.MODE_SYSTEM_CLOCK,
+            morningAlarmClockScope = ReminderSettings.SCOPE_TOMORROW_ONCE
+        )
+        val parsed = ReminderSettings.fromJson(changed.toJson())
+        assertEquals(ReminderSettings.SCOPE_TOMORROW_ONCE, parsed.morningAlarmClockScope)
     }
 
     @Test

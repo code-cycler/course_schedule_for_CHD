@@ -24,10 +24,13 @@ data class SystemClockAlarmItem(
     val weeksText: String,
     val label: String,
 ) {
-    /** 兼容单日访问 */
-    val dayOfWeek: DayOfWeek get() = daysOfWeek.first()
+    /** 是否为不重复的一次性闹钟（不向手机时钟传 EXTRA_DAYS） */
+    val isOneTime: Boolean get() = daysOfWeek.isEmpty()
 
-    /** 转为 `java.util.Calendar` 的星期常量列表（`AlarmClock.EXTRA_DAYS` 使用） */
+    /** 兼容单日访问；一次性闹钟返回空 */
+    val dayOfWeek: DayOfWeek? get() = daysOfWeek.firstOrNull()
+
+    /** 转为 `java.util.Calendar` 的星期常量列表（`AlarmClock.EXTRA_DAYS` 使用；空表示只响一次） */
     val calendarDays: ArrayList<Int>
         get() = ArrayList(
             daysOfWeek.sortedBy { it.value }.map { day ->
@@ -43,19 +46,20 @@ data class SystemClockAlarmItem(
             }
         )
 
-    /** 兼容单日访问 */
-    val calendarDay: Int get() = calendarDays.first()
-
     val dayLabel: String
-        get() = daysOfWeek.sortedBy { it.value }.joinToString("、") { day ->
-            when (day) {
-                DayOfWeek.MONDAY -> "周一"
-                DayOfWeek.TUESDAY -> "周二"
-                DayOfWeek.WEDNESDAY -> "周三"
-                DayOfWeek.THURSDAY -> "周四"
-                DayOfWeek.FRIDAY -> "周五"
-                DayOfWeek.SATURDAY -> "周六"
-                DayOfWeek.SUNDAY -> "周日"
+        get() = if (daysOfWeek.isEmpty()) {
+            weeksText
+        } else {
+            daysOfWeek.sortedBy { it.value }.joinToString("、") { day ->
+                when (day) {
+                    DayOfWeek.MONDAY -> "周一"
+                    DayOfWeek.TUESDAY -> "周二"
+                    DayOfWeek.WEDNESDAY -> "周三"
+                    DayOfWeek.THURSDAY -> "周四"
+                    DayOfWeek.FRIDAY -> "周五"
+                    DayOfWeek.SATURDAY -> "周六"
+                    DayOfWeek.SUNDAY -> "周日"
+                }
             }
         }
 }
@@ -84,6 +88,9 @@ object SystemClockAlarmPlanner {
         weekStartResolver: (String, Int) -> LocalDate? = TimeUtils::calculateWeekStartDate
     ): List<SystemClockAlarmItem> {
         val advanceMinutes = settings.morningAlarmAdvanceMinutes.coerceIn(5, 120).toLong()
+        if (settings.morningAlarmClockScope == ReminderSettings.SCOPE_TOMORROW_ONCE) {
+            return buildNextOnceItems(courses, semesterStartDate, campus, settings, now, classTimes, weekStartResolver)
+        }
         val raw = when (settings.morningAlarmClockScope) {
             ReminderSettings.SCOPE_FULL_SEMESTER ->
                 buildFullSemesterItems(courses, advanceMinutes, classTimes)
@@ -91,6 +98,45 @@ object SystemClockAlarmPlanner {
                 buildNextWeekItems(courses, semesterStartDate, advanceMinutes, now, classTimes, weekStartResolver)
         }
         return mergeSameAlarmTime(raw, settings.morningAlarmClockScope)
+    }
+
+    /**
+     * [v208] 未来 24 小时内最近一节早课（只响一次，不传 EXTRA_DAYS）。
+     * 若最近早课响铃时刻超过 24 小时，返回空列表，避免手机时钟在错误的一天提前响铃。
+     */
+    fun buildNextOnceItems(
+        courses: List<Course>,
+        semesterStartDate: String,
+        campus: Campus,
+        settings: ReminderSettings,
+        now: ZonedDateTime,
+        classTimes: Map<Int, Pair<String, String>> = CalendarSyncService.getClassTimes(campus),
+        weekStartResolver: (String, Int) -> LocalDate? = TimeUtils::calculateWeekStartDate
+    ): List<SystemClockAlarmItem> {
+        val next = MorningAlarmCalculator.findNextMorningAlarm(
+            courses = courses,
+            semesterStartDate = semesterStartDate,
+            campus = campus,
+            settings = settings.copy(morningAlarmEnabled = true),
+            now = now,
+            lookAheadDays = 2L,
+            classTimes = classTimes,
+            weekStartResolver = weekStartResolver
+        ) ?: return emptyList()
+        if (next.alarmDateTime.isAfter(now.plusHours(24))) return emptyList()
+        val dayTag = if (next.alarmDateTime.toLocalDate() == now.toLocalDate()) "今天" else "明天"
+        val dateStr = next.classDate.format(DateTimeFormatter.ofPattern("M/d"))
+        val shortName = shortCourseName(next.courseName, 16)
+        return listOf(
+            SystemClockAlarmItem(
+                daysOfWeek = emptyList(),
+                alarmTime = next.alarmDateTime.toLocalTime(),
+                classStartTime = next.classStartTime,
+                courseName = next.courseName,
+                weeksText = "${dayTag}${dateStr}（只响一次）",
+                label = "早课 $shortName (${next.classStartTime.format(TIME_FMT)})"
+            )
+        )
     }
 
     /**
@@ -258,9 +304,11 @@ object SystemClockAlarmPlanner {
     ): String {
         if (items.isEmpty()) return ""
         val body = items
-            .sortedWith(compareBy({ it.alarmTime }, { it.dayOfWeek.value }, { it.weeksText }))
+            .sortedWith(compareBy({ it.alarmTime }, { it.dayOfWeek?.value ?: 0 }, { it.weeksText }))
             .joinToString(";") {
-                val days = it.daysOfWeek.sortedBy { d -> d.value }.joinToString(",") { d -> d.value.toString() }
+                val days = if (it.daysOfWeek.isEmpty()) "once" else {
+                    it.daysOfWeek.sortedBy { d -> d.value }.joinToString(",") { d -> d.value.toString() }
+                }
                 "$days@${it.alarmTime.format(TIME_FMT)}@${it.weeksText}@${it.courseName}"
             }
         return "$scope|$semester|$advanceMinutes|$body"

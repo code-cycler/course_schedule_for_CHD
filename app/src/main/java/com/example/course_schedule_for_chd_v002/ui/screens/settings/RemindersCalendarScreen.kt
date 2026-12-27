@@ -692,6 +692,15 @@ fun RemindersCalendarScreen(
                             .horizontalScroll(rememberScrollState())
                     ) {
                         FilterChip(
+                            selected = settings.morningAlarmClockScope == ReminderSettings.SCOPE_TOMORROW_ONCE,
+                            onClick = {
+                                viewModel.updateReminderSettings(
+                                    settings.copy(morningAlarmClockScope = ReminderSettings.SCOPE_TOMORROW_ONCE)
+                                )
+                            },
+                            label = { Text("只加明天（只响一次）") }
+                        )
+                        FilterChip(
                             selected = settings.morningAlarmClockScope == ReminderSettings.SCOPE_NEXT_WEEK,
                             onClick = {
                                 viewModel.updateReminderSettings(
@@ -713,7 +722,11 @@ fun RemindersCalendarScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "说明：手机时钟按「星期几」循环响铃，不能指定具体日期、也无法自动删除旧闹钟。停课或换单双周时，可在手机时钟里手动关闭。",
+                        text = if (settings.morningAlarmClockScope == ReminderSettings.SCOPE_TOMORROW_ONCE) {
+                            "说明：不传星期几，添加后在手机时钟里只响一次、不重复；受系统限制，只能在响铃前 24 小时内添加（如前一天晚上或当天）。"
+                        } else {
+                            "说明：手机时钟按「星期几」循环响铃，不能指定具体日期、也无法自动删除旧闹钟。停课或换单双周时，可在手机时钟里手动关闭。"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -732,10 +745,13 @@ fun RemindersCalendarScreen(
                             when {
                                 systemClockAlarmItems.isEmpty() -> {
                                     Text(
-                                        text = if (settings.morningAlarmClockScope == ReminderSettings.SCOPE_FULL_SEMESTER) {
-                                            "当前学期暂无上午课程（同步课表后自动更新）"
-                                        } else {
-                                            "未来 7 天内暂无上午课程（同步课表后自动更新）"
+                                        text = when (settings.morningAlarmClockScope) {
+                                            ReminderSettings.SCOPE_FULL_SEMESTER ->
+                                                "当前学期暂无上午课程（同步课表后自动更新）"
+                                            ReminderSettings.SCOPE_TOMORROW_ONCE ->
+                                                "未来 24 小时内暂无早课闹钟（响铃前 24 小时内打开应用会自动提醒）"
+                                            else ->
+                                                "未来 7 天内暂无上午课程（同步课表后自动更新）"
                                         },
                                         style = MaterialTheme.typography.bodySmall
                                     )
