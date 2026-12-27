@@ -38,7 +38,7 @@ di/        Koin: networkModule / databaseModule / appModule
 util/      TimeUtils / JsonUtils / Constants / WebViewLogger / AppLogger ...
 ```
 
-登录数据流：`WebViewScreen`（状态机 CAS_LOGIN→…→DONE）→ `EamsPageFetcher` 代取首页与课表页、原样交给网页控件（不注入）→ `CourseTableReader` 等页面自己生成课表数据，用只读脚本读出 JSON → `ScheduleHtmlParser.parseTableObject` 解析 → Room 入库 → `parseCurrentWeek` 从首页 HTML 得学期与周 → Schedule 展示。读不到时重载课表页一次，再读不到就中止，不覆盖本地课表。后台同步与取其它学期走接口取课表页源码，仍由 `ScheduleHtmlParser.parse` 解析页面脚本文本。
+登录数据流：`WebViewScreen`（状态机 CAS_LOGIN→…→DONE）→ `EamsPageFetcher` 代取首页与课表页、原样交给网页控件（不注入）→ `CourseTableReader` 等页面自己生成课表数据，用只读脚本读出 JSON → `ScheduleHtmlParser.parseTableObject` 解析学生课表 → 刷新课表入口页的培养层次与班级课表编号 → 隔 1.5 秒接口取班级课表、`ScheduleHtmlParser.parse` 解析、`AdjacentNodeMerger` 归并相邻单节 → `CourseMerger` 合并标来源后 Room 入库 → `parseCurrentWeek` 从首页 HTML 得学期与周 → Schedule 展示。读不到学生课表时重载课表页一次，再读不到就中止，不覆盖本地课表；班级课表取不到时保留本地原有班级来源记录并给轻提示。后台同步与取其它学期走接口取两张表。
 
 ## ⚠ 改代码前必知的坑
 
@@ -48,6 +48,7 @@ util/      TimeUtils / JsonUtils / Constants / WebViewLogger / AppLogger ...
 4. **两套版本号**：发布版（git tag `v2.x`）≠ 代码注释里的内部迭代号 `[v97]`。后者只追踪开发改动。
 5. **compose 依赖必须与 BOM 同代，否则编译/打包劈叉直接崩**（v133 真机实例）。`activityCompose` 曾升到 1.12.3，它经 activity→navigationevent→ui:1.9.2 把**运行期** compose 家族整体拖到 1.9.2（atomic group 对齐），而**编译期**仍按 BOM 2024.09.00 解析 1.7.0——Kotlin 按 1.7 ABI 编译调用点、APK 却打包 1.9.2 的类，FlowRow 签名在 1.9 加了 `Alignment$Vertical` 参数 → 真机 `NoSuchMethodError` 崩溃（位置编辑页教室 tag 区，且 clean 构建也 100% 复现）。**改 `libs.versions.toml` 任何 compose 相关版本后**：跑 `./gradlew :app:dependencyInsight --dependency androidx.compose.foundation:foundation-layout --configuration debugRuntimeClasspath` 确认与 compileClasspath 一致，再 `bash scripts/verify_apk.sh` 过六查后才装机。另：本项目多次出现 Gradle daemon 输入快照过期（源码改了 compileDebugKotlin 仍 UP-TO-DATE、增量产出残包），**装机用 `./gradlew --stop && ./gradlew clean assembleDebug`，装机前必跑 `scripts/verify_apk.sh`**。
 6. **前台服务类型配额（Android 15+ / targetSdk 35+）：`dataSync` 有 6h/24h 上限**。配额触顶 → 系统杀服务 → `START_STICKY` 自动重启 → `startForeground(dataSync)` 抛 `ForegroundServiceStartNotAllowedException`，未捕获 = 进程崩 + 崩溃循环（10-30/11-01 两份崩溃报告实录，深夜「窗外待命」空转最烧配额）。对策（ADR-0011，v149）：API 34+ 用 `specialUse` 类型 + `startForeground` 包容错 + `START_NOT_STICKY` + 覆写 `onTimeout`。**新增前台服务先想类型配额**；另 OkHttp `toRequestBody()` 裸发不带 Content-Type，POST/PUT JSON 必须显式 `toRequestBody("application/json".toMediaType())`（v149 真机 500 教训）。
+7. **课程记录带来源，取课要走带视图口径的函数**（[ADR-0018](docs/adr/0018-dual-timetable-merge.md)，`[v185]` 至 `[v199]`）。数据库版本已升至 6，课程表新增 `source` 列（`student`/`class`/`both`）。`ICourseRepository.getLocalSchedule` 返回合并视图口径（已过滤「不上」指纹），日历同步、冲突检测、课表统计与签到辅助教室并集都经它走；差异比较、「班级课表取不到时本地顶上」和全量备份导出必须用不过滤的 `getAllLocalCourses`。另班级课表接口可能把连续两节拆成两个单节块，合并前由纯函数 `AdjacentNodeMerger` 归并，不动 `ScheduleHtmlParser` 与周次位图。
 
 ## ⚠ 荣耀真机坑速查（SER-AN00 / MagicOS，连真机前先看）
 
