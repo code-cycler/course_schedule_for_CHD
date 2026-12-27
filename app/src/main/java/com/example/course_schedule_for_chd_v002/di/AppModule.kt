@@ -22,6 +22,7 @@ import com.example.course_schedule_for_chd_v002.service.checkin.reconnect.TronCl
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import com.example.course_schedule_for_chd_v002.data.remote.api.EamsApi
@@ -177,14 +178,28 @@ val appModule = module {
         )
     }
 
+    // [v204] 早课起床闹钟重排入口（应用级协程）
+    val alarmRescheduleScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+    )
+
     // ViewModels
     viewModel {
         val autoLinker = get<com.example.course_schedule_for_chd_v002.data.repository.UnifiedAuthAutoLinker>()
+        val appContext = androidContext()
+        val repo = get<ICourseRepository>()
+        val prefs = get<UserPreferences>()
         LoginViewModel(
-            repository = get(),
-            userPreferences = get(),
+            repository = repo,
+            userPreferences = prefs,
             enrollment = get(),
             onUnifiedAuthSaved = { autoLinker.onCredentialsSaved() },
+            onScheduleUpdated = {
+                alarmRescheduleScope.launch {
+                    com.example.course_schedule_for_chd_v002.service.alarm.MorningAlarmScheduler
+                        .rescheduleFromLocal(appContext, repo, prefs)
+                }
+            },
         )
     }
     // [v178] 畅课登录失效提醒（同一次失效只发一次）
@@ -265,14 +280,23 @@ val appModule = module {
     }
     viewModel { params ->
         val autoLinker = get<com.example.course_schedule_for_chd_v002.data.repository.UnifiedAuthAutoLinker>()
+        val appContext = androidContext()
+        val repo = get<ICourseRepository>()
+        val prefs = get<UserPreferences>()
         ScheduleViewModel(
-            repository = get(),
-            userPreferences = get(),
+            repository = repo,
+            userPreferences = prefs,
             semester = params.get(),
             calendarSyncService = get(),
             traceStore = get(),
             enrollment = get(),
             onUnifiedAuthSaved = { autoLinker.onCredentialsSaved() },
+            onMorningAlarmChanged = {
+                alarmRescheduleScope.launch {
+                    com.example.course_schedule_for_chd_v002.service.alarm.MorningAlarmScheduler
+                        .rescheduleFromLocal(appContext, repo, prefs)
+                }
+            },
             defaultDispatcher = get(named("default")),
             ioDispatcher = get(named("io"))
         )

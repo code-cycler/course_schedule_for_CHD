@@ -49,7 +49,8 @@ class LoginViewModel(
     private val repository: ICourseRepository,
     private val userPreferences: UserPreferences,
     private val enrollment: SilentReloginEnrollment,
-    private val onUnifiedAuthSaved: () -> Unit = {}
+    private val onUnifiedAuthSaved: () -> Unit = {},
+    private val onScheduleUpdated: () -> Unit = {}
 ) : ViewModel() {
 
     companion object {
@@ -229,6 +230,9 @@ class LoginViewModel(
                             }
                         }
                     }
+
+                    // [v204] 课表入库完成后顺手重排早课起床闹钟
+                    onScheduleUpdated()
 
                     // 步骤4：[v162] 登录成功且课表入库后，还没问过静默重登就先弹告知；问过，或用户答完，再回课表页
                     // [v177] 先比对账号：换了账号时采集已清旧密码、取消「已问」，这里接着重新告知

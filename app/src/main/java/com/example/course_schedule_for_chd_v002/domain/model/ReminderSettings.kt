@@ -29,7 +29,20 @@ data class ReminderSettings(
     val earlyMorningReminderHour: Int = 23,
 
     /** 早八提醒时间 - 分钟 */
-    val earlyMorningReminderMinute: Int = 0
+    val earlyMorningReminderMinute: Int = 0,
+
+    // ============ [v204] 早课起床闹钟设置 ============
+    /** 是否启用早课起床闹钟（当天上午第 1–4 节最早一节课前响铃） */
+    val morningAlarmEnabled: Boolean = false,
+
+    /** 提前多久响铃（分钟，范围 5–120） */
+    val morningAlarmAdvanceMinutes: Int = DEFAULT_MORNING_ALARM_ADVANCE_MINUTES,
+
+    /** 重复响铃轮数（每 5 分钟再响，范围 1–5） */
+    val morningAlarmRepeatCount: Int = DEFAULT_MORNING_ALARM_REPEAT_COUNT,
+
+    /** 单次响铃时长（秒，范围 15–180） */
+    val morningAlarmRingSeconds: Int = DEFAULT_MORNING_ALARM_RING_SECONDS
 ) {
     /**
      * 序列化为 JSON 字符串
@@ -43,12 +56,21 @@ data class ReminderSettings(
             append("\"beforeClassReminderMinutes\":$beforeClassReminderMinutes,")
             append("\"calendarEarlyMorningReminderEnabled\":$calendarEarlyMorningReminderEnabled,")
             append("\"earlyMorningReminderHour\":$earlyMorningReminderHour,")
-            append("\"earlyMorningReminderMinute\":$earlyMorningReminderMinute")
+            append("\"earlyMorningReminderMinute\":$earlyMorningReminderMinute,")
+            append("\"morningAlarmEnabled\":$morningAlarmEnabled,")
+            append("\"morningAlarmAdvanceMinutes\":$morningAlarmAdvanceMinutes,")
+            append("\"morningAlarmRepeatCount\":$morningAlarmRepeatCount,")
+            append("\"morningAlarmRingSeconds\":$morningAlarmRingSeconds")
             append("}")
         }
     }
 
     companion object {
+        const val DEFAULT_MORNING_ALARM_ADVANCE_MINUTES = 30
+        const val DEFAULT_MORNING_ALARM_REPEAT_COUNT = 3
+        const val DEFAULT_MORNING_ALARM_RING_SECONDS = 60
+        const val MORNING_ALARM_SNOOZE_MINUTES = 5
+
         /**
          * 从 JSON 字符串反序列化
          */
@@ -67,6 +89,10 @@ data class ReminderSettings(
                 var calendarEarlyMorningReminderEnabled = true
                 var earlyMorningReminderHour = 23
                 var earlyMorningReminderMinute = 0
+                var morningAlarmEnabled = false
+                var morningAlarmAdvanceMinutes = DEFAULT_MORNING_ALARM_ADVANCE_MINUTES
+                var morningAlarmRepeatCount = DEFAULT_MORNING_ALARM_REPEAT_COUNT
+                var morningAlarmRingSeconds = DEFAULT_MORNING_ALARM_RING_SECONDS
 
                 fun parseValue(key: String, content: String): String? {
                     val keyPattern = "\"$key\""
@@ -81,16 +107,22 @@ data class ReminderSettings(
 
                     return when {
                         content[start] == 't' || content[start] == 'f' -> {
-                            val end = content.indexOfAny(charArrayOf(',', '}'), start)
-                            if (end == -1) null else content.substring(start, end).trim()
+                            val end = content.indexOfAny(charArrayOf(',', '}'), start).let {
+                                if (it == -1) content.length else it
+                            }
+                            content.substring(start, end).trim()
                         }
                         content[start] == 'n' -> {
-                            val end = content.indexOfAny(charArrayOf(',', '}'), start)
-                            if (end == -1) null else content.substring(start, end).trim()
+                            val end = content.indexOfAny(charArrayOf(',', '}'), start).let {
+                                if (it == -1) content.length else it
+                            }
+                            content.substring(start, end).trim()
                         }
                         content[start].isDigit() || content[start] == '-' -> {
-                            val end = content.indexOfAny(charArrayOf(',', '}'), start)
-                            if (end == -1) null else content.substring(start, end).trim()
+                            val end = content.indexOfAny(charArrayOf(',', '}'), start).let {
+                                if (it == -1) content.length else it
+                            }
+                            content.substring(start, end).trim()
                         }
                         else -> null
                     }
@@ -106,6 +138,9 @@ data class ReminderSettings(
                 parseValue("calendarEarlyMorningReminderEnabled", content)?.let {
                     calendarEarlyMorningReminderEnabled = it == "true"
                 }
+                parseValue("morningAlarmEnabled", content)?.let {
+                    morningAlarmEnabled = it == "true"
+                }
 
                 // 解析 int
                 parseValue("beforeClassReminderMinutes", content)?.toIntOrNull()?.let {
@@ -116,6 +151,15 @@ data class ReminderSettings(
                 }
                 parseValue("earlyMorningReminderMinute", content)?.toIntOrNull()?.let {
                     earlyMorningReminderMinute = it
+                }
+                parseValue("morningAlarmAdvanceMinutes", content)?.toIntOrNull()?.let {
+                    morningAlarmAdvanceMinutes = it.coerceIn(5, 120)
+                }
+                parseValue("morningAlarmRepeatCount", content)?.toIntOrNull()?.let {
+                    morningAlarmRepeatCount = it.coerceIn(1, 5)
+                }
+                parseValue("morningAlarmRingSeconds", content)?.toIntOrNull()?.let {
+                    morningAlarmRingSeconds = it.coerceIn(15, 180)
                 }
 
                 // 解析 Long?
@@ -130,7 +174,11 @@ data class ReminderSettings(
                     beforeClassReminderMinutes = beforeClassReminderMinutes,
                     calendarEarlyMorningReminderEnabled = calendarEarlyMorningReminderEnabled,
                     earlyMorningReminderHour = earlyMorningReminderHour,
-                    earlyMorningReminderMinute = earlyMorningReminderMinute
+                    earlyMorningReminderMinute = earlyMorningReminderMinute,
+                    morningAlarmEnabled = morningAlarmEnabled,
+                    morningAlarmAdvanceMinutes = morningAlarmAdvanceMinutes,
+                    morningAlarmRepeatCount = morningAlarmRepeatCount,
+                    morningAlarmRingSeconds = morningAlarmRingSeconds
                 )
             } catch (e: Exception) {
                 AppLogger.e("ReminderSettings", "Failed to parse JSON: ${e.message}")

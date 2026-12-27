@@ -57,6 +57,7 @@ class ScheduleViewModel(
     private val traceStore: SyncTraceStore,
     private val enrollment: SilentReloginEnrollment,
     private val onUnifiedAuthSaved: () -> Unit = {},
+    private val onMorningAlarmChanged: () -> Unit = {},
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
@@ -123,6 +124,11 @@ class ScheduleViewModel(
      * [v119] 设备日历列表
      */
     val deviceCalendars: StateFlow<List<CalendarSyncService.DeviceCalendarInfo>> = _deviceCalendars.asStateFlow()
+
+    // [v204] 早课起床闹钟下次响铃预览
+    private val _nextMorningAlarm = MutableStateFlow<com.example.course_schedule_for_chd_v002.service.alarm.MorningAlarmPlan?>(null)
+    val nextMorningAlarm: StateFlow<com.example.course_schedule_for_chd_v002.service.alarm.MorningAlarmPlan?> =
+        _nextMorningAlarm.asStateFlow()
 
     /** [v189] 用户点关闭时，哪个学期没取到班级课表。这次取到了就作废，之后同一学期再没取到是新的一次 */
     private var classTableBannerDismissedFor: String? = null
@@ -380,6 +386,9 @@ class ScheduleViewModel(
                 AppLogger.i("ScheduleViewModel", "校区变更，自动重新同步日历")
                 syncToCalendar()
             }
+            // [v204] 校区变更会影响早课时间（本部 8:00 / 渭水 8:30），重排闹钟
+            onMorningAlarmChanged()
+            refreshMorningAlarmPreview()
         }
     }
 
@@ -726,6 +735,9 @@ class ScheduleViewModel(
             } else {
                 userPreferences.addSkippedArrangement(fingerprint, semester)
             }
+            // [v204] 「这不是我的课」变化会影响合并视图早课列表，重排闹钟
+            onMorningAlarmChanged()
+            refreshMorningAlarmPreview()
             val updatedSkipped = if (isSkipped) {
                 _uiState.value.skippedFingerprints - fingerprint
             } else {
@@ -837,7 +849,36 @@ class ScheduleViewModel(
     }
 
     /**
-     * 更新日历同步设置
+     * [v204] 刷新早课起床闹钟下次响铃预览（始终基于当前学期合并视图课表）
+     */
+    fun refreshMorningAlarmPreview() {
+        viewModelScope.launch {
+            val settings = userPreferences.getReminderSettingsOnce()
+            if (!settings.morningAlarmEnabled) {
+                _nextMorningAlarm.value = null
+                return@launch
+            }
+            val currentSem = repository.getCurrentSemester().orEmpty()
+            val startDate = userPreferences.getSemesterStartDateOnce().orEmpty()
+            val campus = Campus.fromName(userPreferences.getCampusOnce())
+            if (currentSem.isBlank() || startDate.isBlank()) {
+                _nextMorningAlarm.value = null
+                return@launch
+            }
+            val courses = repository.getLocalSchedule(currentSem)
+            _nextMorningAlarm.value = com.example.course_schedule_for_chd_v002.service.alarm.MorningAlarmCalculator
+                .findNextMorningAlarm(
+                    courses = courses,
+                    semesterStartDate = startDate,
+                    campus = campus,
+                    settings = settings,
+                    now = java.time.ZonedDateTime.now()
+                )
+        }
+    }
+
+    /**
+     * 更新日历同步与早课闹钟设置
      */
     fun updateReminderSettings(settings: ReminderSettings) {
         val oldSettings = _reminderSettings.value
@@ -852,6 +893,15 @@ class ScheduleViewModel(
                 AppLogger.i("ScheduleViewModel", "日历提醒设置变更，自动重新同步")
                 syncToCalendar()
             }
+            // [v204] 早课闹钟设置变更时立即重排或取消
+            if (oldSettings.morningAlarmEnabled != settings.morningAlarmEnabled ||
+                oldSettings.morningAlarmAdvanceMinutes != settings.morningAlarmAdvanceMinutes ||
+                oldSettings.morningAlarmRepeatCount != settings.morningAlarmRepeatCount ||
+                oldSettings.morningAlarmRingSeconds != settings.morningAlarmRingSeconds
+            ) {
+                onMorningAlarmChanged()
+            }
+            refreshMorningAlarmPreview()
         }
     }
 
@@ -1326,6 +1376,8 @@ class ScheduleViewModel(
     fun clearAllSchedules() {
         viewModelScope.launch {
             repository.clearAllSchedules()
+            onMorningAlarmChanged()
+            refreshMorningAlarmPreview()
             loadSchedule()
         }
     }

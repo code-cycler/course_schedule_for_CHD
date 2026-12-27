@@ -28,6 +28,11 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- [v140] 签到辅助 v3 C5：全屏强通知（息屏点亮全屏提醒签到；Android 14+ 用户可撤销→代码降级回退横幅） -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- [v204] 早课起床闹钟：精确闹钟、唤醒锁、震动、媒体播放前台服务（无 dataSync 6h 配额） -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- [v181] 二维码与数字码的手动提交代码已删（F051）：相机权限与相机特性声明两种包都不再声明 -->
 
     <application
@@ -110,6 +115,36 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- [v204] 早课起床闹钟：全屏响铃界面、前台响铃服务、到点接收器、系统事件重排接收器 -->
+        <activity
+            android:name=".service.alarm.MorningAlarmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.Course_schedule_for_CHD_v002" />
+
+        <service
+            android:name=".service.alarm.MorningAlarmService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <receiver
+            android:name=".service.alarm.MorningAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".service.alarm.MorningAlarmRescheduleReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
     </application>
