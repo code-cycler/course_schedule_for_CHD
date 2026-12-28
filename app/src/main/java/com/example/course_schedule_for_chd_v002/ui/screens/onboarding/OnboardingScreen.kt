@@ -43,13 +43,13 @@ data class OnboardingPage(
     val body: List<String>,
 )
 
-/** [v203] 六页动画引导内容：覆盖主页主功能、周次控制、顶栏快捷按键、目录五项入口与桌面日历小组件 */
+/** [v214] 七页动画引导内容：覆盖免网页同步与账号、三视图、周次控制、顶栏与导出、考试与提醒、六项目录、桌面小组件与早课闹钟 */
 val ONBOARDING_PAGES: List<OnboardingPage> = listOf(
     OnboardingPage(
-        title = "同步并合并双课表",
+        title = "免网页自动同步",
         body = listOf(
-            "点右上角「同步」登录教务，应用会先后拉取学生课表和班级课表。",
-            "两张表自动合并去重，同步完成后断网也能看；首次同步需校园网或 VPN。",
+            "首次打开可加密记住学校统一账号，教务和畅课共用一套，密码只存在本机。",
+            "之后点右上角「同步」自动拉取双课表、考试和畅课；遇到验证码才转网页登录。",
         ),
     ),
     OnboardingPage(
@@ -70,21 +70,28 @@ val ONBOARDING_PAGES: List<OnboardingPage> = listOf(
         title = "导出图片与顶栏按键",
         body = listOf(
             "点顶栏分享图标即可把当前周课表生成高清图片并分享，单表视图会标出视图名。",
-            "点击上方演示框可快速切换动画步骤，记住顶栏 5 个按键的位置。",
+            "点击上方演示框可快速切换步骤，记住顶栏 5 个按键的位置。",
         ),
     ),
     OnboardingPage(
-        title = "目录里的五项功能",
+        title = "考试安排与考前提醒",
         body = listOf(
-            "点左上角齿轮展开目录：课表设置、提醒与日历、签到辅助、上手引导、数据。",
-            "以后忘记哪个按键怎么用，随时从目录里的「上手引导」回来重看。",
+            "同步后首页顶部会亮出最近一场考试倒计时，课表里也会按准确时间标出「考」卡片。",
+            "进「考试安排」可设考前提醒并同步到手机日历；开考前 24 小时内可一键设闹钟。",
         ),
     ),
     OnboardingPage(
-        title = "桌面显示课程小组件",
+        title = "目录里的六项功能",
         body = listOf(
-            "无需额外后台权限：在「提醒与日历」打开「同步到系统日历」并完成一次同步。",
-            "回到手机桌面长按空白处，添加系统「日历日程」小组件，即可在桌面直接查看课程。",
+            "点左上角齿轮展开目录：课表设置、考试安排、提醒与日历、签到辅助、上手引导、数据。",
+            "学校账号可在「课表设置」里随时添加、修改或清除；忘了怎么用可随时回来重看引导。",
+        ),
+    ),
+    OnboardingPage(
+        title = "桌面小组件与早课闹钟",
+        body = listOf(
+            "在「提醒与日历」开启同步到手机日历，回到桌面添加「日历日程」小组件，免开后台就能看课。",
+            "同一页还能把早课加进手机自带时钟，可选只加明天、下一周或本学期全部早课。",
         ),
     ),
 )
@@ -103,7 +110,7 @@ fun onboardingModeConfig(isReview: Boolean): OnboardingModeConfig = OnboardingMo
 )
 
 /**
- * [v201] 五页动画引导屏（首次引导、老用户升级重弹、目录「上手引导」重看共用）
+ * [v214] 七页动画引导屏（首次引导、老用户升级重弹、目录「上手引导」重看共用）
  *
  * @param isReview true = 重看模式（无「跳过」，不动已看过标记）；false = 自动触发引导（有「跳过」）
  * @param onFinish 完成或跳过后的回调
@@ -169,7 +176,7 @@ fun OnboardingScreen(
                         isActive = pagerState.currentPage == index,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(290.dp),
+                            .height(312.dp),
                     )
                     Spacer(modifier = Modifier.height(24.dp))
                     Text(

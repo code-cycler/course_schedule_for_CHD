@@ -97,12 +97,12 @@ fun OnboardingAnimationStage(
     modifier: Modifier = Modifier,
 ) {
     val stepCount = when (pageIndex) {
-        4 -> 6 // 展开抽屉 + 依次高亮五项目录
+        5 -> 7 // 展开抽屉 + 依次高亮六项目录
         else -> 4
     }
     var step by remember(pageIndex) { mutableIntStateOf(0) }
     var tapNonce by remember(pageIndex) { mutableIntStateOf(0) }
-    val stepDurationMs = if (pageIndex == 4) 1700L else 2200L
+    val stepDurationMs = if (pageIndex == 5) 1600L else 2200L
 
     LaunchedEffect(isActive, pageIndex, tapNonce) {
         if (!isActive) {
@@ -117,10 +117,10 @@ fun OnboardingAnimationStage(
 
     val caption = when (pageIndex) {
         0 -> when (step) {
-            0 -> "点右上角「同步」"
-            1 -> "统一认证登录教务"
-            2 -> "先后拉取学生与班级课表"
-            else -> "自动合并，离线随时看"
+            0 -> "点右上角「同步」自动开始"
+            1 -> "统一账号加密只存本机"
+            2 -> "自动拉取学生与班级课表"
+            else -> "合并课表，顺带同步考试与畅课"
         }
         1 -> when (step) {
             0 -> "点列表图标打开视图菜单"
@@ -137,20 +137,27 @@ fun OnboardingAnimationStage(
         3 -> when (step) {
             0 -> "左上角进目录，列表图标切视图"
             1 -> "点分享图标捕获当前周课表"
-            2 -> "生成带标题与「班」角的图片"
+            2 -> "生成带标题与「班」角的高清图"
             else -> "顶栏 5 个按键位置一览"
         }
         4 -> when (step) {
+            0 -> "首页顶部高亮最近考试倒计时"
+            1 -> "课表网格按准确时间画「考」卡片"
+            2 -> "写入手机日历，和课程分开管理"
+            else -> "考前提醒，24 小时内可设闹钟"
+        }
+        5 -> when (step) {
             0 -> "点左上角齿轮展开功能目录"
-            1 -> "课表设置：学期、校区、开关与统计"
-            2 -> "提醒与日历：日历同步与早课闹钟"
-            3 -> "签到辅助：畅课雷达自动签到"
-            4 -> "上手引导：随时回来重看动画"
-            else -> "数据：日志、全量备份与清除"
+            1 -> "课表设置：学期、校区、账号与统计"
+            2 -> "考试安排：倒计时、日历与考前提醒"
+            3 -> "提醒与日历：日历同步与早课闹钟"
+            4 -> "签到辅助：畅课雷达自动签到"
+            5 -> "上手引导：随时回来重看动画"
+            else -> "数据：运行记录、备份与清除"
         }
         else -> when (step) {
-            0 -> "在「提醒与日历」打开同步到系统日历"
-            1 -> "点击同步，把课程写入手机日历"
+            0 -> "在「提醒与日历」打开同步到手机日历"
+            1 -> "同步后，也可顺便给早课设时钟闹钟"
             2 -> "回到桌面长按空白处，打开小组件列表"
             else -> "添加「日历日程」小组件，桌面直看课程"
         }
@@ -195,7 +202,8 @@ fun OnboardingAnimationStage(
                     1 -> ViewsAndSkipAnimation(step = step)
                     2 -> WeekControlAnimation(step = step)
                     3 -> TopBarAndExportAnimation(step = step)
-                    4 -> DrawerEntriesAnimation(step = step)
+                    4 -> ExamCardsAnimation(step = step)
+                    5 -> DrawerEntriesAnimation(step = step)
                     else -> DesktopWidgetAnimation(step = step)
                 }
             }
@@ -601,12 +609,12 @@ private fun SyncDualTableAnimation(step: Int) {
                                     }
                                 }
                                 Text(
-                                    text = "统一身份认证",
+                                    text = "学校统一账号 · 仅存本机",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
-                                    text = "首次同步需校园网或 VPN",
+                                    text = "免开网页直连 · 遇验证码再转网页",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -695,7 +703,7 @@ private fun SyncDualTableAnimation(step: Int) {
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
-                                    Text("已合并去重 · 可离线查看", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                    Text("已合并去重 · 考试与畅课同步更新", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                                 }
                             }
                             Row(
@@ -1094,7 +1102,7 @@ private fun TopBarAndExportAnimation(step: Int) {
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     listOf(
-                        "1 目录" to "打开五项次要功能列表",
+                        "1 目录" to "打开六项功能目录",
                         "2 视图" to "切换合并 / 学生 / 班级课表",
                         "3 导出" to "生成当前周课表高清图片",
                         "4 回到本周" to "不在当前周时出现，一键跳回",
@@ -1206,7 +1214,7 @@ private fun TopBarAndExportAnimation(step: Int) {
                                 modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
                             ) {
                                 Text(
-                                    text = "已生成 PNG · 分享",
+                                    text = "已生成高清图片 · 分享",
                                     fontSize = 9.sp,
                                     color = MaterialTheme.colorScheme.onPrimary,
                                     fontWeight = FontWeight.Bold,
@@ -1227,16 +1235,228 @@ private data class MiniDrawerItem(
     val summary: String,
 )
 
-/** 第 5 页：侧边栏滑入并逐项高亮五项次要功能 */
+/** [v214] 第 5 页：考试倒计时卡片、课表时间刻度「考」卡片、独立日历同步与考前提醒 */
+@Composable
+private fun ExamCardsAnimation(step: Int) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        MiniTopBar(title = if (step >= 2) "考试安排" else "第18周")
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedContent(
+                targetState = step,
+                transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(200)) },
+                label = "exam_step",
+            ) { s ->
+                when (s) {
+                    0 -> {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "还剩 1 天 · 共 3 场待考",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                        )
+                                        Text(
+                                            text = "高等数学（上）",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                        )
+                                        Text(
+                                            text = "14:30–16:30 · 教学楼",
+                                            fontSize = 9.sp,
+                                            color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f),
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.error,
+                                    ) {
+                                        Text(
+                                            text = "设闹钟",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onError,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "临考 7 天 / 24 小时自动高亮，点卡片看全部考试",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    1 -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(126.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxHeight().width(36.dp),
+                                verticalArrangement = Arrangement.SpaceBetween,
+                                horizontalAlignment = Alignment.End,
+                            ) {
+                                Text("14:00", fontSize = 8.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("14:30", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                                Text("16:30", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                                Text("17:00", fontSize = 8.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 8.dp, vertical = 22.dp),
+                            ) {
+                                Surface(
+                                    modifier = Modifier.fillMaxSize(),
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFFFFE4D9),
+                                    border = BorderStroke(1.2.dp, Color(0xFFE0522A)),
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+                                        Surface(
+                                            shape = RoundedCornerShape(3.dp),
+                                            color = Color(0xFFE0522A),
+                                            modifier = Modifier.align(Alignment.TopEnd),
+                                        ) {
+                                            Text(
+                                                text = "考",
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                            )
+                                        }
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text("高等数学（上）", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF7D2209))
+                                            Text("14:30–16:30", fontSize = 9.sp, color = Color(0xFF7D2209).copy(alpha = 0.85f))
+                                            Text("自动扩展周次到考完", fontSize = 8.sp, color = Color(0xFF7D2209).copy(alpha = 0.72f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    2 -> {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Filled.DateRange, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Text("手机日历 · 独立分类", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = "【考试】高等数学（上）",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    )
+                                }
+                                Text(
+                                    text = "同步普通课程时，不会误删【考试】日程",
+                                    fontSize = 9.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("提前 1 天", "提前 2 小时").forEach { chip ->
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
+                                            Text(chip, fontSize = 10.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                        }
+                                    }
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                            ) {
+                                Text(
+                                    text = "临考 24 小时内，可一键往手机时钟加一次闹钟",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** [v214] 第 6 页：侧边栏滑入并逐项高亮六项功能 */
 @Composable
 private fun DrawerEntriesAnimation(step: Int) {
     val items = remember {
         listOf(
-            MiniDrawerItem(Icons.Filled.Settings, "课表设置", "切换学期与校区\n自动检查、记住学校账号\n课表统计（合并口径）"),
-            MiniDrawerItem(Icons.Filled.DateRange, "提醒与日历", "把课程写入系统日历\n早课起床闹钟与课前提醒"),
+            MiniDrawerItem(Icons.Filled.Settings, "课表设置", "切换学期与校区\n添加、修改或清除学校账号\n自动检查与课程统计"),
+            MiniDrawerItem(Icons.Filled.DateRange, "考试安排", "同步教务考试信息\n手动补录考试与考点\n考前提醒与一键设闹钟"),
+            MiniDrawerItem(Icons.Filled.DateRange, "提醒与日历", "把课程写入手机日历\n按精确日期加早课闹钟\n支持明天 / 下一周 / 本学期"),
             MiniDrawerItem(Icons.Filled.LocationOn, "签到辅助", "配置畅课雷达自动签到\n位置管理与使用手册"),
-            MiniDrawerItem(Icons.Filled.Info, "上手引导", "随时重新打开本页\n查看所有按键动画说明"),
-            MiniDrawerItem(Icons.Filled.Info, "数据", "导出诊断日志\n全量课程数据备份\n清除所有课表数据"),
+            MiniDrawerItem(Icons.Filled.Info, "上手引导", "随时重新打开本页\n查看所有功能动画说明"),
+            MiniDrawerItem(Icons.Filled.Info, "数据", "分享运行记录方便排查\n备份全部课程数据\n清除所有课表数据"),
         )
     }
     val activeIdx = (step - 1).coerceIn(0, items.lastIndex)
@@ -1269,7 +1489,7 @@ private fun DrawerEntriesAnimation(step: Int) {
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "五项次要功能都在这里",
+                        text = "六项功能都在这里",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1331,8 +1551,8 @@ private fun DrawerEntriesAnimation(step: Int) {
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxSize().padding(vertical = 6.dp, horizontal = 6.dp),
-                        verticalArrangement = Arrangement.SpaceEvenly,
+                        modifier = Modifier.fillMaxSize().padding(vertical = 4.dp, horizontal = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         items.forEachIndexed { idx, item ->
                             val selected = step > 0 && idx == activeIdx
@@ -1344,9 +1564,10 @@ private fun DrawerEntriesAnimation(step: Int) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(7.dp))
                                     .background(rowColor)
-                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(
@@ -1359,6 +1580,7 @@ private fun DrawerEntriesAnimation(step: Int) {
                                 Text(
                                     text = item.title,
                                     fontSize = 10.sp,
+                                    lineHeight = 12.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                                     color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -1486,7 +1708,7 @@ private fun DesktopWidgetAnimation(step: Int) {
                             }
                             Text("已同步至手机日历", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Text(
-                                "若日历应用没显示，在设置里换一个账户日历",
+                                "早课还能按精确日期加入手机自带时钟",
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

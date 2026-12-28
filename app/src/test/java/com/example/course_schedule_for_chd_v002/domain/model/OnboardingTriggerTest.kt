@@ -54,13 +54,38 @@ class OnboardingTriggerTest {
 
     @Test
     fun `first launch shows skip button while review mode hides skip button`() {
-        assertEquals(6, ONBOARDING_PAGES.size)
-        assertEquals("桌面显示课程小组件", ONBOARDING_PAGES.last().title)
-        assertEquals(3, OnboardingTrigger.CURRENT_ONBOARDING_VERSION)
+        assertEquals(7, ONBOARDING_PAGES.size)
+        assertEquals("免网页自动同步", ONBOARDING_PAGES.first().title)
+        assertEquals("考试安排与考前提醒", ONBOARDING_PAGES[4].title)
+        assertEquals("目录里的六项功能", ONBOARDING_PAGES[5].title)
+        assertEquals("桌面小组件与早课闹钟", ONBOARDING_PAGES.last().title)
+        assertEquals(4, OnboardingTrigger.CURRENT_ONBOARDING_VERSION)
         assertTrue(onboardingModeConfig(isReview = false).showSkipButton)
         assertFalse(onboardingModeConfig(isReview = true).showSkipButton)
         assertEquals("下一步", onboardingModeConfig(isReview = true).nextLabel)
         assertEquals("完成", onboardingModeConfig(isReview = true).finishLabel)
+    }
+
+    @Test
+    fun `seen version 3 triggers onboarding once after upgrade to version 4`() {
+        assertTrue(
+            OnboardingTrigger.shouldShow(
+                hasSavedSemesters = true,
+                isFirstLaunch = false,
+                hasTargetScreen = false,
+                seenVersion = 3,
+                currentVersion = OnboardingTrigger.CURRENT_ONBOARDING_VERSION,
+            )
+        )
+        assertFalse(
+            OnboardingTrigger.shouldShow(
+                hasSavedSemesters = true,
+                isFirstLaunch = false,
+                hasTargetScreen = false,
+                seenVersion = 4,
+                currentVersion = OnboardingTrigger.CURRENT_ONBOARDING_VERSION,
+            )
+        )
     }
 
     @Test
@@ -71,7 +96,7 @@ class OnboardingTriggerTest {
                 isFirstLaunch = false,
                 hasTargetScreen = false,
                 seenVersion = 2,
-                currentVersion = OnboardingTrigger.CURRENT_ONBOARDING_VERSION,
+                currentVersion = 3,
             )
         )
         assertFalse(
@@ -80,7 +105,7 @@ class OnboardingTriggerTest {
                 isFirstLaunch = false,
                 hasTargetScreen = false,
                 seenVersion = 3,
-                currentVersion = OnboardingTrigger.CURRENT_ONBOARDING_VERSION,
+                currentVersion = 3,
             )
         )
     }
