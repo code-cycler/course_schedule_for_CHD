@@ -27,7 +27,7 @@
 ### 安装步骤
 
 1. 前往 [Releases](https://github.com/code-cycler/course_schedule_for_CHD/releases) 下载最新版 APK。
-   文件名形如 `课程表_CHD_v2.6_release_<构建时间>.apk`。
+   文件名形如 `课程表_CHD_v2.7_release_<构建时间>.apk`。
 2. 点击安装包；若系统拦截「未知来源应用」，按提示允许本来源安装。
 3. 打开应用即可开始使用。
 
@@ -254,4 +254,4 @@ APK 输出目录：`app/build/outputs/apk/`。架构决策与踩坑记录见 [do
 
 ---
 
-**开发者**：缪承浩 · **当前版本**：2.6
+**开发者**：缪承浩 · **当前版本**：2.7

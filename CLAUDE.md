@@ -23,7 +23,7 @@
 - compileSdk/targetSdk 36 · minSdk 28（Android 9+）
 - **只打 arm64-v8a**（其它架构被 packaging 排除）
 - APK 自动命名：`课程表_CHD_v{versionName}_{buildType}_{yyyyMMdd}_{HHmmss}.apk`
-- **版本号真相**：以 git tag 为准（当前 `v2.6`）。`app/build.gradle.kts` 的 `versionName` 必须与最新 tag 对齐；`scripts/verify_apk.sh` 第四查会核对，不一致或取不到标记都报错。`versionCode` 暂未随发布递增。
+- **版本号真相**：以 git tag 为准（当前 `v2.7`）。`app/build.gradle.kts` 的 `versionName` 必须与最新 tag 对齐；`scripts/verify_apk.sh` 第四查会核对，不一致或取不到标记都报错。`versionCode` 暂未随发布递增。
 
 ## 架构速览（详见 [docs/DESIGN.md](docs/DESIGN.md)）
 
